@@ -273,7 +273,6 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .atis-flow-last-reported-stale .atis-flow-value,
 .atis-flow-last-reported-stale .atis-flow-cue{color:var(--warning)}
 
-#metarAgeLabel{white-space:pre-line;overflow-wrap:anywhere;}
 .details-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
 .ops-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
 .status-grid{ display:grid; grid-template-columns:1fr; gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
@@ -1350,7 +1349,8 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
           <div id="visibility" class="detail-value">--</div>
         </div>
         <div class="detail-box">
-          <div id="metarAgeLabel" class="detail-label">OBS AGE · --</div>
+          <div id="metarAgeLabel" class="detail-label">OBS AGE</div>
+          <div id="metarAge" class="detail-value">--</div>
         </div>
       </div>
 
@@ -1624,29 +1624,42 @@ function minutesSince(dateObj){
   return age;
 }
 
-function observationAgeLines(data){
-  const metar=data?.metar||"";
-  const metarLabel=/^\s*SPECI\b/i.test(metar)?"SPECI":"METAR";
-  const sources=new Set(Object.values(data?.obsFieldSources||{}).filter(source=>source==="ATIS"||source==="METAR"));
-  // Legacy feeds may only carry the aggregate source, or the raw METAR.
-  if(!sources.size){
-    const summary=data?.obsSource;
-    if(summary==="ATIS"||summary==="MIXED")sources.add("ATIS");
-    if(summary==="METAR"||summary==="MIXED"||(!summary&&metar.trim()))sources.add("METAR");
+function observationAgeSource(data){
+  const fields=data?.obsFieldSources||{};
+  const valid=source=>source==="ATIS"||source==="METAR";
+  const sources=new Set(Object.values(fields).filter(valid));
+  if(sources.size===1)return sources.values().next().value;
+  const summary=data?.obsSource;
+  if(sources.size===2||summary==="MIXED"){
+    // For mixed observations show the source of the limiting ceiling or visibility,
+    // not a second age. When both imply the same category, prefer ATIS.
+    const rank={"cat-vfr":0,"cat-mvfr":1,"cat-ifr":2,"cat-lifr":3};
+    const metar=data?.metar||"";
+    const candidates=[
+      {source:fields.ceiling,rank:rank[ceilingConditionClass(data,parseCeilingFeet(metar))]},
+      {source:fields.visibility,rank:rank[visibilityConditionClass(data,parseVisibilitySM(metar))]}
+    ].filter(item=>valid(item.source));
+    candidates.sort((a,b)=>b.rank-a.rank||Number(b.source==="ATIS")-Number(a.source==="ATIS"));
+    return candidates[0]?.source||"ATIS";
   }
-  const line=(label,time)=>{
-    const age=minutesSince(time);
-    return `${label} AGE · ${age===null?"--":age+" MIN"}`;
-  };
-  const lines=[];
-  if(sources.has("ATIS"))lines.push(line("ATIS",parseUpdatedZ(data.atisObservedZ)||parseAtisTime(data.atisText)));
-  if(sources.has("METAR"))lines.push(line(metarLabel,parseUpdatedZ(data.metarObservedZ)||parseMetarTime(metar)));
-  return lines.length?lines:["OBS AGE · --"];
+  if(valid(summary))return summary;
+  return !summary&&String(data?.metar||"").trim()?"METAR":null;
 }
 
 function setObservationAge(data){
-  const header=document.getElementById("metarAgeLabel");
-  if(header)header.textContent=observationAgeLines(data).join("\n");
+  const label=document.getElementById("metarAgeLabel");
+  const value=document.getElementById("metarAge");
+  if(!label||!value)return;
+  const source=observationAgeSource(data);
+  const metar=data?.metar||"";
+  const type=source==="METAR"&&/^\s*SPECI\b/i.test(metar)?"SPECI":source||"OBS";
+  const time=source==="ATIS"?(parseUpdatedZ(data?.atisObservedZ)||parseAtisTime(data?.atisText))
+    :source==="METAR"?(parseUpdatedZ(data?.metarObservedZ)||parseMetarTime(metar)):null;
+  const age=minutesSince(time);
+  label.textContent=type+" AGE";
+  value.className="detail-value";
+  value.textContent=age===null?"--":age+" MIN";
+  if(age!==null)value.classList.add(age<30?"age-good":age<=60?"age-warn":"age-bad");
 }
 
 function safeValue(value,fallback="--"){

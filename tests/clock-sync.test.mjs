@@ -399,21 +399,25 @@ test('Pages time relay only answers the actual loopback kiosk and uses a fresh H
   assert.equal(reply.data.date, new Date(epoch).toUTCString());
 });
 
-test('board pairs each selected observation source with its own age in the header', () => {
+test('board shows one colored age for the limiting observed source', () => {
   const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
-  const header={};
-  const c=vm.createContext({Date,document:{getElementById:id=>id==="metarAgeLabel"?header:null},
+  const header={},value={classList:{add(cls){value.className+=" "+cls;}}};
+  const elements={metarAgeLabel:header,metarAge:value};
+  const c=vm.createContext({Date,document:{getElementById:id=>elements[id]},
     getBoardNow:()=>new Date("2026-11-30T00:06:00Z"),getBoardNowMs:()=>Date.parse("2026-11-30T00:06:00Z")});
-  vm.runInContext([pick("parseAviationTime","safeValue"),pick("parseUpdatedZ","isWeatherStale"),pick("parseAtisTime","feedClassForStatus")].join("\n"),c);
+  vm.runInContext([pick("parseVisibilitySM","determineFlightCategoryFromData"),pick("ceilingConditionClass","updateDetails"),pick("parseAviationTime","safeValue"),pick("parseUpdatedZ","isWeatherStale"),pick("parseAtisTime","feedClassForStatus")].join("\n"),c);
   const snapshot={metar:"SPECI KMEM 292330Z 23013G27KT 10SM BKN024", metarObservedZ:"2026-11-29T23:30:00Z",atisObservedZ:"2026-11-30T00:01:00Z",atisAgeMinutes:99};
-  const state=(data,expected)=>{c.setObservationAge(data);assert.equal(header.textContent,expected);};
-  state({...snapshot,obsSource:"ATIS",obsFieldSources:{ceiling:"ATIS",visibility:"ATIS"}},"ATIS AGE · 5 MIN");
-  state({...snapshot,obsSource:"METAR"},"SPECI AGE · 36 MIN");
-  state({...snapshot,metar:snapshot.metar.replace("SPECI","METAR"),obsSource:"METAR"},"METAR AGE · 36 MIN");
-  state({...snapshot,obsSource:"MIXED",obsFieldSources:{ceiling:"ATIS",visibility:"METAR"}},"ATIS AGE · 5 MIN\nSPECI AGE · 36 MIN");
-  state({...snapshot,obsSource:"ATIS",atisObservedZ:null},"ATIS AGE · --");
-  state({...snapshot,obsSource:"ATIS",atisObservedZ:null,atisText:"KMEM ATIS INFO Q 2359Z"},"ATIS AGE · 7 MIN");
-  state({...snapshot,metarObservedZ:null},"SPECI AGE · 36 MIN");
-  state({...snapshot,obsSource:"NONE"},"OBS AGE · --");
-  state(null,"OBS AGE · --");
+  const state=(data,label,age,color)=>{c.setObservationAge(data);assert.equal(header.textContent,label);assert.equal(value.textContent,age);assert.equal(value.className,"detail-value"+(color?" "+color:""));};
+  state({...snapshot,obsSource:"ATIS"},"ATIS AGE","5 MIN","age-good");
+  state({...snapshot,obsSource:"METAR"},"SPECI AGE","36 MIN","age-warn");
+  state({...snapshot,metarObservedZ:"2026-11-29T23:05:00Z",metar:snapshot.metar.replace("SPECI","METAR"),obsSource:"METAR"},"METAR AGE","61 MIN","age-bad");
+  const mixed={...snapshot,obsSource:"MIXED",obsFieldSources:{ceiling:"METAR",visibility:"ATIS"}};
+  state({...mixed,ceilingFt:600,visibilitySm:8},"SPECI AGE","36 MIN","age-warn");
+  state({...mixed,ceilingFt:600,visibilitySm:0.5},"ATIS AGE","5 MIN","age-good");
+  state({...mixed,ceilingFt:4200,visibilitySm:10},"ATIS AGE","5 MIN","age-good");
+  state({...mixed,ceilingFt:800,visibilitySm:2},"ATIS AGE","5 MIN","age-good");
+  state({...snapshot,obsSource:"ATIS",atisObservedZ:null},"ATIS AGE","--");
+  state({...snapshot,obsSource:"ATIS",atisObservedZ:null,atisText:"KMEM ATIS INFO Q 2359Z"},"ATIS AGE","7 MIN","age-good");
+  state({...snapshot,metarObservedZ:null},"SPECI AGE","36 MIN","age-warn");
+  state(null,"OBS AGE","--");
 });
