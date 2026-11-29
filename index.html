@@ -273,6 +273,7 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .atis-flow-last-reported-stale .atis-flow-value,
 .atis-flow-last-reported-stale .atis-flow-cue{color:var(--warning)}
 
+#metarAgeLabel{white-space:pre-line;overflow-wrap:anywhere;}
 .details-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
 .ops-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
 .status-grid{ display:grid; grid-template-columns:1fr; gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
@@ -1349,8 +1350,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
           <div id="visibility" class="detail-value">--</div>
         </div>
         <div class="detail-box">
-          <div id="metarAgeLabel" class="detail-label">OBS AGE</div>
-          <div id="metarAge" class="detail-value">--</div>
+          <div id="metarAgeLabel" class="detail-label">OBS AGE · --</div>
         </div>
       </div>
 
@@ -1473,7 +1473,7 @@ function updateClock(current){
       const updatedZ=data.allFeedsUpdatedZ||data.lastUpdatedZ||"Pending";
       updateStaleWarning(updatedZ);
       if(!window.kmemWeatherFetchFailed)updateSourceHealth(data,updatedZ);
-      setMetarAge(data.metar||"");
+      setObservationAge(data);
     }
     if(window.kmemHostStatus)renderHostHealth(window.kmemHostStatus);
   }
@@ -1624,22 +1624,29 @@ function minutesSince(dateObj){
   return age;
 }
 
-function setMetarAge(metar){
-  const el=document.getElementById("metarAge");
-  const labelEl=document.getElementById("metarAgeLabel");
-  const t=parseMetarTime(metar);
-  const age=minutesSince(t);
-  const isSpeci=/^\s*SPECI\b/i.test(metar||"");
+function observationAgeLines(data){
+  const metar=data?.metar||"";
+  const metarLabel=/^\s*SPECI\b/i.test(metar)?"SPECI":"METAR";
+  const sources=new Set(Object.values(data?.obsFieldSources||{}).filter(source=>source==="ATIS"||source==="METAR"));
+  // Legacy feeds may only carry the aggregate source, or the raw METAR.
+  if(!sources.size){
+    const summary=data?.obsSource;
+    if(summary==="ATIS"||summary==="MIXED")sources.add("ATIS");
+    if(summary==="METAR"||summary==="MIXED"||(!summary&&metar.trim()))sources.add("METAR");
+  }
+  const line=(label,time)=>{
+    const age=minutesSince(time);
+    return `${label} AGE · ${age===null?"--":age+" MIN"}`;
+  };
+  const lines=[];
+  if(sources.has("ATIS"))lines.push(line("ATIS",parseUpdatedZ(data.atisObservedZ)||parseAtisTime(data.atisText)));
+  if(sources.has("METAR"))lines.push(line(metarLabel,parseUpdatedZ(data.metarObservedZ)||parseMetarTime(metar)));
+  return lines.length?lines:["OBS AGE · --"];
+}
 
-  if(labelEl) labelEl.textContent=isSpeci?"SPECI AGE":"OBS AGE";
-
-  el.className="detail-value";
-  if(age===null){ el.textContent="--"; return; }
-
-  el.textContent=age+" MIN";
-  if(age<30)el.classList.add("age-good");
-  else if(age<=60)el.classList.add("age-warn");
-  else el.classList.add("age-bad");
+function setObservationAge(data){
+  const header=document.getElementById("metarAgeLabel");
+  if(header)header.textContent=observationAgeLines(data).join("\n");
 }
 
 function safeValue(value,fallback="--"){
@@ -3378,7 +3385,7 @@ function updateDetails(data){
   setDetailValue("ceiling",safeValue(ceilingDisplay),ceilingConditionClass(data,fallbackCeiling));
   setDetailValue("visibility",safeValue(visibilityDisplay),visibilityConditionClass(data,fallbackVis));
 
-  setMetarAge(metar);
+  setObservationAge(data);
 
   setAtisRunwayDisplay("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival");
   setAtisRunwayDisplay("depRwy",data,"depRunways","atisReportedDepRunways","departure");
@@ -3541,7 +3548,7 @@ async function loadWeatherJson({resetCountdown=true}={}){
     document.getElementById("altimeter").textContent="--";
     document.getElementById("ceiling").textContent="--";
     document.getElementById("visibility").textContent="--";
-    document.getElementById("metarAge").textContent="--";
+    setObservationAge(null);
     setAtisRunwayDisplay("arrRwy",{},"arrRunways","atisReportedArrRunways","arrival");
     setAtisRunwayDisplay("depRwy",{},"depRunways","atisReportedDepRunways","departure");
     document.getElementById("closedRwy").textContent="--";

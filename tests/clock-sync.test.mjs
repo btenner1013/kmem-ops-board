@@ -271,7 +271,7 @@ function displayHarness() {
   const window = { KmemClockSync: sync };
   const context = vm.createContext({ window, Date, document: { getElementById: id => elements[id] },
     setInterval(fn) { intervals.set(++nextId, fn); return nextId; }, clearInterval(id) { intervals.delete(id); },
-    fitClockPanels() {}, setMetarAge(value) { events.push(['metar-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
+    fitClockPanels() {}, setObservationAge(value) { events.push(['observation-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
     updateSourceHealth(data, updated) { events.push(['feeds', data, updated]); }, renderHostHealth(data) { events.push(['host', data]); },
   });
   vm.runInContext(boardClockCode, context);
@@ -301,6 +301,7 @@ test('footer reports source/uncertainty separately and correction re-evaluates a
   assert.match(h.elements.clockHealth.title, /CORR \+28.0S/);
   assert.equal(h.events.filter(e => e[0] === 'stale').length, 1); assert.equal(h.events.filter(e => e[0] === 'host').length, 1);
   assert.equal(h.events.find(e => e[0] === 'feeds')[1], data);
+  assert.equal(h.events.find(e => e[0] === 'observation-age')[1], data);
   assert.equal(h.events.find(e => e[0] === 'feeds')[2], '2026-10-16T15:55:00Z');
   h.render('2026-10-16T16:00:00Z', 0); assert.equal(h.events.filter(e => e[0] === 'stale').length, 2);
   const sourceHealth = page.slice(page.indexOf('function updateSourceHealth('), page.indexOf('function parseCaoDate('));
@@ -327,7 +328,7 @@ test('clock correction preserves weather fetch failures until a successful snaps
   h.render('2026-10-16T16:01:00Z', 28000);
   assert.equal(h.events.filter(e => e[0] === 'feeds').length, 0, 'cached feed successes must not erase weather.json BAD');
   assert.equal(h.events.filter(e => e[0] === 'stale').length, 2);
-  assert.equal(h.events.filter(e => e[0] === 'metar-age').length, 2, 'visible METAR age still follows corrected time');
+  assert.equal(h.events.filter(e => e[0] === 'observation-age').length, 2, 'visible observation ages still follow corrected time');
   h.window.kmemWeatherFetchFailed = false;
   h.render('2026-10-16T16:02:00Z', 28000);
   assert.equal(h.events.filter(e => e[0] === 'feeds').length, 1);
@@ -396,4 +397,23 @@ test('Pages time relay only answers the actual loopback kiosk and uses a fresh H
   assert.equal(reply.origin, 'http://localhost:8765');
   assert.equal(reply.data.type, 'kmem-clock-response');
   assert.equal(reply.data.date, new Date(epoch).toUTCString());
+});
+
+test('board pairs each selected observation source with its own age in the header', () => {
+  const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
+  const header={};
+  const c=vm.createContext({Date,document:{getElementById:id=>id==="metarAgeLabel"?header:null},
+    getBoardNow:()=>new Date("2026-11-30T00:06:00Z"),getBoardNowMs:()=>Date.parse("2026-11-30T00:06:00Z")});
+  vm.runInContext([pick("parseAviationTime","safeValue"),pick("parseUpdatedZ","isWeatherStale"),pick("parseAtisTime","feedClassForStatus")].join("\n"),c);
+  const snapshot={metar:"SPECI KMEM 292330Z 23013G27KT 10SM BKN024", metarObservedZ:"2026-11-29T23:30:00Z",atisObservedZ:"2026-11-30T00:01:00Z",atisAgeMinutes:99};
+  const state=(data,expected)=>{c.setObservationAge(data);assert.equal(header.textContent,expected);};
+  state({...snapshot,obsSource:"ATIS",obsFieldSources:{ceiling:"ATIS",visibility:"ATIS"}},"ATIS AGE · 5 MIN");
+  state({...snapshot,obsSource:"METAR"},"SPECI AGE · 36 MIN");
+  state({...snapshot,metar:snapshot.metar.replace("SPECI","METAR"),obsSource:"METAR"},"METAR AGE · 36 MIN");
+  state({...snapshot,obsSource:"MIXED",obsFieldSources:{ceiling:"ATIS",visibility:"METAR"}},"ATIS AGE · 5 MIN\nSPECI AGE · 36 MIN");
+  state({...snapshot,obsSource:"ATIS",atisObservedZ:null},"ATIS AGE · --");
+  state({...snapshot,obsSource:"ATIS",atisObservedZ:null,atisText:"KMEM ATIS INFO Q 2359Z"},"ATIS AGE · 7 MIN");
+  state({...snapshot,metarObservedZ:null},"SPECI AGE · 36 MIN");
+  state({...snapshot,obsSource:"NONE"},"OBS AGE · --");
+  state(null,"OBS AGE · --");
 });
