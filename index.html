@@ -639,6 +639,15 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 .wind-shear-value.wx-alert-compact{white-space:normal !important;overflow-wrap:normal !important;letter-spacing:0 !important}
 @media(max-width:700px){.wind-shear-box .wind-shear-value.wx-alert-compact{font-size:clamp(11px,3.5vw,16px) !important}}
 
+/* Pulse the current wind shear message only; its ATIS tag and border stay static. */
+@keyframes windShearTextPulse {
+  0%,100% { opacity:.73; text-shadow:none; }
+  50% { opacity:1; text-shadow:0 0 8px rgba(255,200,89,.63); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #windShearBox[data-wind-shear-pulse="true"] #windShearMessage { animation:windShearTextPulse 2.6s ease-in-out infinite; }
+}
+
 /* Manual Alert Override */
 .manual-alert-overlay{ position:fixed; z-index:99999; display:none; align-items:center; justify-content:center; pointer-events:none; padding:3px 8px; }
 .manual-alert-overlay.manual-alert-active{ display:flex; }
@@ -2155,6 +2164,7 @@ function updateWindShear(data){
   if(signature===lastWindShearDisplay)return;
   lastWindShearDisplay=signature;
   box.hidden=!state;
+  box.dataset.windShearPulse=String(!!state&&!state.stale&&!state.microburst);
   if(!state)return;
   const source=document.getElementById("windShearSource");
   const message=document.getElementById("windShearMessage");
