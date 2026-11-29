@@ -74,3 +74,16 @@ test('aliases match only explicit ATIS advisory or alert context',()=>{
     assert.equal(value.active,false,note);assert.equal(value.microburst,false,note);
   }
 });
+
+test('ICAO MBST means microburst only in explicit advisory or alert context',()=>{
+  for(const note of ['MBST ADVISORIES IN EFFECT.','MBST ADZYS IN EFCT.','RWY 27 ARR MBST ALRT, 35 KT LOSS.']){
+    const candidate=readWindShearAtis(sample({note}));
+    assert.equal(candidate.microburst,true,note);
+    assert.equal(candidate.alertOnly,note.includes('ALRT'),note);
+    assert.equal(presentWindShear(advanceWindShear(null,candidate,now),candidate,now).stale,false);
+  }
+  for(const note of ['MBST.','NO MBST ADVY IN EFFECT.','MBST INFORMATION NOT AVAILABLE.','MBST ALRT NOT AVAILABLE.']){
+    const candidate=readWindShearAtis(sample({note}));
+    assert.equal(candidate.microburst,false,note);assert.equal(candidate.active,false,note);
+  }
+});

@@ -641,8 +641,8 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 
 /* Pulse the current wind shear message only; its ATIS tag and border stay static. */
 @keyframes windShearTextPulse {
-  0%,100% { opacity:.73; text-shadow:none; }
-  50% { opacity:1; text-shadow:0 0 8px rgba(255,200,89,.63); }
+  0%,100% { opacity:.58; text-shadow:none; }
+  50% { opacity:1; text-shadow:0 0 6px rgba(255,221,112,.95),0 0 13px rgba(255,165,44,.48); }
 }
 @media (prefers-reduced-motion:no-preference) {
   #windShearBox[data-wind-shear-pulse="true"] #windShearMessage { animation:windShearTextPulse 2.6s ease-in-out infinite; }
@@ -2107,7 +2107,7 @@ function readWindShearAtis(data) {
   const current=data?.atisSourceIsCurrent===true&&(status==="OK"||status==="USED_LAST_GOOD");
   // Short codes count only as part of an explicit advisory or runway alert.
   const windCode=String.raw`(?:WIND[- ]?SHEAR|LLWS|L\s*/\s*L\s*WS|WSA|W\s*/\s*S|WS)`;
-  const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBA|M\s*/\s*B|MB)`;
+  const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBST|MBA|M\s*/\s*B|MB)`;
   const hazard=windCode+"|"+microCode;
   const prefix=String.raw`(?:^|[.;!]|\n)\s*(?:LOW[- ]LEVEL\s+)?`;
   const advisory=new RegExp(prefix+"("+hazard+")"+String.raw`(?:\s*(?:/|&|\bAND\b)\s*(`+hazard+String.raw`))?\s+(?:ADVISOR(?:Y|IES)|ADVYS?|ADZYS?|ADVS?)(?:\s+(?:IS|ARE))?\s+(?:IN\s+)?(?:EFFECT|EFCT|EFF)\b`,"g");
