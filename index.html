@@ -635,6 +635,10 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 .wx-alert-source{ font-size:.9em; font-weight:900; white-space:nowrap; }
 #tafTrend.wx-alert-compact{ white-space:normal !important; overflow-wrap:anywhere; }
 
+.wind-shear-box[hidden]{display:none !important}
+.wind-shear-value.wx-alert-compact{white-space:normal !important;overflow-wrap:normal !important;letter-spacing:0 !important}
+@media(max-width:700px){.wind-shear-box .wind-shear-value.wx-alert-compact{font-size:clamp(11px,3.5vw,16px) !important}}
+
 /* Manual Alert Override */
 .manual-alert-overlay{ position:fixed; z-index:99999; display:none; align-items:center; justify-content:center; pointer-events:none; padding:3px 8px; }
 .manual-alert-overlay.manual-alert-active{ display:flex; }
@@ -1401,6 +1405,10 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
       </div>
 
       <div class="status-grid">
+        <div id="windShearBox" class="trend-box wind-shear-box" hidden role="status" aria-live="polite" aria-atomic="true">
+          <div id="windShearSource" class="trend-label wx-alert-source alert-yellow">ATIS</div>
+          <div id="windShearMessage" class="trend-value wx-alert-compact alert-yellow wind-shear-value"></div>
+        </div>
         <div id="wxTrendBox" class="trend-box">
           <div id="tafTrendLabel" class="trend-label">WX ALERT</div>
           <div id="tafTrend" class="trend-value wx-alert-compact">--</div>
@@ -1474,6 +1482,7 @@ function updateClock(current){
       updateStaleWarning(updatedZ);
       if(!window.kmemWeatherFetchFailed)updateSourceHealth(data,updatedZ);
       setObservationAge(data);
+      updateWindShear(data);
     }
     if(window.kmemHostStatus)renderHostHealth(window.kmemHostStatus);
   }
@@ -2069,6 +2078,66 @@ function compactAtisAge(value){
   const hours=Math.floor(minutes/60);
   const remainder=minutes%60;
   return remainder?`${hours}H ${remainder}M OLD`:`${hours}H OLD`;
+}
+
+// Wind shear ATIS core (mirrored by the Airfield Operations Clock).
+// These displays mirror the KMEM D-ATIS statement; gusts, TAF WS groups and
+// equipment notices do not imply an active advisory.
+function readWindShearAtis(data) {
+  const text=String(data?.atisText??"").trim().toUpperCase();
+  const header=text.match(/^(?:K?MEM\s+)?(?:D-)?ATIS\s+INFO(?:RMATION)?\s+([A-Z])\s+(\d{4})Z\b/);
+  const observed=String(data?.atisObservedZ??"");
+  if(!header||!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(observed))return null;
+  const ms=Date.parse(observed);
+  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(11,16).replace(":","")!==header[2])return null;
+  const letter=header[1];
+  const reported=String(data?.atisReportedLetter??"").trim().toUpperCase();
+  const identity=String(data?.atisReportIdentity??"").trim().toUpperCase();
+  if((reported&&reported!==letter)||(identity&&identity!==letter+":"+header[2]+"Z"))return null;
+  const status=String(data?.atisFetchStatus??"").toUpperCase();
+  const current=data?.atisSourceIsCurrent===true&&(status==="OK"||status==="USED_LAST_GOOD");
+  const active=/(?:^|[.;!])\s*(?:LOW[- ]LEVEL\s+)?WIND[- ]?SHEAR\s+(?:ADVISOR(?:Y|IES)|ADZYS|ADVS)(?:\s+(?:IS|ARE))?\s+IN\s+(?:EFFECT|EFCT)\b/.test(text);
+  const signoff=text.match(/\b(?:ADVS|ADVISE)(?:\s+(?:ON\s+)?INITIAL\s+CONTACT)?\s(?:THAT\s+)?YOU\s+HAVE\s+INFO(?:RMATION)?\s+([A-Z])(?:[.\s]|$)/);
+  // An incomplete negative must not clear a prior positive.
+  if(!active&&!((signoff?.[1]===letter)||/\bNO\s+(?:LOW[- ]LEVEL\s+)?WIND[- ]?SHEAR\s+ADVISOR(?:Y|IES)\s+IN\s+EFFECT\b/.test(text)))return null;
+  return {ms,letter,active,current};
+}
+
+function advanceWindShear(previous, candidate, nowMs) {
+  if(!candidate||!Number.isFinite(nowMs)||candidate.ms>nowMs+5*60000)return previous;
+  const fresh=candidate.current&&nowMs-candidate.ms<60*60000;
+  if(!previous)return candidate.active||fresh?candidate:null;
+  if(candidate.ms<previous.ms)return previous;
+  if(candidate.ms===previous.ms&&(candidate.letter!==previous.letter||candidate.active!==previous.active))return previous;
+  if(!candidate.active&&!fresh)return previous;
+  return candidate;
+}
+
+function presentWindShear(report, candidate, nowMs, unreachable=false) {
+  if(!report?.active)return null;
+  const stale=unreachable||!candidate?.current||candidate.ms!==report.ms||candidate.letter!==report.letter||
+    !candidate.active||!Number.isFinite(nowMs)||nowMs<report.ms-5*60000||nowMs-report.ms>=60*60000;
+  return {letter:report.letter, stale};
+}
+// End wind shear ATIS core.
+let lastWindShearAtis=null, lastWindShearDisplay="";
+function updateWindShear(data){
+  const box=document.getElementById("windShearBox");
+  if(!box)return;
+  const now=getBoardNowMs(), unreachable=window.kmemWeatherFetchFailed===true;
+  const candidate=unreachable?null:readWindShearAtis(data);
+  lastWindShearAtis=advanceWindShear(lastWindShearAtis,candidate,now);
+  const state=presentWindShear(lastWindShearAtis,candidate,now,unreachable);
+  const signature=state?state.letter+":"+state.stale:"hidden";
+  if(signature===lastWindShearDisplay)return;
+  lastWindShearDisplay=signature;
+  box.hidden=!state;
+  if(!state)return;
+  const source=document.getElementById("windShearSource");
+  const message=document.getElementById("windShearMessage");
+  source.textContent=state.stale?"ATIS STALE":"ATIS";
+  source.title="ATIS "+state.letter;
+  message.textContent=state.stale?"LAST REPORTED: WIND SHEAR ADVISORY":"WIND SHEAR ADVISORIES IN EFFECT";
 }
 
 function atisIdentityInReport(data){
@@ -3413,6 +3482,7 @@ function updateDetails(data){
   setBwcDisplay(data.bwc,data);
   setRcrDisplay(data);
   setTafTrend(data);
+  updateWindShear(data);
   setMilNotamsDisplay(data);
 }
 
@@ -3550,6 +3620,7 @@ async function loadWeatherJson({resetCountdown=true}={}){
     console.error("weather.json load/render failed",e);
     if(window.kmemWeatherData){
       updateStaleWarning(window.kmemWeatherData.allFeedsUpdatedZ||window.kmemWeatherData.lastUpdatedZ||null);
+      updateWindShear(window.kmemWeatherData);
       const health=document.getElementById("feedHealth");
       health.className="footer-center feed-health feed-warn";
       health.innerHTML='FEEDS: <span class="feed-token feed-bad">weather.json BAD</span>';

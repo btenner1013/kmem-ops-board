@@ -271,7 +271,7 @@ function displayHarness() {
   const window = { KmemClockSync: sync };
   const context = vm.createContext({ window, Date, document: { getElementById: id => elements[id] },
     setInterval(fn) { intervals.set(++nextId, fn); return nextId; }, clearInterval(id) { intervals.delete(id); },
-    fitClockPanels() {}, setObservationAge(value) { events.push(['observation-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
+    fitClockPanels() {}, updateWindShear(value) { events.push(['wind-shear', value]); }, setObservationAge(value) { events.push(['observation-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
     updateSourceHealth(data, updated) { events.push(['feeds', data, updated]); }, renderHostHealth(data) { events.push(['host', data]); },
   });
   vm.runInContext(boardClockCode, context);
@@ -302,6 +302,7 @@ test('footer reports source/uncertainty separately and correction re-evaluates a
   assert.equal(h.events.filter(e => e[0] === 'stale').length, 1); assert.equal(h.events.filter(e => e[0] === 'host').length, 1);
   assert.equal(h.events.find(e => e[0] === 'feeds')[1], data);
   assert.equal(h.events.find(e => e[0] === 'observation-age')[1], data);
+  assert.equal(h.events.find(e => e[0] === 'wind-shear')[1], data);
   assert.equal(h.events.find(e => e[0] === 'feeds')[2], '2026-10-16T15:55:00Z');
   h.render('2026-10-16T16:00:00Z', 0); assert.equal(h.events.filter(e => e[0] === 'stale').length, 2);
   const sourceHealth = page.slice(page.indexOf('function updateSourceHealth('), page.indexOf('function parseCaoDate('));
