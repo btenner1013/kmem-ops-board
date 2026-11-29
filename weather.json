@@ -5,18 +5,18 @@
   "atisLetter": "--",
   "atisPhonetic": "--",
   "atisDisplay": "--",
-  "metarFetchStatus": "OK",
+  "metarFetchStatus": "WARN_SOURCE",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "STALE_SOURCE",
   "metarObservedZ": "2026-11-29T08:54:00Z",
-  "metarAgeMinutes": 52,
+  "metarAgeMinutes": 62,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-11-29T07:54:00Z",
-  "atisAgeMinutes": 112,
+  "atisAgeMinutes": 122,
   "atisReportIdentity": "Y:0754Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-11-29T06:55:42Z",
+  "trendReferenceTimestampZ": "2026-11-29T07:05:41Z",
   "trendSampleCount": 21,
   "obsSource": "METAR",
   "obsFieldSources": {
@@ -78,12 +78,12 @@
     "18R/36L"
   ],
   "flow": "--",
-  "rcrText": "DRY",
-  "rcrCode": "DRY",
+  "rcrText": "RSC/RCR 5/5/5 WET",
+  "rcrCode": "5/5/5",
   "rcrSeverity": "good",
-  "rcrSource": "NOTAM_FICON_NONE",
+  "rcrSource": "NOTAM_FICON",
   "rcrVisible": true,
-  "rcrRaw": "--",
+  "rcrRaw": "11/352 RWY 18R FICON 5/5/5 100 PCT WET OBS AT 2611290953. RWY 18R FICON 5/5/5 100 PCT WET OBS AT 2611290953.",
   "altimeter": "29.74",
   "altimeterRaw": 29.74,
   "altimeterTrend": "\u2193",
@@ -174,7 +174,7 @@
   "tafTrend": "WX ALERT | \u26c8\ufe0f VCTS PSBL NOW-11Z",
   "bwc": "SEVERE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-11-29 09:42:00.000",
+  "bwcUpdatedZ": "2026-11-29 09:54:00.000",
   "bwcNexrad": "SEVERE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-11-29T09:45:47Z",
+  "bwcLatestAttemptZ": "2026-11-29T09:55:46Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-11-29 09:45:50Z",
+  "milNotamUpdatedZ": "2026-11-29 09:55:49Z",
   "milNotamScrollText": "M0038/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...  |  M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.",
   "milNotams": [
     {
@@ -237,9 +237,54 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-11-29 09:45:50Z",
-  "ficonNotams": [],
-  "ficonNotamCount": 0,
+  "milNotamAttemptZ": "2026-11-29 09:55:49Z",
+  "ficonNotams": [
+    {
+      "number": "11/352",
+      "classification": "DOM",
+      "severity": "green",
+      "text": "RWY 18R FICON 5/5/5 100 PCT WET OBS AT 2611290953.",
+      "displayText": "RWY 18R FICON 5/5/5 100 PCT WET OBS AT 2611290953.",
+      "effectiveStart": "202611290954",
+      "effectiveEnd": "202611300954",
+      "lastUpdated": "2026-11-29T09:53:00.000Z",
+      "source": "FAA_NMS_STAGING"
+    },
+    {
+      "number": "11/351",
+      "classification": "DOM",
+      "severity": "green",
+      "text": "RWY 18L FICON 5/5/5 100 PCT WET OBS AT 2611290952.",
+      "displayText": "RWY 18L FICON 5/5/5 100 PCT WET OBS AT 2611290952.",
+      "effectiveStart": "202611290953",
+      "effectiveEnd": "202611300953",
+      "lastUpdated": "2026-11-29T09:54:00.000Z",
+      "source": "FAA_NMS_STAGING"
+    },
+    {
+      "number": "11/350",
+      "classification": "DOM",
+      "severity": "green",
+      "text": "RWY 18C FICON 5/5/5 100 PCT WET OBS AT 2611290952.",
+      "displayText": "RWY 18C FICON 5/5/5 100 PCT WET OBS AT 2611290952.",
+      "effectiveStart": "202611290952",
+      "effectiveEnd": "202611300952",
+      "lastUpdated": "2026-11-29T09:55:00.000Z",
+      "source": "FAA_NMS_STAGING"
+    },
+    {
+      "number": "11/349",
+      "classification": "DOM",
+      "severity": "green",
+      "text": "RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2611290950.",
+      "displayText": "RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2611290950.",
+      "effectiveStart": "202611290951",
+      "effectiveEnd": "202611300951",
+      "lastUpdated": "2026-11-29T09:55:00.000Z",
+      "source": "FAA_NMS_STAGING"
+    }
+  ],
+  "ficonNotamCount": 4,
   "runwayClosureNotams": [],
   "runwayClosureNotamCount": 0,
   "constructionStatusNotams": [
@@ -296,13 +341,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-11-29 09:45Z",
+  "allFeedsUpdatedZ": "2026-11-29 09:55Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-11-29 09:45:43Z"
+    "lastWorkflowTimestampZ": "2026-11-29 09:55:42Z"
   }
 }
