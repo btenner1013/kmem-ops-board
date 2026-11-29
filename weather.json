@@ -1,5 +1,5 @@
 {
-  "metar": "SPECI KMEM 291907Z 25016G31KT 10SM FEW025 BKN042 OVC050 18/11 A2956 RMK AO2 PK WND 25031/1903 T01780106 $",
+  "metar": "METAR KMEM 291954Z 26014G37KT 10SM FEW031 SCT055 SCT070 16/09 A2960 RMK AO2 PK WND 26037/1933 SLP020 T01610094 $",
   "taf": "TAF KMEM 291737Z 2918/3024 18018G27KT 6SM -SHRA SCT008 OVC025 WS020/21045KT \n  PROB30 2918/2919 4SM -TSRA OVC008CB \n  FM291900 25021G30KT P6SM OVC018 \n  FM292200 29022G30KT P6SM OVC025 \n  FM300200 32016G23KT P6SM OVC028 \n  FM300600 30008KT P6SM SCT150 \n  FM301200 01006KT P6SM SCT250",
   "atisText": "MEM ATIS INFO W 1954Z. 26014G37KT 10SM FEW031 SCT055 SCT070 16/09 A2960 (TWO NINER SIX ZERO) RMK AO2 PK WND 26037/1933 SLP020 T01610094. ILS APCH IN USE RY 36L, 36R, 27. DEPG RWYS 27. NOTICE TO AIRMEN. RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. WIND SHEAR ADZYS IN EFCT. RWY 27 CONDITION CODES, , 5 , , 5 , , 5 , AT 1547Z, RWY 18R CONDITION CODES, , 5 , , 5 , , 5 , AT 1547Z, RWY 18C CONDITION CODES, , 5 , , 5 , , 5 , AT 1547Z, RWY 18L CONDITION CODES, , 5 , , 5 , , 5 , AT 1547Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO W",
   "atisLetter": "W",
@@ -8,35 +8,29 @@
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
-  "metarObservedZ": "2026-11-29T19:07:00Z",
-  "metarAgeMinutes": 49,
+  "metarObservedZ": "2026-11-29T19:54:00Z",
+  "metarAgeMinutes": 27,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-11-29T19:54:00Z",
-  "atisAgeMinutes": 2,
+  "atisAgeMinutes": 27,
   "atisReportIdentity": "W:1954Z",
-  "atisSelectedSource": "ATIS_INFO_API",
+  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
     "ATIS_RELAY"
   ],
-  "atisLiveCandidateCount": 2,
+  "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
       "identity": "W:1954Z",
       "observedZ": "2026-11-29T19:54:00Z",
       "sources": [
-        "ATIS_INFO_API"
-      ]
-    },
-    {
-      "identity": "V:1907Z",
-      "observedZ": "2026-11-29T19:07:00Z",
-      "sources": [
+        "ATIS_INFO_API",
         "ATIS_RELAY"
       ]
     }
@@ -56,20 +50,20 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-11-29T16:55:43Z",
-  "trendSampleCount": 16,
-  "obsSource": "MIXED",
+  "trendReferenceTimestampZ": "2026-11-29T19:10:57Z",
+  "trendSampleCount": 3,
+  "obsSource": "ATIS",
   "obsFieldSources": {
     "wind": "ATIS",
     "tempDp": "ATIS",
     "altimeter": "ATIS",
     "visibility": "ATIS",
-    "ceiling": "METAR"
+    "ceiling": "NONE"
   },
-  "metarAltimeterRaw": 29.56,
+  "metarAltimeterRaw": 29.6,
   "metarVisibilitySm": 10.0,
   "metarVisibilityDisplay": "10 SM",
-  "metarCeilingFt": 4200,
+  "metarCeilingFt": null,
   "atisAltimeterRaw": 29.6,
   "atisVisibilitySm": 10.0,
   "atisVisibilityDisplay": "10 SM",
@@ -92,12 +86,12 @@
   "rcrRaw": "11/359 RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2611291547. RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2611291547.",
   "altimeter": "29.60",
   "altimeterRaw": 29.6,
-  "altimeterTrend": "\u2192",
-  "altimeterTrendText": "STEADY",
-  "ceilingFt": 4200,
-  "ceilingDisplay": "4200 FT",
-  "ceilingTrend": "\u2191",
-  "ceilingTrendText": "RISING",
+  "altimeterTrend": "\u2191",
+  "altimeterTrendText": "RISING",
+  "ceilingFt": null,
+  "ceilingDisplay": "UNL",
+  "ceilingTrend": "\u2192",
+  "ceilingTrendText": "STEADY",
   "visibilitySm": 10.0,
   "visibilityDisplay": "10 SM",
   "visibilityTrend": "\u2192",
@@ -109,9 +103,9 @@
   "windGustKt": 37,
   "windArrow": "\u2192",
   "windArrowMeaning": "ARROW SHOWS WHERE WIND IS BLOWING TOWARD",
-  "windTrend": "\u25b2",
-  "windTrendText": "INCREASING",
-  "windTrendClass": "worsening",
+  "windTrend": "\u25ba",
+  "windTrendText": "STEADY",
+  "windTrendClass": "steady",
   "tempC": 16,
   "dewpointC": 9,
   "tempDpDisplay": "16/09",
@@ -138,22 +132,22 @@
   "tafTrend": "WX ALERT | NONE",
   "bwc": "LOW",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-11-29 19:54:00.000",
+  "bwcUpdatedZ": "2026-11-29 20:18:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
   "bwcAhasRisk": "LOW",
   "bwcBasedOn": "NEXRAD",
   "bwcHeight100FtAgl": "0",
-  "bwcUrl": "https://www.usahas.com/print.aspx?month=11&day=29&hour=19&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
-  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=11&iDay=29&iHour=19",
+  "bwcUrl": "https://www.usahas.com/print.aspx?month=11&day=29&hour=20&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
+  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=11&iDay=29&iHour=20",
   "bwcFetchStatus": "PARSED_DIRECT_XML",
   "bwcTransportSecurity": "CA_VERIFIED_TLS",
   "bwcRetrievalRoute": "WWW_GET",
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-11-29T19:55:49Z",
+  "bwcLatestAttemptZ": "2026-11-29T20:21:08Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -164,7 +158,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-11-29 19:55:53Z",
+  "milNotamUpdatedZ": "2026-11-29 20:21:12Z",
   "milNotamScrollText": "M0038/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...  |  M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.",
   "milNotams": [
     {
@@ -201,7 +195,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-11-29 19:55:53Z",
+  "milNotamAttemptZ": "2026-11-29 20:21:12Z",
   "ficonNotams": [
     {
       "number": "11/361",
@@ -327,13 +321,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-11-29 19:55Z",
+  "allFeedsUpdatedZ": "2026-11-29 20:21Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
-    "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
+    "lastWorkflowActor": "KMEM_BACKUP_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-11-29 19:55:41Z"
+    "lastWorkflowTimestampZ": "2026-11-29 20:21:00Z"
   }
 }
