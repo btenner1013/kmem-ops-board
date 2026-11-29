@@ -2096,28 +2096,51 @@ function readWindShearAtis(data) {
   if((reported&&reported!==letter)||(identity&&identity!==letter+":"+header[2]+"Z"))return null;
   const status=String(data?.atisFetchStatus??"").toUpperCase();
   const current=data?.atisSourceIsCurrent===true&&(status==="OK"||status==="USED_LAST_GOOD");
-  const active=/(?:^|[.;!])\s*(?:LOW[- ]LEVEL\s+)?WIND[- ]?SHEAR\s+(?:ADVISOR(?:Y|IES)|ADZYS|ADVS)(?:\s+(?:IS|ARE))?\s+IN\s+(?:EFFECT|EFCT)\b/.test(text);
+  // Short codes count only as part of an explicit advisory or runway alert.
+  const windCode=String.raw`(?:WIND[- ]?SHEAR|LLWS|L\s*/\s*L\s*WS|WSA|W\s*/\s*S|WS)`;
+  const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBA|M\s*/\s*B|MB)`;
+  const hazard=windCode+"|"+microCode;
+  const prefix=String.raw`(?:^|[.;!]|\n)\s*(?:LOW[- ]LEVEL\s+)?`;
+  const advisory=new RegExp(prefix+"("+hazard+")"+String.raw`(?:\s*(?:/|&|\bAND\b)\s*(`+hazard+String.raw`))?\s+(?:ADVISOR(?:Y|IES)|ADVYS?|ADZYS?|ADVS?)(?:\s+(?:IS|ARE))?\s+(?:IN\s+)?(?:EFFECT|EFCT|EFF)\b`,"g");
+  const ribbonAdvisory=new RegExp(prefix+String.raw`(WSA|MBA)(?:\s+(?:IS|ARE))?\s+IN\s+(?:EFFECT|EFCT|EFF)\b`,"g");
+  let active=false, microburst=false, windAlert=false, microAlert=false;
+  const isMicro=new RegExp("^"+microCode+"$");
+  for(const pattern of [advisory,ribbonAdvisory])for(const match of text.matchAll(pattern)){
+    for(const item of [match[1],match[2]]){
+      if(!item)continue;
+      if(isMicro.test(item))microburst=true;else active=true;
+    }
+  }
+  const runway=String.raw`(?:(?:RWY|RUNWAY)\s+\d{1,2}[LCR]?\s*(?:ARR(?:IVAL)?|DEP(?:ARTURE)?)|\d{1,2}[LCR]?[AD])`;
+  const spoken=new RegExp(prefix+"(?:"+runway+String.raw`[,]?\s+)?(`+hazard+String.raw`)\s+AL(?:E)?RTS?(?=\s*(?:[,.;!]|\d|$))`,"g");
+  const ribbon=new RegExp(prefix+runway+String.raw`[,]?\s+(WSA|MBA)\s+\d{1,2}\s*K(?:T|TS)?\s*(?:[+\-−]|(?:GAIN|LOSS)\b)`,"g");
+  for(const pattern of [spoken,ribbon])for(const match of text.matchAll(pattern)){
+    if(isMicro.test(match[1]))microAlert=true;else windAlert=true;
+  }
+  const alertOnly=microburst||microAlert ? !microburst : windAlert&&!active;
+  active=active||windAlert;
+  microburst=microburst||microAlert;
   const signoff=text.match(/\b(?:ADVS|ADVISE)(?:\s+(?:ON\s+)?INITIAL\s+CONTACT)?\s(?:THAT\s+)?YOU\s+HAVE\s+INFO(?:RMATION)?\s+([A-Z])(?:[.\s]|$)/);
   // An incomplete negative must not clear a prior positive.
-  if(!active&&!((signoff?.[1]===letter)||/\bNO\s+(?:LOW[- ]LEVEL\s+)?WIND[- ]?SHEAR\s+ADVISOR(?:Y|IES)\s+IN\s+EFFECT\b/.test(text)))return null;
-  return {ms,letter,active,current};
+  if(!active&&!microburst&&!((signoff?.[1]===letter)||/\bNO\s+(?:LOW[- ]LEVEL\s+)?(?:WIND[- ]?SHEAR|MICRO[- ]?BURSTS?)\s+ADVISOR(?:Y|IES)\s+IN\s+EFFECT\b/.test(text)))return null;
+  return {ms,letter,active,microburst,alertOnly,current};
 }
 
 function advanceWindShear(previous, candidate, nowMs) {
   if(!candidate||!Number.isFinite(nowMs)||candidate.ms>nowMs+5*60000)return previous;
   const fresh=candidate.current&&nowMs-candidate.ms<60*60000;
-  if(!previous)return candidate.active||fresh?candidate:null;
+  if(!previous)return candidate.active||candidate.microburst||fresh?candidate:null;
   if(candidate.ms<previous.ms)return previous;
-  if(candidate.ms===previous.ms&&(candidate.letter!==previous.letter||candidate.active!==previous.active))return previous;
-  if(!candidate.active&&!fresh)return previous;
+  if(candidate.ms===previous.ms&&(candidate.letter!==previous.letter||candidate.active!==previous.active||!!candidate.microburst!==!!previous.microburst||!!candidate.alertOnly!==!!previous.alertOnly))return previous;
+  if(!fresh)return previous;
   return candidate;
 }
 
 function presentWindShear(report, candidate, nowMs, unreachable=false) {
-  if(!report?.active)return null;
+  if(!report?.active&&!report?.microburst)return null;
   const stale=unreachable||!candidate?.current||candidate.ms!==report.ms||candidate.letter!==report.letter||
-    !candidate.active||!Number.isFinite(nowMs)||nowMs<report.ms-5*60000||nowMs-report.ms>=60*60000;
-  return {letter:report.letter, stale};
+    (report.microburst?!candidate.microburst:!candidate.active)||!Number.isFinite(nowMs)||nowMs<report.ms-5*60000||nowMs-report.ms>=60*60000;
+  return {letter:report.letter, stale, microburst:report.microburst===true, alertOnly:report.alertOnly===true};
 }
 // End wind shear ATIS core.
 let lastWindShearAtis=null, lastWindShearDisplay="";
@@ -2128,16 +2151,22 @@ function updateWindShear(data){
   const candidate=unreachable?null:readWindShearAtis(data);
   lastWindShearAtis=advanceWindShear(lastWindShearAtis,candidate,now);
   const state=presentWindShear(lastWindShearAtis,candidate,now,unreachable);
-  const signature=state?state.letter+":"+state.stale:"hidden";
+  const signature=state?state.letter+":"+state.stale+":"+state.microburst+":"+state.alertOnly:"hidden";
   if(signature===lastWindShearDisplay)return;
   lastWindShearDisplay=signature;
   box.hidden=!state;
   if(!state)return;
   const source=document.getElementById("windShearSource");
   const message=document.getElementById("windShearMessage");
+  const isRed=state.microburst&&!state.stale;
+  for(const el of [source,message]){
+    el.classList.toggle("alert-red",isRed);
+    el.classList.toggle("alert-yellow",!isRed);
+  }
   source.textContent=state.stale?"ATIS STALE":"ATIS";
   source.title="ATIS "+state.letter;
-  message.textContent=state.stale?"LAST REPORTED: WIND SHEAR ADVISORY":"WIND SHEAR ADVISORIES IN EFFECT";
+  const kind=state.microburst?"MICROBURST":"WIND SHEAR";
+  message.textContent=state.stale?"LAST REPORTED: "+kind+(state.alertOnly?" ALERT":" ADVISORY"):kind+(state.alertOnly?" ALERT":" ADVISORIES IN EFFECT");
 }
 
 function atisIdentityInReport(data){
