@@ -252,26 +252,17 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .atis-letter{ font-size:clamp(1.2rem,3.8vh,6.0rem); font-weight:bold; text-align:right; color:white; line-height:1; white-space:nowrap; display:flex; flex-direction:column; align-items:flex-end; min-width:0; }
 .atis-letter-value{display:block;max-width:100%}
 .atis-letter-status{display:block;max-width:100%;margin-top:2px;color:var(--warning);font-size:clamp(.62rem,1.05vh,1.3rem);line-height:1.08;letter-spacing:.055em;white-space:normal;text-wrap:balance}
-.atis-letter-last-reported .atis-letter-value{color:var(--warning)}
-.atis-letter-last-reported-stale .atis-letter-value,
-.atis-letter-last-reported-stale .atis-letter-status{color:var(--warning)}
-
 .ops-box.atis-runway-box,
 .ops-box.atis-flow-box{min-height:clamp(42px,5.4vh,78px)}
 .atis-runway-display{overflow:visible;text-overflow:clip;overflow-wrap:normal}
 .atis-runway-value{display:block;max-width:100%;white-space:normal}
 .atis-runway-cue{display:block;max-width:100%;margin-top:3px;font-size:clamp(.48rem,.82vh,.88rem);font-weight:900;line-height:1.08;letter-spacing:.035em;white-space:normal;overflow-wrap:normal;text-wrap:balance}
-.atis-runway-last-reported .atis-runway-value,
-.atis-runway-last-reported .atis-runway-cue{color:var(--warning)}
-.atis-runway-last-reported-stale .atis-runway-value,
-.atis-runway-last-reported-stale .atis-runway-cue{color:var(--warning)}
 .atis-flow-display{overflow:visible!important;text-overflow:clip!important;overflow-wrap:normal!important}
 .atis-flow-value{display:block;max-width:100%;white-space:normal}
 .atis-flow-cue{display:block;max-width:100%;margin-top:3px;font-size:clamp(.48rem,.82vh,.88rem);font-weight:900;line-height:1.08;letter-spacing:.035em;white-space:normal;overflow-wrap:normal;text-wrap:balance}
-.atis-flow-last-reported .atis-flow-value,
-.atis-flow-last-reported .atis-flow-cue{color:var(--warning)}
-.atis-flow-last-reported-stale .atis-flow-value,
-.atis-flow-last-reported-stale .atis-flow-cue{color:var(--warning)}
+
+.atis-letter-status{width:max-content;max-width:100%;padding:2px 5px;border:1px solid currentColor;border-radius:3px}
+:is(.atis-runway-last-reported,.atis-runway-last-reported-stale,.atis-flow-last-reported,.atis-flow-last-reported-stale) :is(.atis-runway-value,.atis-flow-value,.atis-flow-value *){color:#ccc!important;text-shadow:none!important}
 
 .details-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
 .ops-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(1px, 0.35vw, 8px); margin-bottom:clamp(1px, 0.4vh, 6px); }
@@ -356,6 +347,7 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .feed-bad{color:var(--closed)}
 .feed-stale{color:var(--closed)}
 .feed-token.feed-bad, .feed-token.feed-stale{ animation:blink 1s step-start infinite; }
+.atis-footer-neutral{color:#aaa}
 .feed-token{ display:inline-block; margin:0 4px; }
 .feed-sep{ color:var(--dim); margin:0 4px; }
 
@@ -2239,7 +2231,7 @@ function atisDisplayState(data){
   return {
     display,
     mode:stale?"last-reported-stale":"last-reported",
-    cue:`LAST REPORTED · NOT OPERATIONAL-CURRENT · ${stale?"STALE · ":""}${ageLabel}`,
+    cue:`ATIS ${stale?"STALE":"NOT CURRENT"} · ${ageLabel}`,
     ageLabel,
   };
 }
@@ -2264,7 +2256,7 @@ function atisRunwayDisplayState(data,currentField,reportedField){
     return {
       value,
       mode:atisState.mode,
-      cue:`${atisState.display} · LAST RPTD · NOT CURRENT`,
+      cue:"",
       atis:atisState.display,
     };
   }
@@ -2323,7 +2315,7 @@ function atisFlowDisplayState(data){
     return {
       value,
       mode:atisState.mode,
-      cue:`${atisState.display} · LAST RPTD · NOT CURRENT`,
+      cue:"",
       atis:atisState.display,
     };
   }
@@ -2711,11 +2703,11 @@ function compactFeedName(name){
 }
 
 function healthPart(name,status,detail){
-  // ATIS age is a yellow caution; keep its STALE label and other feeds' severity.
-  const cls=name==="ATIS"&&status==="STALE"?"feed-warn":feedClassForStatus(status);
+  // The ATIS header carries the age caution; keep footer text readable without repeating its color.
+  const cls=name==="ATIS"&&(status==="STALE"||status==="WARN")?"":feedClassForStatus(status);
   const displayName=compactFeedName(name);
   const text=detail ? `${displayName} ${status} ${detail}` : `${displayName} ${status}`;
-  return `<span class="feed-token ${cls}">${text}</span>`;
+  return `<span class="feed-token ${cls}${name==="ATIS"&&!cls?" atis-footer-neutral":""}">${text}</span>`;
 }
 
 function atisFeedState(data,atisText){
