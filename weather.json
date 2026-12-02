@@ -1,23 +1,23 @@
 {
   "metar": "METAR KMEM 021354Z 18007KT 10SM BKN250 08/04 A3018 RMK AO2 SLP219 T00830044 $",
   "taf": "TAF KMEM 021120Z 0212/0318 18006KT P6SM SCT250 \n  FM021500 18009KT P6SM BKN250 \n  FM030000 16005KT P6SM SCT250",
-  "atisText": "MEM ATIS INFO L 1354Z. 18007KT 10SM BKN250 08/04 A3018 (THREE ZERO ONE EIGHT). SIMUL VISUAL APCHS IN USE RY 18C, 18R. SIMUL DEPS IN USE RY 18C 18R. NOTICE TO AIRMEN. RWY 18L, 36R CLSD. TWY M6 CLSD BTN TWY, M AND TWY N, TWY N CLSD BTN TWY, M6 AND TWY T, TWY Y CLSD BTN TWY, D AND TWY P, TWY S CLSD BTN TWY, P AND TWY H, TWY Y BTN TWY R AND MIL RAMP CLSD. ILS RWY 9, 27 OTS, RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO L",
-  "atisLetter": "L",
-  "atisPhonetic": "LIMA",
-  "atisDisplay": "LIMA",
+  "atisText": "MEM ATIS INFO M 1354Z. 18007KT 10SM BKN250 08/04 A3018 (THREE ZERO ONE EIGHT). SIMUL VISUAL APCHS IN USE RY 18C, 18R. SIMUL DEPS IN USE RY 18C 18R. NOTICE TO AIRMEN. RWY 18L, 36R CLSD. TWY M6 CLSD BTN TWY, M AND TWY N, TWY N CLSD BTN TWY, M6 AND TWY M7, TWY Y CLSD BTN TWY, D AND TWY P, TWY S CLSD BTN TWY, P AND TWY H, TWY Y BTN TWY R AND MIL RAMP CLSD. SPOT 3N CLSD. ILS RWY 9, 27 OTS, RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO M",
+  "atisLetter": "M",
+  "atisPhonetic": "MIKE",
+  "atisDisplay": "MIKE",
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-02T13:54:00Z",
-  "metarAgeMinutes": 22,
+  "metarAgeMinutes": 32,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-02T13:54:00Z",
-  "atisAgeMinutes": 22,
-  "atisReportIdentity": "L:1354Z",
+  "atisAgeMinutes": 32,
+  "atisReportIdentity": "M:1354Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
@@ -27,7 +27,7 @@
   "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
-      "identity": "L:1354Z",
+      "identity": "M:1354Z",
       "observedZ": "2026-12-02T13:54:00Z",
       "sources": [
         "ATIS_INFO_API",
@@ -36,8 +36,8 @@
     }
   ],
   "atisSourceIsCurrent": true,
-  "atisReportedLetter": "L",
-  "atisReportedPhonetic": "LIMA",
+  "atisReportedLetter": "M",
+  "atisReportedPhonetic": "MIKE",
   "atisReportedArrRunways": "18C / 18R",
   "atisReportedDepRunways": "18C / 18R",
   "atisReportedClosedRunways": "18L / 36R",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-02T11:25:44Z",
+  "trendReferenceTimestampZ": "2026-12-02T11:35:44Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -130,15 +130,15 @@
   "wxAlertFlash": false,
   "wxAlertPulse": false,
   "tafTrend": "WX ALERT | NONE",
-  "bwc": "LOW",
+  "bwc": "SEVERE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-02 14:12:00.000",
+  "bwcUpdatedZ": "2026-12-02 14:24:00.000",
   "bwcNexrad": "LOW",
-  "bwcSoarRisk": "LOW",
+  "bwcSoarRisk": "SEVERE",
   "bwcBamRisk": "LOW",
-  "bwcAhasRisk": "LOW",
-  "bwcBasedOn": "NEXRAD",
-  "bwcHeight100FtAgl": "0",
+  "bwcAhasRisk": "SEVERE",
+  "bwcBasedOn": "SOAR",
+  "bwcHeight100FtAgl": "669",
   "bwcUrl": "https://www.usahas.com/print.aspx?month=12&day=2&hour=14&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
   "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=12&iDay=2&iHour=14",
   "bwcFetchStatus": "PARSED_DIRECT_XML",
@@ -147,7 +147,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-02T14:15:58Z",
+  "bwcLatestAttemptZ": "2026-12-02T14:25:51Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -158,7 +158,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-02 14:16:01Z",
+  "milNotamUpdatedZ": "2026-12-02 14:25:54Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -195,7 +195,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-02 14:16:01Z",
+  "milNotamAttemptZ": "2026-12-02 14:25:54Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
   "runwayClosureNotams": [
@@ -241,18 +241,6 @@
   ],
   "constructionStatusNotamCount": 2,
   "taxiRestrictionNotams": [
-    {
-      "number": "12/022",
-      "classification": "TAXI_ROUTE_RESTR",
-      "severity": "green",
-      "text": "TWY M6 BTN TWY M AND TWY N, TWY N BTN TWY M6 AND TWY T CLSD",
-      "displayText": "TWY M6 BTN TWY M AND TWY N, TWY N BTN TWY M6 AND TWY T CLSD",
-      "effectiveStart": "202612021400",
-      "effectiveEnd": "202612022030",
-      "lastUpdated": "2026-12-01T22:33:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "TWY M6 BTN TWY M AND TWY N, TWY N BTN TWY M6 AND TWY T CLSD"
-    },
     {
       "number": "12/018",
       "classification": "TAXI_ROUTE_RESTR",
@@ -302,14 +290,14 @@
       "rawText": "MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED."
     }
   ],
-  "taxiRestrictionNotamCount": 5,
-  "allFeedsUpdatedZ": "2026-12-02 14:15Z",
+  "taxiRestrictionNotamCount": 4,
+  "allFeedsUpdatedZ": "2026-12-02 14:25Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-02 14:15:44Z"
+    "lastWorkflowTimestampZ": "2026-12-02 14:25:45Z"
   }
 }
