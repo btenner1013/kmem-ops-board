@@ -9,14 +9,14 @@
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-03T20:54:00Z",
-  "metarAgeMinutes": 12,
+  "metarAgeMinutes": 22,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
-  "metarLiveCandidateCount": 2,
+  "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-03T20:54:00Z",
-  "atisAgeMinutes": 12,
+  "atisAgeMinutes": 22,
   "atisReportIdentity": "F:2054Z",
   "atisSelectedSource": "ATIS_INFO_API",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -49,7 +49,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-03T18:15:46Z",
+  "trendReferenceTimestampZ": "2026-12-03T18:25:49Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -173,7 +173,7 @@
   "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f +RA ATIS",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-03 21:06:00.000",
+  "bwcUpdatedZ": "2026-12-03 21:12:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "MODERATE",
   "bwcBamRisk": "LOW",
@@ -188,7 +188,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-03T21:06:26Z",
+  "bwcLatestAttemptZ": "2026-12-03T21:15:59Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -199,7 +199,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-03 21:06:30Z",
+  "milNotamUpdatedZ": "2026-12-03 21:16:03Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -236,7 +236,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-03 21:06:30Z",
+  "milNotamAttemptZ": "2026-12-03 21:16:03Z",
   "ficonNotams": [
     {
       "number": "12/050",
@@ -306,11 +306,61 @@
     }
   ],
   "ficonNotamCount": 6,
-  "runwayClosureNotams": [],
-  "runwayClosureNotamCount": 0,
-  "constructionStatusNotams": [],
-  "constructionStatusNotamCount": 0,
+  "runwayClosureNotams": [
+    {
+      "number": "12/051",
+      "classification": "RWY_CLOSURE",
+      "severity": "red",
+      "text": "RWY 18R/36L CLSD",
+      "displayText": "RWY 18R/36L CLSD",
+      "effectiveStart": "202612041400",
+      "effectiveEnd": "202612042030",
+      "lastUpdated": "2026-12-03T21:11:00.000Z",
+      "source": "FAA_NMS_STAGING",
+      "rawText": "RWY 18R/36L CLSD"
+    }
+  ],
+  "runwayClosureNotamCount": 1,
+  "constructionStatusNotams": [
+    {
+      "number": "12/054",
+      "classification": "CONST_AFLD_STATUS",
+      "severity": "green",
+      "text": "TWY A BTN TWY N AND TWY C WIP SURVEYING AND CONSTRUCTION",
+      "displayText": "TWY A BTN TWY N AND TWY C WIP SURVEYING AND CONSTRUCTION",
+      "effectiveStart": "202612041300",
+      "effectiveEnd": "202612042300",
+      "lastUpdated": "2026-12-03T21:14:00.000Z",
+      "source": "FAA_NMS_STAGING",
+      "rawText": "TWY A BTN TWY N AND TWY C WIP SURVEYING AND CONSTRUCTION"
+    }
+  ],
+  "constructionStatusNotamCount": 1,
   "taxiRestrictionNotams": [
+    {
+      "number": "12/053",
+      "classification": "TAXI_ROUTE_RESTR",
+      "severity": "green",
+      "text": "TWY V2, TWY V BTN TWY V1 AND GATE 211 CLSD",
+      "displayText": "TWY V2, TWY V BTN TWY V1 AND GATE 211 CLSD",
+      "effectiveStart": "202612041400",
+      "effectiveEnd": "202612042030",
+      "lastUpdated": "2026-12-03T21:14:00.000Z",
+      "source": "FAA_NMS_STAGING",
+      "rawText": "TWY V2, TWY V BTN TWY V1 AND GATE 211 CLSD"
+    },
+    {
+      "number": "12/052",
+      "classification": "TAXI_ROUTE_RESTR",
+      "severity": "green",
+      "text": "TWY M6, M5, M4, M3, M1, M2, M, M9, M8, M7, TWY H BTN TWY N AND TWY R2, TWY R BTN TWY N AND TWY R2, TWY N BTN TWY P AND TWY R CLSD",
+      "displayText": "TWY M6, M5, M4, M3, M1, M2, M, M9, M8, M7, TWY H BTN TWY N AND TWY R2, TWY R BTN TWY N AND TWY R2, TWY N BTN TWY P AND TWY R CLSD",
+      "effectiveStart": "202612041400",
+      "effectiveEnd": "202612042030",
+      "lastUpdated": "2026-12-03T21:13:00.000Z",
+      "source": "FAA_NMS_STAGING",
+      "rawText": "TWY M6, M5, M4, M3, M1, M2, M, M9, M8, M7, TWY H BTN TWY N AND TWY R2, TWY R BTN TWY N AND TWY R2, TWY N BTN TWY P AND TWY R CLSD"
+    },
     {
       "number": "M0042/26",
       "classification": "TAXI_ROUTE_RESTR",
@@ -324,14 +374,14 @@
       "rawText": "MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED."
     }
   ],
-  "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-03 21:05Z",
+  "taxiRestrictionNotamCount": 3,
+  "allFeedsUpdatedZ": "2026-12-03 21:15Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-03 21:05:51Z"
+    "lastWorkflowTimestampZ": "2026-12-03 21:15:50Z"
   }
 }
