@@ -2542,7 +2542,20 @@ function setRcrDisplay(data){
   el.textContent=displayValue;
 }
 
-function formatWxAlertRow(alert){
+function wxAlertObservationIsCurrent(source,data){
+  const isAtis=source==="ATIS";
+  if(isAtis&&data.atisSourceIsCurrent!==true)return false;
+  const status=isAtis?data.atisFetchStatus:data.metarFetchStatus;
+  if(String(status||"").toUpperCase()!=="OK")return false;
+  const stamp=String((isAtis?data.atisObservedZ:data.metarObservedZ)||"").trim().replace(" ","T");
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z$/.test(stamp))return false;
+  const observed=Date.parse(stamp);
+  if(!Number.isFinite(observed)||new Date(observed).toISOString().slice(0,16)!==stamp.slice(0,16))return false;
+  const age=(getBoardNowMs()-observed)/60000;
+  return age>=-5&&age<(isAtis?60:75);
+}
+
+function formatWxAlertRow(alert,data={}){
   const sources=Array.isArray(alert.sources)?alert.sources:[];
   const source=sources.includes("ATIS")?"ATIS":sources.some(value=>value==="METAR"||value==="SPECI")?"METAR":"";
   const tone=["red","blue","yellow"].includes(alert.displayTone)?alert.displayTone:"yellow";
@@ -2553,7 +2566,10 @@ function formatWxAlertRow(alert){
     if(/^[+-]?[A-Z]{2,8}(?:\/[+-]?[A-Z]{2,8})*$/.test(code)){
       const named=typeof alert.label==="string"?[...new Set(alert.label.toUpperCase().split(/\s+\/\s+/).map(x=>x.trim()).filter(Boolean))].join(" / "):"";
       const label=named||(Object.hasOwn(labels,code)?labels[code]:code.replace(/\//g," / "));
-      text=`${alert.emoji||""} ${label}`.trim();
+      const onField=code.split("/").every(token=>!/^[-+]?(?:VC|RE|LLWS)/.test(token));
+      const now=onField&&!sources.includes("TAF")&&!alert.tafWindow&&alert.severity!=="forecast"&&
+        !/\bNOW\b/i.test(label)&&wxAlertObservationIsCurrent(source,data);
+      text=`${alert.emoji||""} ${label}${now?" NOW":""}`.trim();
     }else{
       text=text.replace(/\s+(?:ATIS|METAR|SPECI)\s*$/i,"");
     }
@@ -2588,7 +2604,7 @@ function setTafTrend(data){
     const primary=data.wxPrimaryAlert;
     const secondary=data.wxSecondaryAlert;
     if(primary&&primary.displayText){
-      const row=formatWxAlertRow(primary);
+      const row=formatWxAlertRow(primary,data);
       if(row.source){
         const badge=document.createElement("span");
         badge.className=`wx-alert-source alert-${row.tone}`;
@@ -2597,7 +2613,7 @@ function setTafTrend(data){
       }
       trend.innerHTML=wxAlertSegmentHtml(primary,row.text);
       if(secondary&&secondary.displayText){
-        let secondaryDisplay=formatWxAlertRow(secondary).text;
+        let secondaryDisplay=formatWxAlertRow(secondary,data).text;
         if(primary.code===secondary.code&&secondary.tafWindow){
           secondaryDisplay=`PSBL ${secondary.tafWindow}`;
         }
