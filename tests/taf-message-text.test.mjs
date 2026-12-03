@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeTafReport, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
+import { decodeMetarReport, decodeTafReport, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
 const decode = (raw) => decodeTafReport(raw, { referenceTime: new Date('2026-11-18T09:00:00Z') });
 test('text keeps dated local and UTC periods, gusts and probabilistic changes', () => {
   const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC TEMPO 1810/1812 2SM -TSRA BKN020CB PROB30 1812/1814 1SM SN OVC010 FM181500 18008KT P6SM SCT040 BECMG 1900/1902 VRB03KT'));
-  assert.match(text, /Wind: ↓ from N \(360° true\) at 12 kt, gusting 22 kt/);
-  assert.match(text, /Wind: ↑ from S \(180° true\) at 8 kt/);
-  assert.match(text, /Wind: Variable at 3 kt/);
+  assert.match(text, /Surface wind: ↓ from N \(360° true\) at 12 kt, gusting 22 kt/);
+  assert.match(text, /Surface wind: ↑ from S \(180° true\) at 8 kt/);
+  assert.match(text, /Surface wind: Variable at 3 kt/);
   assert.match(text, /Local time zone: America\/Chicago/);
   assert.match(text, /UTC: .*18 NOV/);
   assert.match(text, /Temporary \(TEMPO\)/);
@@ -18,10 +18,35 @@ test('text keeps dated local and UTC periods, gusts and probabilistic changes', 
   assert.doesNotMatch(text, /☀|🌙/);
 });
 test('text preserves unknown tokens and calm, no invented weather', () => {
-  const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 00000KT P6SM SKC WS020/18040KT'));
-  assert.match(text, /Wind: Calm/);
-  assert.match(text, /Not decoded: WS020\/18040KT/);
+  const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 00000KT P6SM SKC WS020/18040KT WS015/37040KT'));
+  assert.match(text, /Surface wind: Calm/);
+  assert.match(text, /⚠️ Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
+  assert.match(text, /Not decoded: WS015\/37040KT/);
   assert.doesNotMatch(text, /Weather:|from N/);
+});
+test('all three KMEM shear layers retain exact UTC windows and separate surface wind', () => {
+  const raw = 'TAF KMEM 031741Z 0318/0424 15010KT P6SM FEW030 OVC070 FM032000 13010KT 6SM -SHRA FEW025 OVC040 PROB30 0321/0324 3SM TSRA BKN010 OVC015CB FM040200 14014G22KT 6SM -SHRA BKN012 OVC035 WS020/18040KT FM040400 17017G24KT 4SM -TSRA OVC010CB WS020/18050KT TEMPO 0406/0410 23020G28KT 2SM TSRA OVC007CB FM041000 20011KT P6SM -SHRA BKN007 WS020/22040KT FM041600 21011G18KT P6SM FEW010 BKN025 FM042100 21010KT P6SM BKN040';
+  const forecast = decodeTafReport(raw, { referenceTime: '2026-12-03T18:20:00Z' });
+  assert.deepEqual(forecast.blocks.filter(b => b.conditions.windShear.length).map(b => [
+    b.startUtc, b.endUtc, b.conditions.winds[0], b.conditions.windShear[0],
+  ]), [
+    ['2026-12-04T02:00:00.000Z', '2026-12-04T04:00:00.000Z', '140° true at 14 kt, gusting 22 kt', 'Wind from 180° true at 40 kt at 2,000 ft AGL'],
+    ['2026-12-04T04:00:00.000Z', '2026-12-04T10:00:00.000Z', '170° true at 17 kt, gusting 24 kt', 'Wind from 180° true at 50 kt at 2,000 ft AGL'],
+    ['2026-12-04T10:00:00.000Z', '2026-12-04T16:00:00.000Z', '200° true at 11 kt', 'Wind from 220° true at 40 kt at 2,000 ft AGL'],
+  ]);
+  assert.deepEqual(forecast.blocks.find(b => b.type === 'TEMPORARY').conditions.windShear, []);
+  assert.equal(forecast.lines.filter(l => l.label === 'Low-level wind shear').length, 3);
+  const text = formatDecodedTafText(forecast);
+  assert.equal((text.match(/⚠️ Low-level wind shear:/g) || []).length, 3);
+  assert.doesNotMatch(text, /Not decoded:.*WS020|advisories in effect/i);
+});
+test('other heights, three-digit speeds and initial-block shear decode without touching METAR', () => {
+  const forecast = decode('TAF KMEM 180900Z 1809/1912 00000KT P6SM SKC WS015/090105KT FM181200 18009KT P6SM SKC=');
+  assert.deepEqual(forecast.blocks[0].conditions.windShear, ['Wind from 090° true at 105 kt at 1,500 ft AGL']);
+  assert.deepEqual(forecast.blocks[1].conditions.windShear, []);
+  const metar = decodeMetarReport('METAR KMEM 180900Z 18009KT 10SM CLR 10/03 A3001 WS020/18040KT');
+  assert.equal(metar.conditions.windShear, undefined);
+  assert.ok(metar.undecoded.includes('WS020/18040KT'));
 });
 test('malformed TAF remains visible rather than fabricated forecast', () => {
   assert.match(formatDecodedTafText(decode('unreadable')), /Not decoded: unreadable/);
@@ -51,13 +76,14 @@ test('COPY TEXT writes identical message on desktop/mobile and offers selectable
   try {
     globalThis.document = { createElement: element };
     const container = element('div');
-    renderResultCards(container, [{ product: 'TAF', station: 'KMEM', timestamp: '2026-11-18T09:00:00Z', raw: 'TAF KMEM 180900Z 1809/1912 18008KT P6SM SKC' }]);
+    renderResultCards(container, [{ product: 'TAF', station: 'KMEM', timestamp: '2026-11-18T09:00:00Z', raw: 'TAF KMEM 180900Z 1809/1912 18008KT P6SM SKC WS020/18040KT' }]);
     const flatten = (node) => [node, ...node.children.flatMap(flatten)];
     const nodes = flatten(container);
     const copy = nodes.find(n => n.textContent === 'COPY TEXT');
     const fallback = nodes.find(n => n.tagName === 'textarea');
     const status = nodes.find(n => n.attributes.role === 'status');
     const shown = nodes.find(n => n.className === 'aviation-lookup-message-text').textContent;
+    assert.match(shown, /Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
     let copied;
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => { copied = text; } } } });
     await copy.handlers.click();

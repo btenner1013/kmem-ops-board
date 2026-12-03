@@ -188,6 +188,15 @@ function decodeWindToken(token) {
   return `${direction} at ${speed} ${unit}${gust === null ? "" : `, gusting ${gust} ${unit}`}`;
 }
 
+// WS height is the top of the forecast shear layer. The speed is
+// the wind at that height, not a surface gust or a speed gain/loss.
+function decodeTafWindShearToken(token) {
+  const match = token.match(/^WS(\d{3})\/(\d{3})(\d{2,3})KT$/);
+  if (!match || Number(match[1]) === 0 || Number(match[2]) > 360 || Number(match[2]) % 10 !== 0) return null;
+  const height = (Number(match[1]) * 100).toLocaleString("en-US");
+  return "Wind from " + match[2] + "° true at " + Number(match[3]) + " kt at " + height + " ft AGL";
+}
+
 function decodeVisibilityToken(tokens, index) {
   const token = String(tokens[index] || "").toUpperCase();
   if (token === "CAVOK") return { consumed: 1, value: "10 km or greater; no significant weather or cloud below 5,000 ft" };
@@ -258,11 +267,16 @@ function decodeRvrToken(tokenValue) {
   return `Runway ${match[1]}: ${render(match[2])}${match[3] ? ` varying to ${render(match[3])}` : ""}`;
 }
 
-function decodeConditionTokens(tokens) {
-  const decoded = { winds: [], visibility: [], rvr: [], weather: [], sky: [], pressure: [], flags: [], undecoded: [] };
+function decodeConditionTokens(tokens, { taf = false } = {}) {
+  const decoded = { winds: [], ...(taf ? { windShear: [] } : {}), visibility: [], rvr: [], weather: [], sky: [], pressure: [], flags: [], undecoded: [] };
   for (let index = 0; index < tokens.length; index += 1) {
     const token = String(tokens[index] || "").toUpperCase();
     if (!token || token === "=") continue;
+    const windShear = taf ? decodeTafWindShearToken(token) : null;
+    if (windShear) {
+      decoded.windShear.push(windShear);
+      continue;
+    }
     const wind = decodeWindToken(token);
     if (wind) {
       decoded.winds.push(wind);
@@ -347,7 +361,7 @@ function reportInput(value, options = {}) {
 
 function appendConditionLines(lines, conditions) {
   const groups = [
-    ["Wind", conditions.winds], ["Visibility", conditions.visibility],
+    ["Wind", conditions.winds], ["Low-level wind shear", conditions.windShear || []], ["Visibility", conditions.visibility],
     ["RVR", conditions.rvr], ["Present Weather", conditions.weather],
     ["Sky", conditions.sky],
   ];
@@ -737,7 +751,7 @@ export function decodeTafReport(value, options = {}) {
   };
 
   const finishCurrent = () => {
-    const conditions = decodeConditionTokens(current.tokens);
+    const conditions = decodeConditionTokens(current.tokens, { taf: true });
     const labels = tafPeriodLabels(current.start, current.end, station);
     blocks.push({
       type: current.type,
@@ -913,7 +927,8 @@ export function formatDecodedTafText(decoded) {
     if (block.utcLabel) output.push(`UTC: ${block.utcLabel}`);
     if (!["INITIAL", "FROM"].includes(block.type)) output.push("Only the listed conditions change.");
     const conditions = block.conditions || {};
-    for (const wind of conditions.winds || []) output.push(`Wind: ${messageWind(wind)}`);
+    for (const wind of conditions.winds || []) output.push(`Surface wind: ${messageWind(wind)}`);
+    for (const shear of conditions.windShear || []) output.push("⚠️ Low-level wind shear: " + shear);
     for (const visibility of conditions.visibility || []) output.push(`👁 Visibility: ${visibility}`);
     for (const rvr of conditions.rvr || []) output.push(`RVR: ${rvr}`);
     for (const weather of conditions.weather || []) {
