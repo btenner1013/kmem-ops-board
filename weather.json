@@ -1,23 +1,23 @@
 {
   "metar": "METAR KMEM 031854Z 13006KT 10SM -RA FEW095 BKN100 OVC110 14/11 A3006 RMK AO2 RAB08 SLP178 P0000 T01390111 $",
   "taf": "TAF KMEM 031741Z 0318/0424 15010KT P6SM FEW030 OVC070 \n  FM032000 13010KT 6SM -SHRA FEW025 OVC040 \n  PROB30 0321/0324 3SM TSRA BKN010 OVC015CB \n  FM040200 14014G22KT 6SM -SHRA BKN012 OVC035 WS020/18040KT \n  FM040400 17017G24KT 4SM -TSRA OVC010CB WS020/18050KT \n  TEMPO 0406/0410 23020G28KT 2SM TSRA OVC007CB \n  FM041000 20011KT P6SM -SHRA BKN007 WS020/22040KT \n  FM041600 21011G18KT P6SM FEW010 BKN025 \n  FM042100 21010KT P6SM BKN040",
-  "atisText": "MEM ATIS INFO B 1854Z. 13006KT 10SM -RA FEW095 BKN100 OVC110 14/11 A3006 (THREE ZERO ZERO SIX) RMK AO2 RAB08 SLP178 P0000 T01390111. ILS APCH IN USE RY 18L, 18R, SIMUL APCHS IN USE. SIMUL DEPS IN USE RY 18R 18C 18L. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO B",
-  "atisLetter": "B",
-  "atisPhonetic": "BRAVO",
-  "atisDisplay": "BRAVO",
+  "atisText": "MEM ATIS INFO C 1854Z. 13006KT 10SM -RA FEW095 BKN100 OVC110 14/11 A3006 (THREE ZERO ZERO SIX). ILS APCH IN USE RY 18L, 18R, SIMUL APCHS IN USE. SIMUL DEPS IN USE RY 18R 18C 18L. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 27 CONDITION CODES, , 5 , , 5 , , 5 , AT 1910Z, RWY 18R CONDITION CODES, , 5 , , 5 , , 5 , AT 1909Z, RWY 18C CONDITION CODES, , 5 , , 5 , , 5 , AT 1907Z, RWY 18L CONDITION CODES, , 5 , , 5 , , 5 , AT 1908Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO C",
+  "atisLetter": "C",
+  "atisPhonetic": "CHARLIE",
+  "atisDisplay": "CHARLIE",
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-03T18:54:00Z",
-  "metarAgeMinutes": 32,
+  "metarAgeMinutes": 42,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-03T18:54:00Z",
-  "atisAgeMinutes": 32,
-  "atisReportIdentity": "B:1854Z",
+  "atisAgeMinutes": 42,
+  "atisReportIdentity": "C:1854Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
@@ -27,7 +27,7 @@
   "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
-      "identity": "B:1854Z",
+      "identity": "C:1854Z",
       "observedZ": "2026-12-03T18:54:00Z",
       "sources": [
         "ATIS_INFO_API",
@@ -36,8 +36,8 @@
     }
   ],
   "atisSourceIsCurrent": true,
-  "atisReportedLetter": "B",
-  "atisReportedPhonetic": "BRAVO",
+  "atisReportedLetter": "C",
+  "atisReportedPhonetic": "CHARLIE",
   "atisReportedArrRunways": "18L / 18R",
   "atisReportedDepRunways": "18R / 18C / 18L",
   "atisReportedClosedRunways": "NONE",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-03T16:35:45Z",
+  "trendReferenceTimestampZ": "2026-12-03T16:45:45Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -174,12 +174,12 @@
   "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f -RA ATIS",
   "bwc": "SEVERE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-03 19:24:00.000",
-  "bwcNexrad": "LOW",
+  "bwcUpdatedZ": "2026-12-03 19:36:00.000",
+  "bwcNexrad": "SEVERE",
   "bwcSoarRisk": "SEVERE",
   "bwcBamRisk": "LOW",
   "bwcAhasRisk": "SEVERE",
-  "bwcBasedOn": "SOAR",
+  "bwcBasedOn": "NEXRAD",
   "bwcHeight100FtAgl": "1983",
   "bwcUrl": "https://www.usahas.com/print.aspx?month=12&day=3&hour=19&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
   "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=12&iDay=3&iHour=19",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-03T19:26:07Z",
+  "bwcLatestAttemptZ": "2026-12-03T19:36:03Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-03 19:26:12Z",
+  "milNotamUpdatedZ": "2026-12-03 19:36:07Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -237,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-03 19:26:12Z",
+  "milNotamAttemptZ": "2026-12-03 19:36:07Z",
   "ficonNotams": [
     {
       "number": "12/050",
@@ -326,13 +326,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-03 19:25Z",
+  "allFeedsUpdatedZ": "2026-12-03 19:35Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-03 19:25:49Z"
+    "lastWorkflowTimestampZ": "2026-12-03 19:35:51Z"
   }
 }
