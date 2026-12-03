@@ -2568,8 +2568,8 @@ function formatWxAlertRow(alert,data={}){
       const label=named||(Object.hasOwn(labels,code)?labels[code]:code.replace(/\//g," / "));
       const onField=code.split("/").every(token=>!/^[-+]?(?:VC|RE|LLWS)/.test(token));
       const now=onField&&!sources.includes("TAF")&&!alert.tafWindow&&alert.severity!=="forecast"&&
-        !/\bNOW\b/i.test(label)&&wxAlertObservationIsCurrent(source,data);
-      text=`${alert.emoji||""} ${label}${now?" NOW":""}`.trim();
+        wxAlertObservationIsCurrent(source,data);
+      text=`${alert.emoji||""} ${now?`${code.replace(/\//g," / ")} NOW`:label}`.trim();
     }else{
       text=text.replace(/\s+(?:ATIS|METAR|SPECI)\s*$/i,"");
     }

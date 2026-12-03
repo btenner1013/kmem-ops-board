@@ -138,7 +138,8 @@ test('fresh ATIS, METAR and SPECI phenomena say NOW without moving the source ba
   for (const [sourceName, code, label, badge] of [['ATIS','-RA','LIGHT RAIN','ATIS'],['METAR','FG','FOG','METAR'],['SPECI','-SN','LIGHT SNOW','METAR']]) {
     const { elements, render } = setup();
     render({ ...payload({ ...rain, code, label, sources:[sourceName] }), ...fresh });
-    assert.match(elements.tafTrend.innerHTML, new RegExp(label+' NOW'));
+    assert.ok(elements.tafTrend.innerHTML.includes(code+' NOW'));
+    assert.ok(!elements.tafTrend.innerHTML.includes(label+' NOW'));
     assert.equal(elements.tafTrendLabel.children.at(-1).textContent, badge);
     assert.match(elements.tafTrend.innerHTML,/PSBL -TSRA 04 NOV 00–04Z/);
     assert.equal(elements.tafTrend.innerHTML.match(/\bNOW\b/g).length,1);
