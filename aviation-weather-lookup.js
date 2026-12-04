@@ -4,6 +4,7 @@ import {
   decodeMetarReport,
   decodeTafReport,
   formatDecodedTafText,
+  formatDecodedTafClipboard,
   formatStationLocalTime,
   isValidIcao,
   lookupAviationWeather,
@@ -333,6 +334,25 @@ function decodedReport(report) {
   return null;
 }
 
+async function writeDecodedTafClipboard(clipboard, text) {
+  if (!clipboard) throw new Error("Clipboard unavailable");
+  if (clipboard.write && typeof globalThis.ClipboardItem === "function") {
+    const escape = value => value.replace(/[&<>]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
+    const html = text.split("\n").map(line => `<p style="margin:0">${escape(line)}</p>`).join("");
+    try {
+      await clipboard.write([new globalThis.ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      })]);
+      return;
+    } catch {
+      // Plain text remains usable where writing rich clipboard data is restricted.
+    }
+  }
+  if (!clipboard.writeText) throw new Error("Clipboard unavailable");
+  await clipboard.writeText(text);
+}
+
 export function renderResultCards(container, reports) {
   clearChildren(container);
   for (const report of reports) {
@@ -407,10 +427,9 @@ export function renderResultCards(container, reports) {
         fallback.hidden = true;
         fallback.setAttribute("aria-label", "Decoded TAF text to copy");
         copy.addEventListener("click", async () => {
-          const text = formatDecodedTafText(decoded);
+          const text = formatDecodedTafClipboard(decoded);
           try {
-            if (!globalThis.navigator?.clipboard?.writeText) throw new Error("Clipboard unavailable");
-            await globalThis.navigator.clipboard.writeText(text);
+            await writeDecodedTafClipboard(globalThis.navigator?.clipboard, text);
             if (decodePanel.hidden) return;
             fallback.hidden = true;
             status.textContent = "Copied. Paste into your message.";

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeMetarReport, decodeTafReport, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
+import { decodeMetarReport, decodeTafReport, formatDecodedTafText, formatDecodedTafClipboard } from '../aviation-weather-lookup-core.js';
 const decode = (raw) => decodeTafReport(raw, { referenceTime: new Date('2026-11-18T09:00:00Z') });
 test('text keeps dated local and UTC periods, gusts and probabilistic changes', () => {
   const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC TEMPO 1810/1812 2SM -TSRA BKN020CB PROB30 1812/1814 1SM SN OVC010 FM181500 18008KT P6SM SCT040 BECMG 1900/1902 VRB03KT'));
@@ -62,7 +62,7 @@ test('eight bearings show wind-from direction without airflow arrows', () => {
 });
 
 import { renderResultCards } from '../aviation-weather-lookup.js';
-test('COPY TEXT writes identical message on desktop/mobile and offers selectable fallback', async () => {
+test('COPY TEXT writes compact period lines and offers selectable fallback', async () => {
   const savedDoc = globalThis.document;
   const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const element = (tag) => ({
@@ -93,21 +93,25 @@ test('COPY TEXT writes identical message on desktop/mobile and offers selectable
     assert.equal(copy.hidden, false);
     assert.match(shown, /Surface wind: from S \(180° true\) at 8 kt/);
     assert.doesNotMatch(shown, /[↓↙←↖↑↗→↘]|wind arrows/i);
+    const expected = formatDecodedTafClipboard(decode('TAF KMEM 180900Z 1809/1912 18008KT P6SM SKC WS020/18040KT'));
+    assert.notEqual(expected, shown);
+    assert.match(expected, /Wind: from S \(180° true\) at 8 kt/);
+    assert.match(expected, /Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
     let copied;
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => { copied = text; } } } });
     await copy.handlers.click();
-    assert.equal(copied, shown);
+    assert.equal(copied, expected);
     assert.equal(fallback.hidden, true);
     assert.match(status.textContent, /Copied/);
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async () => { throw new Error('Permission denied'); } } } });
     await copy.handlers.click();
-    assert.equal(fallback.value, shown);
+    assert.equal(fallback.value, expected);
     assert.equal(fallback.hidden, false);
-    assert.deepEqual(fallback.selection, [0, shown.length]);
+    assert.deepEqual(fallback.selection, [0, expected.length]);
     assert.equal(fallback.focused, true);
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
     await copy.handlers.click();
-    assert.equal(fallback.value, shown);
+    assert.equal(fallback.value, expected);
     await toggle.handlers.click();
     assert.equal(copy.hidden, true);
     assert.equal(fallback.hidden, true);
@@ -117,4 +121,14 @@ test('COPY TEXT writes identical message on desktop/mobile and offers selectable
     if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
     else delete globalThis.navigator;
   }
+});
+
+test('clipboard export keeps one line per period, without blank lines or losing qualifiers', () => {
+  const decoded = decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC FM181500 22008KT 3SM BR OVC010 TEMPO 1909/1912 1/2SM FG VV002');
+  const text = formatDecodedTafClipboard(decoded);
+  assert.equal(text.split('\n').length, 2 + decoded.blocks.length);
+  assert.doesNotMatch(text, /\n\n|wind arrows|[↓↙←↖↑↗→↘]/i);
+  assert.match(text, /19 NOV 0900Z–1200Z \/ 19 NOV 0300L–0600L · Temporary \(TEMPO\).*Vis: 1\/2 SM.*fog/);
+  assert.match(text, /gusting 22 kt/);
+  assert.match(formatDecodedTafClipboard(decode('unreadable')), /Not decoded: unreadable/);
 });
