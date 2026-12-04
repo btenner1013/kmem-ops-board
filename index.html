@@ -2579,6 +2579,21 @@ function formatWxAlertRow(alert,data={}){
   return {source,tone,text};
 }
 
+// Mirrors the publisher's UTC start-window rule; never infer dates from PSBL text.
+function forecastWxAlertWithinHorizon(alert, nowMs) {
+  const parse = value => {
+    const iso = typeof value === "string" ? value : "";
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(iso)) return NaN;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,19) === iso.slice(0,19) ? ms : NaN;
+  };
+  const start = parse(alert.tafStartIso), end = parse(alert.tafEndIso);
+  const extended = String(alert.code || "").split("/").some(part =>
+    /^(?:TS[A-Z]*|FZ[A-Z]*|VCTS|FG|LLWS|PL|GR|GS|VA|FC|SQ)$/.test(part.trim().toUpperCase().replace(/^[+-]/, "")));
+  return Number.isFinite(nowMs) && end > Math.max(start, nowMs) &&
+    start <= nowMs + (extended ? 6 : 3) * 3600000;
+}
+
 function setTafTrend(data){
   const box=document.getElementById("wxTrendBox");
   const label=document.getElementById("tafTrendLabel");
@@ -2590,8 +2605,17 @@ function setTafTrend(data){
   trend.className="trend-value wx-alert-compact";
   label.textContent="WX ALERT";
 
-  const primaryDisplay=(data.wxPrimaryAlert && data.wxPrimaryAlert.displayText) ? data.wxPrimaryAlert.displayText : "";
-  const fallbackDisplay=data.wxAlertText || data.tafTrend || "";
+  const nowMs=getBoardNowMs();
+  const eligible=alert=>alert?.displayText && (
+    !alert.sources?.includes("TAF") || forecastWxAlertWithinHorizon(alert,nowMs)
+  );
+  const alerts=[data.wxPrimaryAlert,data.wxSecondaryAlert];
+  const [primary,secondary]=alerts.filter(eligible);
+  const primaryDisplay=primary?.displayText || "";
+  const fallback=data.wxAlertText || data.tafTrend || "";
+  // Do not resurrect an out-of-window forecast from the legacy copy.
+  const fallbackDisplay=alerts.some(alert=>alert?.displayText) || /\b(?:PSBL|TAF|TEMPO|PROB\d{2})\b/i.test(fallback)
+    ? "" : fallback;
   const wxDisplayText=primaryDisplay || fallbackDisplay;
   const hasAlert=(
     data.wxAlertVisible===true &&
@@ -2601,8 +2625,6 @@ function setTafTrend(data){
   const tone=(data.wxAlertTone||"yellow").toLowerCase();
 
   if(hasAlert){
-    const primary=data.wxPrimaryAlert;
-    const secondary=data.wxSecondaryAlert;
     if(primary&&primary.displayText){
       const row=formatWxAlertRow(primary,data);
       if(row.source){
@@ -2620,7 +2642,7 @@ function setTafTrend(data){
         trend.classList.add("wx-alert-pair");
         trend.innerHTML+='<span class="wx-alert-separator">→</span>'+wxAlertSegmentHtml(secondary,secondaryDisplay);
       }
-      trend.title=data.wxAlertLogText||wxDisplayText;
+      trend.title=secondary ? data.wxAlertLogText||wxDisplayText : wxDisplayText;
       return;
     }
     if(tone==="red"){ trend.classList.add("alert-red"); }
@@ -2637,7 +2659,7 @@ function setTafTrend(data){
 
   trend.classList.add("alert-none");
   trend.textContent="NONE";
-  trend.title="No current WX alert";
+  trend.title="No current or near-term weather alert";
 }
 
 function parseUpdatedZ(updatedZ){

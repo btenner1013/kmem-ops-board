@@ -25,11 +25,11 @@ function setup() {
     getBoardNowMs: () => Date.parse("2026-12-03T20:16:00Z"),
     wxAlertDisplayHtml: value => String(value),
   });
-  vm.runInContext(['wxAlertObservationIsCurrent','formatWxAlertRow','wxAlertSegmentHtml','setTafTrend'].map(functionSource).join('\n'), context);
+  vm.runInContext(['wxAlertObservationIsCurrent','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','setTafTrend'].map(functionSource).join('\n'), context);
   return { elements, render: data => context.setTafTrend(data) };
 }
 const rain = { code: '-RA', displayText: '🌧️ -RA ATIS', sources: ['ATIS', 'METAR'], displayTone: 'blue', flash: false, pulse: false };
-const forecast = { code: '-TSRA', displayText: '⛈️ -TSRA PSBL 04 NOV 00-04Z', sources: ['TAF'], tafWindow: '04 NOV 00-04Z', displayTone: 'yellow', flash: false, pulse: true };
+const forecast = { code: '-TSRA', displayText: '⛈️ -TSRA PSBL 04 DEC 00-04Z', sources: ['TAF'], tafWindow: '04 DEC 00-04Z', tafStartIso: '2026-12-04T00:00:00Z', tafEndIso: '2026-12-04T04:00:00Z', displayTone: 'yellow', flash: false, pulse: true };
 const payload = (primary = rain, secondary = forecast) => ({ wxAlertVisible: true, wxPrimaryAlert: primary, wxSecondaryAlert: secondary, wxAlertTone: primary.displayTone, wxAlertFlash: primary.flash, wxAlertPulse: primary.pulse });
 
 test('current and possible weather stay in one existing card, current first', () => {
@@ -38,7 +38,7 @@ test('current and possible weather stay in one existing card, current first', ()
   const trend = elements.tafTrend;
   assert.equal(elements.tafTrendLabel.textContent, 'WX ALERT');
   assert.ok(trend.innerHTML.indexOf('LIGHT RAIN') >= 0 && trend.innerHTML.indexOf('LIGHT RAIN') < trend.innerHTML.indexOf('PSBL -TSRA'));
-  assert.match(trend.innerHTML, /04 NOV 00–04Z/);
+  assert.match(trend.innerHTML, /04 DEC 00–04Z/);
   assert.match(trend.className, /wx-alert-pair/);
   assert.equal((source.match(/id="wxTrendBox"/g) || []).length, 1);
 });
@@ -53,14 +53,14 @@ test('each segment retains its own tone and animation, never the container', () 
 
 test('same hazard code is abbreviated once without losing possible timing', () => {
   const { elements, render } = setup();
-  render(payload(rain, { ...forecast, code: '-RA', displayText: '🌧️ -RA PSBL 04 NOV 00-04Z' }));
+  render(payload(rain, { ...forecast, code: '-RA', tafStartIso: '2026-12-03T23:00:00Z', displayText: '🌧️ -RA PSBL 04 DEC 00-04Z' }));
   assert.equal((elements.tafTrend.innerHTML.match(/LIGHT RAIN/g) || []).length, 1);
-  assert.match(elements.tafTrend.innerHTML, /PSBL 04 NOV 00-04Z/);
+  assert.match(elements.tafTrend.innerHTML, /PSBL 04 DEC 00-04Z/);
 });
 
 test('distinct intensity is not deduplicated', () => {
   const { elements, render } = setup();
-  render(payload(rain, { ...forecast, code: '+RA', displayText: '🌧️ +RA PSBL 04 NOV 00-04Z' }));
+  render(payload(rain, { ...forecast, code: '+RA', tafStartIso: '2026-12-03T23:00:00Z', displayText: '🌧️ +RA PSBL 04 DEC 00-04Z' }));
   assert.match(elements.tafTrend.innerHTML, /LIGHT RAIN/);
   assert.match(elements.tafTrend.innerHTML, /PSBL \+RA/);
 });
@@ -79,7 +79,7 @@ test('METAR-only source stays METAR even with a retained stale ATIS', () => {
 test('no current observation means forecast only, never fabricated NOW', () => {
   const { elements, render } = setup();
   render(payload(forecast, null));
-  assert.match(elements.tafTrend.innerHTML, /PSBL -TSRA 04 NOV 00–04Z/);
+  assert.match(elements.tafTrend.innerHTML, /PSBL -TSRA 04 DEC 00–04Z/);
   assert.doesNotMatch(elements.tafTrend.innerHTML, /OBS|ATIS|NOW|wx-alert-separator/);
   assert.doesNotMatch(elements.tafTrend.className, /wx-alert-pair/);
 });
@@ -113,7 +113,7 @@ test('legacy unstructured payload keeps its existing fallback', () => {
 test('retained MIST report uses BR without changing blue/no-animation styling', () => {
   const { elements, render } = setup();
   const mist = { code: 'BR', displayText: '🌫️ MIST ATIS', sources: ['ATIS'], displayTone: 'blue', flash: false, pulse: false };
-  render(payload(mist, { ...mist, sources: ['TAF'], displayText: '🌫️ BR PSBL 12-13Z', tafWindow: '12-13Z' }));
+  render(payload(mist, { ...mist, sources: ['TAF'], displayText: '🌫️ BR PSBL 12-13Z', tafWindow: '12-13Z', tafStartIso: '2026-12-03T22:00:00Z', tafEndIso: '2026-12-03T23:00:00Z' }));
   assert.match(elements.tafTrend.innerHTML, />BR</);
   assert.doesNotMatch(elements.tafTrend.innerHTML, /MIST|alert-flash|alert-pulse/);
   assert.equal((elements.tafTrend.innerHTML.match(/alert-blue/g) || []).length, 2);
@@ -141,7 +141,7 @@ test('fresh ATIS, METAR and SPECI phenomena say NOW without moving the source ba
     assert.ok(elements.tafTrend.innerHTML.includes(code+' NOW'));
     assert.ok(!elements.tafTrend.innerHTML.includes(label+' NOW'));
     assert.equal(elements.tafTrendLabel.children.at(-1).textContent, badge);
-    assert.match(elements.tafTrend.innerHTML,/PSBL -TSRA 04 NOV 00–04Z/);
+    assert.match(elements.tafTrend.innerHTML,/PSBL -TSRA 04 DEC 00–04Z/);
     assert.equal(elements.tafTrend.innerHTML.match(/\bNOW\b/g).length,1);
   }
 });
@@ -164,4 +164,17 @@ test('NOW never appears for nearby weather, forecasts, shear, stale, unknown or 
     render({ ...payload(alert,null), ...fresh, ...overrides });
     assert.doesNotMatch(elements.tafTrend.innerHTML,/\bNOW\b/);
   }
+});
+
+test('distant or expired forecast cannot leak through the legacy copy', () => {
+  const { elements, render } = setup();
+  const distant = {...forecast, code:'BR', displayText:'🌫️ BR PSBL 04 DEC 06–12Z',
+    tafStartIso:'2026-12-04T06:00:00Z', tafEndIso:'2026-12-04T12:00:00Z'};
+  render({...payload(distant,null), wxAlertText:distant.displayText});
+  assert.equal(elements.tafTrend.textContent,'NONE');
+  render({...payload({...forecast,tafEndIso:'2026-12-03T20:16:00Z'},null), wxAlertText:forecast.displayText});
+  assert.equal(elements.tafTrend.textContent,'NONE');
+  render({...payload(rain,distant), ...fresh});
+  assert.match(elements.tafTrend.innerHTML,/-RA NOW/);
+  assert.doesNotMatch(elements.tafTrend.innerHTML,/PSBL/);
 });

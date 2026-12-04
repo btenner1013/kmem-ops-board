@@ -105,22 +105,16 @@ class WeatherAlertSummaryTests(unittest.TestCase):
             "TAF KMEM 161100Z 1612/1618 19007KT 2SM TSRA BKN008CB"
         )
 
-    def test_24h_boundary_does_not_change_the_legacy_alert_contract(self):
-        # The existing selector includes later TAF hazards too; tafTrend must
-        # remain an alias of that selected alert, not assert a 24h outlook.
-        for marker in ("FM171700", "FM171800", "FM171900"):
-            with self.subTest(marker=marker):
-                alerts = updater.detect_weather_alerts(
-                    CLEAR_METAR,
-                    CLEAR_TAF + f" {marker} 19010KT P6SM TSRA BKN045CB",
-                )
-                self.assertEqual(len(alerts), 1)
-                self.assertEqual(alerts[0]["code"], "TSRA")
-                self.assertEqual(alerts[0]["sources"], ["TAF"])
-                self.assertEqual(
-                    updater.summarize_weather_alerts(alerts)["tafTrend"],
-                    "WX ALERT | " + alerts[0]["displayText"],
-                )
+    def test_forecast_cutoff_keeps_legacy_alert_contract(self):
+        # With the clock at 18Z, the six-hour thunderstorm lead is inclusive.
+        taf = CLEAR_TAF + " FM170000 19010KT P6SM TSRA BKN045CB"
+        alerts = updater.detect_weather_alerts(CLEAR_METAR, taf)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["code"], "TSRA")
+        self.assertEqual(alerts[0]["sources"], ["TAF"])
+        self.assertEqual(updater.summarize_weather_alerts(alerts)["tafTrend"],
+                         "WX ALERT | " + alerts[0]["displayText"])
+        self.assert_no_alert_summary(taf.replace("FM170000", "FM170001"))
 
     def test_selected_alert_output_and_input_remain_unchanged(self):
         primary = {

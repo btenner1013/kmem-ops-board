@@ -3389,6 +3389,11 @@ def combine_simultaneous_alerts(alerts, window=None):
         first["text"] = f"{code_text} PSBL {window}".strip()
         first["displayText"] = f"{display_base} PSBL {window}".strip()
         first["tafWindow"] = window
+        starts = [parse_iso_z(alert.get("tafStartIso")) for alert in alerts]
+        ends = [parse_iso_z(alert.get("tafEndIso")) for alert in alerts]
+        if all(starts) and all(ends):
+            first["tafStartIso"] = iso_z(max(starts))
+            first["tafEndIso"] = iso_z(min(ends))
     else:
         sources = visible_alert_sources(src for alert in alerts for src in alert.get("sources", []))
         source_suffix = "ATIS" if "ATIS" in sources else "METAR"
@@ -3715,8 +3720,8 @@ def parse_iso_z(value):
         return None
 
 
-def split_taf_groups_for_windows(taf):
-    current_utc_dt = datetime.now(timezone.utc)
+def split_taf_groups_for_windows(taf, current_utc_dt=None):
+    current_utc_dt = current_utc_dt or datetime.now(timezone.utc)
     taf_issue_dt = parse_taf_issue_datetime_utc(taf, current_utc_dt)
     text = re.sub(r"\s+", " ", (taf or "").upper()).strip()
 
@@ -3773,7 +3778,7 @@ def split_taf_groups_for_windows(taf):
             # TEMPO/PROB groups inside that period do not terminate the prevailing FM condition.
             next_fm_dt = next_fm_start_datetime(idx)
             end_dt = next_fm_dt or main_end_dt
-            display_end_dt = next_fm_dt
+            display_end_dt = end_dt
         else:
             window_match = re.search(r"\b(\d{4}/\d{4})\b", group_text)
             if window_match:
@@ -3891,29 +3896,33 @@ def taf_hazard_rank(code):
     return ranks.get(code, 20)
 
 
+# NWS 10-813: plain FG in a US TAF means fog visibility below 5/8 SM.
+# BR (mist) does not get the longer runway-impact heads-up.
+TAF_EXTENDED_ALERT_CODES = {
+    "TS", "VCTS", "FG", "FZFG", "LLWS", "PL", "GR", "GS", "VA", "FC", "SQ",
+}
+
+
+def taf_extended_wx_alert(code):
+    return any(
+        c in TAF_EXTENDED_ALERT_CODES or c.startswith(("TS", "FZ"))
+        for c in (part.strip().upper().lstrip("+-") for part in (code or "").split("/"))
+    )
+
+
 def taf_timing_bucket(alert, now_z):
     start = parse_iso_z(alert.get("tafStartIso"))
     end = parse_iso_z(alert.get("tafEndIso"))
-
-    if end and end <= now_z:
+    if not start or not end or start.tzinfo is None or end.tzinfo is None or end <= max(start, now_z):
         return None
-
-    if start and end and start <= now_z < end:
+    if start <= now_z:
         return 0
-
-    if not start:
-        return 5
-
-    hours_until = (start - now_z).total_seconds() / 3600.0
-    if hours_until <= 0:
-        return 0
-    if hours_until <= 3:
+    lead = start - now_z
+    if lead <= timedelta(hours=3):
         return 1
-    if hours_until <= 6:
+    if lead <= timedelta(hours=6) and taf_extended_wx_alert(alert.get("code")):
         return 2
-    if hours_until <= 12:
-        return 3
-    return 4
+    return None
 
 
 def taf_alerts_overlap_or_close(a, b, close_hours=2.0):
@@ -3995,20 +4004,22 @@ def select_taf_alert(taf_alerts, now_z=None):
 
     earliest = min(bucket_items, key=lambda item: item["_tafStartDt"])
 
-    if bucket >= 4:
-        # Beyond 12 hours: earliest start wins regardless of hazard level.
-        # A PROB30 thunderstorm at hour 18 should not override shower activity at hour 12
-        # just because it's more severe — show what comes first operationally.
-        selected = earliest
-    else:
-        close_items = [
-            item for item in bucket_items
-            if item is earliest or taf_alerts_overlap_or_close(item, earliest)
+    close_items = [
+        item for item in bucket_items
+        if item is earliest or taf_alerts_overlap_or_close(item, earliest)
+    ]
+    selected = min(close_items, key=lambda item: (item["_tafHazardRank"], item["_tafStartDt"]))
+    # A qualifying higher-impact overlay (e.g. dense fog nested in mist) should
+    # not be hidden by routine weather that overlaps its forecast window.
+    if not taf_extended_wx_alert(selected.get("code")):
+        overlapping_hazards = [
+            item for item in candidates if taf_extended_wx_alert(item.get("code"))
+            and taf_alerts_overlap(item, selected)
         ]
-        if close_items:
-            selected = min(close_items, key=lambda item: (item["_tafHazardRank"], item["_tafStartDt"]))
-        else:
-            selected = earliest
+        if overlapping_hazards:
+            selected = min(overlapping_hazards, key=lambda item: (item["_tafHazardRank"], item["_tafStartDt"]))
+            if not any(item is selected for item in bucket_items):
+                bucket_items.append(selected)
 
     simultaneous = [selected]
     for item in bucket_items:
@@ -4150,7 +4161,8 @@ def current_wx_forecast_timing(selected, forecast, now_z):
     return ""
 
 
-def detect_weather_alerts(metar, taf, atis_text=""):
+def detect_weather_alerts(metar, taf, atis_text="", *, now_z=None):
+    now_z = now_z or datetime.now(timezone.utc)
     checks = [
         {"code": "+TSRA", "label": "HEAVY THUNDERSTORM RAIN", "emoji": "⛈️", "category": "thunder"},
         {"code": "TSRA", "label": "THUNDERSTORM RAIN", "emoji": "⛈️", "category": "thunder"},
@@ -4254,7 +4266,7 @@ def detect_weather_alerts(metar, taf, atis_text=""):
                 current_seen.add(key)
                 add_current_alert(check, source)
 
-    taf_groups = split_taf_groups_for_windows(taf)
+    taf_groups = split_taf_groups_for_windows(taf, now_z)
 
     for group_idx, group in enumerate(taf_groups):
         group_text = group.get("tafGroupText", "")
@@ -4308,7 +4320,6 @@ def detect_weather_alerts(metar, taf, atis_text=""):
         if set(alert.get("sources", [])).intersection({"ATIS", "METAR"})
     ]
     taf_alerts = [alert for alert in alerts if "TAF" in alert.get("sources", [])]
-    now_z = datetime.now(timezone.utc)
     taf_alerts = merge_adjacent_taf_prevailing_alerts(taf_alerts, now_z)
 
     def current_sort_key(alert):
