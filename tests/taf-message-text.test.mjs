@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeMetarReport, decodeTafReport, formatDecodedTafText, formatDecodedTafClipboard } from '../aviation-weather-lookup-core.js';
+import { decodeMetarReport, decodeTafReport, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
 const decode = (raw) => decodeTafReport(raw, { referenceTime: new Date('2026-11-18T09:00:00Z') });
 test('text keeps dated local and UTC periods, gusts and probabilistic changes', () => {
   const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC TEMPO 1810/1812 2SM -TSRA BKN020CB PROB30 1812/1814 1SM SN OVC010 FM181500 18008KT P6SM SCT040 BECMG 1900/1902 VRB03KT'));
@@ -62,9 +62,10 @@ test('eight bearings show wind-from direction without airflow arrows', () => {
 });
 
 import { renderResultCards } from '../aviation-weather-lookup.js';
-test('COPY TEXT writes compact period lines and offers selectable fallback', async () => {
+test('COPY TEXT preserves every displayed line and offers selectable fallback', async () => {
   const savedDoc = globalThis.document;
   const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const savedItem = Object.getOwnPropertyDescriptor(globalThis, 'ClipboardItem');
   const element = (tag) => ({
     tagName: tag, children: [], handlers: {}, attributes: {},
     append(...children) { this.children.push(...children); },
@@ -93,16 +94,26 @@ test('COPY TEXT writes compact period lines and offers selectable fallback', asy
     assert.equal(copy.hidden, false);
     assert.match(shown, /Surface wind: from S \(180° true\) at 8 kt/);
     assert.doesNotMatch(shown, /[↓↙←↖↑↗→↘]|wind arrows/i);
-    const expected = formatDecodedTafClipboard(decode('TAF KMEM 180900Z 1809/1912 18008KT P6SM SKC WS020/18040KT'));
-    assert.notEqual(expected, shown);
-    assert.match(expected, /Wind: from S \(180° true\) at 8 kt/);
-    assert.match(expected, /Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
+    const expected = shown;
+    assert.match(expected, /\n\nInitially\nLocal: .*\nUTC: .*\nSurface wind: from S/);
     let copied;
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => { copied = text; } } } });
     await copy.handlers.click();
     assert.equal(copied, expected);
     assert.equal(fallback.hidden, true);
     assert.match(status.textContent, /Copied/);
+    let formats;
+    Object.defineProperty(globalThis, 'ClipboardItem', { configurable: true, value: class {
+      constructor(data) { this.data = data; }
+    } });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+      clipboard: { write: async ([item]) => { formats = item.data; } },
+    } });
+    await copy.handlers.click();
+    assert.equal(await formats['text/plain'].text(), shown);
+    const html = await formats['text/html'].text();
+    assert.equal((html.match(/<p style="margin:0">/g) || []).length, shown.split('\n').length);
+    assert.match(html, /<p style="margin:0">&nbsp;<\/p><p style="margin:0">Initially<\/p>/);
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async () => { throw new Error('Permission denied'); } } } });
     await copy.handlers.click();
     assert.equal(fallback.value, expected);
@@ -118,17 +129,9 @@ test('COPY TEXT writes compact period lines and offers selectable fallback', asy
     assert.equal(status.textContent, "");
   } finally {
     globalThis.document = savedDoc;
+    if (savedItem) Object.defineProperty(globalThis, 'ClipboardItem', savedItem);
+    else delete globalThis.ClipboardItem;
     if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
     else delete globalThis.navigator;
   }
-});
-
-test('clipboard export keeps one line per period, without blank lines or losing qualifiers', () => {
-  const decoded = decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC FM181500 22008KT 3SM BR OVC010 TEMPO 1909/1912 1/2SM FG VV002');
-  const text = formatDecodedTafClipboard(decoded);
-  assert.equal(text.split('\n').length, 2 + decoded.blocks.length);
-  assert.doesNotMatch(text, /\n\n|wind arrows|[↓↙←↖↑↗→↘]/i);
-  assert.match(text, /19 NOV 0900Z–1200Z \/ 19 NOV 0300L–0600L · Temporary \(TEMPO\).*Vis: 1\/2 SM.*fog/);
-  assert.match(text, /gusting 22 kt/);
-  assert.match(formatDecodedTafClipboard(decode('unreadable')), /Not decoded: unreadable/);
 });

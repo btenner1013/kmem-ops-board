@@ -950,45 +950,6 @@ export function formatDecodedTafText(decoded) {
   return output.join("\n");
 }
 
-// Keep the expanded decoder readable on screen. Clipboard text uses one
-// paragraph per forecast period so it fits in messages and slide text boxes.
-export function formatDecodedTafClipboard(decoded) {
-  const shown = formatDecodedTafText(decoded);
-  if (!shown) return "";
-  const offsets = new Set(shown.match(/\(UTC[+-][^)]*\)/g));
-  const years = new Set(Array.from(shown.matchAll(/\b\d{2} [A-Z]{3} (\d{4}) \d{4}[ZL]/g), match => match[1]));
-  const abbreviateRange = (value) => {
-    let result = value.replaceAll(" through ", "–");
-    if (years.size === 1) result = result.replace(/(\b\d{2} [A-Z]{3}) \d{4} (\d{4}[ZL])/g, "$1 $2");
-    if (offsets.size === 1) result = result.replace(/ \(UTC[+-][^)]*\)/g, "");
-    return result.replace(/(\b\d{2} [A-Z]{3}) (\d{4}[ZL])–\1 (\d{4}[ZL])/g, "$1 $2–$3");
-  };
-  const paragraphs = shown.split("\n\n").map((section, index) => {
-    const lines = section.split("\n");
-    if (index === 0) {
-      const top = [lines[0], lines[1], lines.find(line => line.startsWith("Issued:"))]
-        .filter(Boolean).join(" · ");
-      const valid = ["Valid UTC:", "Valid local:", "Local time zone:"]
-        .map(prefix => lines.find(line => line.startsWith(prefix)))
-        .filter(Boolean).map(abbreviateRange).join(" · ");
-      const zone = decoded.timeZone && offsets.size === 1 ? " " + [...offsets][0] : "";
-      return [top, valid ? valid + zone : ""].filter(Boolean).join("\n");
-    }
-    const [heading, ...details] = lines;
-    const utc = details.find(line => line.startsWith("UTC: "));
-    const local = details.find(line => line.startsWith("Local: "));
-    const range = [utc, local].filter(Boolean).map(abbreviateRange)
-      .map(line => line.replace(/^(?:UTC|Local): /, "")).join(" / ");
-    const weather = details.filter(line => line !== utc && line !== local)
-      .map(line => line.replace(/^Surface wind:/, "Wind:")
-        .replace(/Visibility: Greater than (\S+) statute miles?$/, "Vis: >$1 SM")
-        .replace(/Visibility: (\S+) statute miles?$/, "Vis: $1 SM"))
-      .join(" · ");
-    return [range, heading, weather].filter(Boolean).join(" · ");
-  });
-  return paragraphs.filter(Boolean).join("\n");
-}
-
 export function parseTafTextProduct(product, requestedStation, metadata = {}) {
   const station = normalizeIcao(requestedStation);
   const text = String(

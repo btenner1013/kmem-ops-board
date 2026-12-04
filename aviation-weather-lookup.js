@@ -4,7 +4,6 @@ import {
   decodeMetarReport,
   decodeTafReport,
   formatDecodedTafText,
-  formatDecodedTafClipboard,
   formatStationLocalTime,
   isValidIcao,
   lookupAviationWeather,
@@ -127,7 +126,7 @@ function appendDecodedReport(container, decoded) {
     text.className = "aviation-lookup-message-text";
     text.textContent = formatDecodedTafText(decoded);
     container.appendChild(text);
-    return;
+    return text.textContent;
   }
   const heading = document.createElement("div");
   heading.className = "aviation-lookup-decoded-heading";
@@ -338,7 +337,9 @@ async function writeDecodedTafClipboard(clipboard, text) {
   if (!clipboard) throw new Error("Clipboard unavailable");
   if (clipboard.write && typeof globalThis.ClipboardItem === "function") {
     const escape = value => value.replace(/[&<>]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
-    const html = text.split("\n").map(line => `<p style="margin:0">${escape(line)}</p>`).join("");
+    // Give rich-text destinations real paragraphs, including the blank lines
+    // that distinguish forecast periods. Plain text is the same visible text.
+    const html = text.split("\n").map(line => `<p style="margin:0">${line ? escape(line) : "&nbsp;"}</p>`).join("");
     try {
       await clipboard.write([new globalThis.ClipboardItem({
         "text/plain": new Blob([text], { type: "text/plain" }),
@@ -407,7 +408,7 @@ export function renderResultCards(container, reports) {
       const decodePanel = document.createElement("div");
       decodePanel.className = "aviation-lookup-decoded";
       decodePanel.hidden = true;
-      appendDecodedReport(decodePanel, decoded);
+      const onScreenText = appendDecodedReport(decodePanel, decoded);
       controls.appendChild(toggle);
       card.appendChild(controls);
       if (decoded.product === "TAF") {
@@ -427,12 +428,12 @@ export function renderResultCards(container, reports) {
         fallback.hidden = true;
         fallback.setAttribute("aria-label", "Decoded TAF text to copy");
         copy.addEventListener("click", async () => {
-          const text = formatDecodedTafClipboard(decoded);
+          const text = onScreenText;
           try {
             await writeDecodedTafClipboard(globalThis.navigator?.clipboard, text);
             if (decodePanel.hidden) return;
             fallback.hidden = true;
-            status.textContent = "Copied. Paste into your message.";
+            status.textContent = "Copied as shown.";
           } catch {
             if (decodePanel.hidden) return;
             fallback.value = text;
@@ -440,7 +441,7 @@ export function renderResultCards(container, reports) {
             fallback.focus();
             fallback.select();
             fallback.setSelectionRange(0, text.length);
-            status.textContent = "Select and copy the text below, then paste into your message.";
+            status.textContent = "Select and copy the text below.";
           }
         });
         controls.append(copy, status);
