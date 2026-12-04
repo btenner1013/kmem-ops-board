@@ -100,7 +100,7 @@ test("decoder control expands and collapses without replacing the raw report", (
   assert.equal(attributes.get("aria-expanded"), "false");
   assert.equal(toggle.textContent, "DECODE");
   assert.equal(panel.hidden, true);
-  assert.match(lookupJs, /card\.appendChild\(meta\)[\s\S]*card\.append\(rawLabel, raw\)[\s\S]*card\.append\(controls, decodePanel\)/);
+  assert.match(lookupJs, /card\.appendChild\(meta\)[\s\S]*card\.append\(rawLabel, raw\)[\s\S]*card\.appendChild\(controls\)[\s\S]*card\.appendChild\(decodePanel\)/);
 });
 
 test("same-origin current TAF snapshot is schema-checked, cache-busted, and station-filtered", async () => {

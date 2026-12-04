@@ -388,15 +388,16 @@ export function renderResultCards(container, reports) {
       decodePanel.className = "aviation-lookup-decoded";
       decodePanel.hidden = true;
       appendDecodedReport(decodePanel, decoded);
-      toggle.addEventListener("click", () => {
-        toggleDecodedReport(toggle, decodePanel);
-      });
       controls.appendChild(toggle);
+      card.appendChild(controls);
       if (decoded.product === "TAF") {
         const copy = document.createElement("button");
         copy.type = "button";
-        copy.className = "aviation-lookup-decode-toggle";
+        controls.className += " aviation-lookup-taf-actions";
+        copy.className = "aviation-lookup-decode-toggle aviation-lookup-copy";
         copy.textContent = "COPY TEXT";
+        copy.hidden = true;
+        copy.setAttribute("aria-label", "Copy decoded TAF text");
         const status = document.createElement("span");
         status.className = "aviation-lookup-copy-status";
         status.setAttribute("role", "status");
@@ -410,9 +411,11 @@ export function renderResultCards(container, reports) {
           try {
             if (!globalThis.navigator?.clipboard?.writeText) throw new Error("Clipboard unavailable");
             await globalThis.navigator.clipboard.writeText(text);
+            if (decodePanel.hidden) return;
             fallback.hidden = true;
             status.textContent = "Copied. Paste into your message.";
           } catch {
+            if (decodePanel.hidden) return;
             fallback.value = text;
             fallback.hidden = false;
             fallback.focus();
@@ -423,8 +426,18 @@ export function renderResultCards(container, reports) {
         });
         controls.append(copy, status);
         card.appendChild(fallback);
+        toggle.addEventListener("click", () => {
+          const expanded = toggleDecodedReport(toggle, decodePanel);
+          copy.hidden = !expanded;
+          if (!expanded) {
+            fallback.hidden = true;
+            status.textContent = "";
+          }
+        });
+      } else {
+        toggle.addEventListener("click", () => toggleDecodedReport(toggle, decodePanel));
       }
-      card.append(controls, decodePanel);
+      card.appendChild(decodePanel);
     }
     container.appendChild(card);
   }

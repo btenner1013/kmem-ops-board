@@ -885,7 +885,7 @@ export function decodeTafReport(value, options = {}) {
 }
 
 // Presentation only: retain all decoded values, qualifiers and unknown tokens.
-// Arrows show where the air travels, opposite the meteorological FROM bearing.
+// State the meteorological FROM bearing explicitly, without a travel arrow.
 function messageWind(value) {
   const match = String(value).match(/^(\d+)° true at (.+)$/);
   if (!match) return String(value);
@@ -893,8 +893,7 @@ function messageWind(value) {
   if (bearing > 360) return String(value);
   const sector = Math.round((bearing % 360) / 45) % 8;
   const from = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][sector];
-  const arrow = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"][sector];
-  return `${arrow} from ${from} (${bearing}° true) at ${match[2]}`;
+  return `from ${from} (${bearing}° true) at ${match[2]}`;
 }
 
 function messageWeatherIcon(value) {
@@ -918,7 +917,6 @@ export function formatDecodedTafText(decoded) {
     output.push(`Valid local: ${decoded.validity.localLabel}`, `Valid UTC: ${decoded.validity.utcLabel}`);
   }
   if (decoded.timeZone) output.push(`Local time zone: ${decoded.timeZone}`);
-  output.push("Wind arrows show where air blows; bearings are FROM.");
   for (const block of decoded.blocks || []) {
     let heading = { INITIAL: "Initially", FROM: "From", BECOMING: "Becoming", TEMPORARY: "Temporary (TEMPO)" }[block.type];
     if (!heading) heading = String(block.type || "Forecast").replace(/^PROB(30|40)/, "$1% chance").replace("TEMPORARY", "temporary (TEMPO)");

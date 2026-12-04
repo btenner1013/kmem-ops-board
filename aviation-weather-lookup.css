@@ -619,6 +619,7 @@ body.aviation-lookup-open{overflow:hidden!important}
   body.aviation-lookup-printing .aviation-lookup-header-actions,
   body.aviation-lookup-printing .aviation-lookup-form,
   body.aviation-lookup-printing .aviation-lookup-status,
+  body.aviation-lookup-printing .aviation-lookup-copy-fallback,
   body.aviation-lookup-printing .aviation-lookup-result-controls{display:none!important}
 
   body.aviation-lookup-printing .aviation-lookup-print-summary{
@@ -696,7 +697,15 @@ body.aviation-lookup-open{overflow:hidden!important}
   user-select: text;
   -webkit-user-select: text;
 }
+.aviation-lookup-taf-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.aviation-lookup-taf-actions .aviation-lookup-decode-toggle { min-height: 44px; }
+.aviation-lookup-copy { background: #123525; }
 .aviation-lookup-copy-status { font-size: .85rem; }
+.aviation-lookup-copy-status:empty { display: none; }
 .aviation-lookup-copy-fallback {
   width: 100%;
   min-height: 12rem;
