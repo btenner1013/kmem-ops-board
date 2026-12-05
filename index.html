@@ -629,23 +629,15 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 
 .wind-shear-box[hidden]{display:none !important}
 
-#weatherAdvisoryRow[hidden],#rvrTile[hidden]{display:none !important}
-.weather-advisory-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap,3px);min-width:0}
-.weather-advisory-row[data-paired="true"]{grid-template-columns:repeat(2,minmax(0,1fr))}
-.weather-advisory-row > .trend-box{min-width:0}
-.rvr-label{display:flex;align-items:center;gap:.35em}
-.rvr-dot{display:inline-block;width:.52em;height:.52em;margin-right:.12em;border-radius:50%;background:currentColor;flex:none}
-.rvr-reading{white-space:normal!important;overflow-wrap:anywhere;text-shadow:none}
-@media(max-width:700px){.weather-advisory-row .rvr-reading{font-size:clamp(11px,3.5vw,16px)!important}}
+#rvrHeader[hidden]{display:none!important}
+.visibility-detail-head{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:.45em;row-gap:1px;min-width:0}
+.visibility-detail-head > .detail-label{margin-bottom:0}
+#rvrHeader{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;text-align:left}
+#rvrHeader .rvr-reading{font:inherit;color:inherit}
 @keyframes rvrTextPulse{0%,100%{text-shadow:none}50%{text-shadow:0 0 7px currentColor}}
-@keyframes rvrDotPulse{0%,100%{box-shadow:none;opacity:.72}50%{box-shadow:0 0 7px currentColor;opacity:1}}
 @media(prefers-reduced-motion:no-preference){
-  #rvrTile:not([hidden]) .rvr-text,#rvrTile:not([hidden]) .rvr-reading{animation:rvrTextPulse 2.6s ease-in-out infinite}
-  #rvrTile:not([hidden]) .rvr-dot{animation:rvrDotPulse 2.6s ease-in-out infinite}
+  #rvrHeader:not([hidden]){animation:rvrTextPulse 2.6s ease-in-out infinite}
 }
-
-.wind-shear-value.wx-alert-compact{white-space:normal !important;overflow-wrap:normal !important;letter-spacing:0 !important}
-@media(max-width:700px){.wind-shear-box .wind-shear-value.wx-alert-compact{font-size:clamp(11px,3.5vw,16px) !important}}
 
 /* Pulse the current wind shear message only; its ATIS tag and border stay static. */
 @keyframes windShearTextPulse {
@@ -1366,7 +1358,10 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
           <div id="ceiling" class="detail-value">--</div>
         </div>
         <div class="detail-box">
-          <div id="visibilityLabel" class="detail-label metric-label">VIS</div>
+          <div class="visibility-detail-head">
+            <div id="visibilityLabel" class="detail-label metric-label">VIS</div>
+            <span id="rvrHeader" class="detail-label" hidden role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
           <div id="visibility" class="detail-value">--</div>
         </div>
         <div class="detail-box">
@@ -1422,15 +1417,9 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
       </div>
 
       <div class="status-grid">
-        <div id="weatherAdvisoryRow" class="weather-advisory-row" hidden>
         <div id="windShearBox" class="trend-box wind-shear-box" hidden role="status" aria-live="polite" aria-atomic="true">
           <div id="windShearSource" class="trend-label wx-alert-source alert-yellow">ATIS</div>
           <div id="windShearMessage" class="trend-value wx-alert-compact alert-yellow wind-shear-value"></div>
-        </div>
-          <div id="rvrTile" class="trend-box" hidden role="status" aria-live="polite" aria-atomic="true">
-            <div class="trend-label rvr-label"><i class="rvr-dot" aria-hidden="true"></i><span class="rvr-text">RVR</span></div>
-            <div id="rvrReadings"></div>
-          </div>
         </div>
         <div id="wxTrendBox" class="trend-box">
           <div id="tafTrendLabel" class="trend-label">WX ALERT</div>
@@ -2226,30 +2215,28 @@ function selectBoardRvr(data,now,unreachable=false){
 }
 
 let lastBoardRvrDisplay="";
-function renderBoardRvr(data,now,unreachable,shearVisible){
-  const tile=document.getElementById("rvrTile"), shared=document.getElementById("weatherAdvisoryRow");
-  if(!tile||!shared)return;
+
+function renderBoardRvr(data,now,unreachable){
+  const heading=document.getElementById("rvrHeader");
+  if(!heading)return;
   const readings=selectBoardRvr(data,now,unreachable);
   const category=document.getElementById("category")?.textContent?.trim().toLowerCase();
   const tone=["vfr","mvfr","ifr","lifr"].includes(category)?"cat-"+category:"";
-  tile.hidden=!readings.length;
-  shared.hidden=!shearVisible&&!readings.length;
-  shared.dataset.paired=String(!!shearVisible&&readings.length>0);
+  heading.hidden=!readings.length;
   const signature=tone+"|"+JSON.stringify(readings);
   if(lastBoardRvrDisplay===signature)return;
   lastBoardRvrDisplay=signature;
-  tile.className="trend-box"+(tone?" "+tone:"");
-  const out=document.getElementById("rvrReadings");
-  out.replaceChildren();
-  const label=tile.querySelector(".rvr-text");
-  label.textContent=readings.length===1?"RVR · "+readings[0].runway:"RVR";
-  for(const r of readings){
-    const line=document.createElement("div");
-    line.className="trend-value wx-alert-compact wind-shear-value rvr-reading";
-    line.textContent=(readings.length>1?r.runway+" · ":"")+r.range;
-    line.title=r.source+" "+new Date(r.time).toISOString().slice(11,16).replace(":","")+"Z";
-    out.append(line);
-  }
+  heading.className="detail-label"+(tone?" "+tone:"");
+  heading.replaceChildren();
+  if(readings.length)heading.append("RVR ");
+  readings.forEach((r,index)=>{
+    if(index)heading.append(" · ");
+    const value=document.createElement("span");
+    value.className="rvr-reading";
+    value.textContent=r.runway+" "+r.range;
+    value.title=r.source+" "+new Date(r.time).toISOString().slice(11,16).replace(":","")+"Z";
+    heading.append(value);
+  });
 }
 
 let lastWindShearAtis=null, lastWindShearDisplay="";
@@ -2260,7 +2247,7 @@ function updateWindShear(data){
   const candidate=unreachable?null:readWindShearAtis(data);
   lastWindShearAtis=advanceWindShear(lastWindShearAtis,candidate,now);
   const state=presentWindShear(lastWindShearAtis,candidate,now,unreachable);
-  renderBoardRvr(data,now,unreachable,!!state);
+  renderBoardRvr(data,now,unreachable);
   const signature=state?state.letter+":"+state.stale+":"+state.microburst+":"+state.alertOnly:"hidden";
   if(signature===lastWindShearDisplay)return;
   lastWindShearDisplay=signature;

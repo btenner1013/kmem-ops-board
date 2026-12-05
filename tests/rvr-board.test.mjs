@@ -25,9 +25,9 @@ test('can use current explicit D-ATIS RVR but not stale or contradictory text',(
  assert.deepEqual(selectBoardRvr({...atis,atisSourceIsCurrent:false},now),[]);
  assert.equal(selectBoardRvr({...present,...atis,atisText:atis.atisText.replace('R36R/0800FT','')},now)[0].source,'METAR');
 });
-test('uses the standard tile and normal border even with motion enabled',()=>{
- assert.match(html,/id="rvrTile" class="trend-box" hidden/);
- assert.match(html,/\.weather-advisory-row\[data-paired="true"\]/);
- assert.match(html,/@media\(prefers-reduced-motion:no-preference\)\{\s*#rvrTile/);
- assert.doesNotMatch(html,/#[r]vrTile[^{}]*\{[^{}]*border(?:-color)?:/);
+test('RVR is beside the VIS header with inherited text size, no separate tile',()=>{
+ assert.match(html,/class="visibility-detail-head"[\s\S]*?id="visibilityLabel"[\s\S]*?id="rvrHeader" class="detail-label" hidden/);
+ assert.match(html,/#rvrHeader \.rvr-reading\{font:inherit/);
+ assert.match(html,/@media\(prefers-reduced-motion:no-preference\)\{\s*#rvrHeader/);
+ assert.doesNotMatch(html,/id="rvrTile"|id="weatherAdvisoryRow"/);
 });
