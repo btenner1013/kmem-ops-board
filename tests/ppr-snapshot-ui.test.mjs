@@ -7,14 +7,8 @@ const toolHtml = readFileSync(new URL("../ppr-snapshot.html", import.meta.url), 
 const toolCss = readFileSync(new URL("../ppr-snapshot.css", import.meta.url), "utf8");
 const appJs = readFileSync(new URL("../ppr-snapshot.js", import.meta.url), "utf8");
 
-test("calendar quick link opens the dedicated PPR Snapshot page", () => {
-  assert.match(indexHtml, /const PPR_SNAPSHOT_URL="\.\/ppr-snapshot\.html"/);
-  assert.match(indexHtml, /pprSnapshot\.href=PPR_SNAPSHOT_URL/);
-  assert.match(indexHtml, /pprSnapshot\.rel="noopener"/);
-  assert.match(indexHtml, /pprSnapshot\.title="PPR Snapshot"/);
-  assert.match(indexHtml, /pprSnapshot\.setAttribute\("aria-label","Open PPR Snapshot"\)/);
-  assert.match(indexHtml, /pprSnapshot\.textContent="🗓️"/u);
-  assert.match(indexHtml, /wrap\.appendChild\(pprSnapshot\)/);
+test("PPR Snapshot is absent from board navigation", () => {
+  assert.doesNotMatch(indexHtml, /ppr-snapshot\.html|PPR Snapshot|pprSnapshot/);
 });
 
 test("page enforces a same-origin static asset policy and blocks runtime connections", () => {

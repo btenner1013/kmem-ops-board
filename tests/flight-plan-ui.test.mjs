@@ -23,10 +23,7 @@ test("board preserves both existing controls and adds globe between them", () =>
   assert.match(indexHtml, /flightPlan\.textContent="🌐"/u);
   assert.match(indexHtml, /display\.textContent="⚙️"/u);
 
-  const hazardAppend = indexHtml.indexOf("wrap.appendChild(hazard)");
-  const globeAppend = indexHtml.indexOf("wrap.appendChild(flightPlan)");
-  const displayAppend = indexHtml.indexOf("wrap.appendChild(display)");
-  assert.ok(hazardAppend > 0 && hazardAppend < globeAppend && globeAppend < displayAppend);
+  assert.match(indexHtml, /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/);
   assert.match(indexHtml, /fetch\("weather\.json\?t="/);
 });
 

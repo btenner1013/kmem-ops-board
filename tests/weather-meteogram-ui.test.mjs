@@ -615,7 +615,7 @@ test("meteogram is a fourth product inside the existing Aviation Weather Lookup 
   assert.doesNotMatch(indexHtml, /id="(?:weather|aviation)MeteogramOverlay"/i);
   assert.doesNotMatch(indexHtml, /id="(?:weather|aviation)MeteogramButton"/i);
   assert.equal((indexHtml.match(/aviationWeather\.id="aviationWeatherLookupButton"/g) || []).length, 1);
-  assert.match(indexHtml, /appendChild\(hazard\);\s*wrap\.appendChild\(bwcHistory\);\s*wrap\.appendChild\(aviationWeather\);\s*wrap\.appendChild\(flightPlan\)/);
+  assert.match(indexHtml, /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/);
 });
 
 test("ATIS remains the default and meteogram selection widens only the shared panel", () => {

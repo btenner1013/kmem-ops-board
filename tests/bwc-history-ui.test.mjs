@@ -350,7 +350,7 @@ test("the eagle quick link keeps the approved order and accessible name", () => 
   assert.match(indexHtml, /bwcHistory\.textContent="🦅"/u);
   assert.match(
     indexHtml,
-    /appendChild\(hazard\);\s*wrap\.appendChild\(bwcHistory\);\s*wrap\.appendChild\(aviationWeather\);\s*wrap\.appendChild\(flightPlan\);\s*wrap\.appendChild\(display\)/,
+    /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/,
   );
 });
 
