@@ -619,21 +619,40 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
   white-space:nowrap !important; overflow:visible !important; text-overflow:clip !important; text-align:center !important;
   font-weight:1000 !important; letter-spacing:.01em !important; line-height:1.05 !important;
 }
-#tafTrend.wx-alert-pair{ white-space:normal !important; overflow-wrap:normal; }
-.wx-alert-segment{ display:inline-block; max-width:100%; white-space:normal; }
+.wx-alert-segment{ display:inline; white-space:nowrap; }
 .wx-alert-separator{ color:var(--dim); margin:0 .3em; }
 #tafTrendLabel{ display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:.35em; }
 #tafTrend { text-transform:uppercase; }
 .wx-alert-source{ font-size:.9em; font-weight:900; white-space:nowrap; }
-#tafTrend.wx-alert-compact{ white-space:normal !important; overflow-wrap:anywhere; }
+#tafTrend.wx-alert-compact, #rvrHeader {
+  white-space:nowrap !important; overflow-x:auto !important; overflow-y:hidden !important;
+  overflow-wrap:normal; text-overflow:clip; scrollbar-width:none; padding-block:.07em;
+}
+#tafTrend.wx-alert-compact[data-single-line-scroll]{text-align:left !important}
+#tafTrend::-webkit-scrollbar,#rvrHeader::-webkit-scrollbar{display:none}
 
 .wind-shear-box[hidden]{display:none !important}
 
 #rvrHeader[hidden]{display:none!important}
-.visibility-detail-head{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:.45em;row-gap:1px;min-width:0}
-.visibility-detail-head > .detail-label{margin-bottom:0}
-#rvrHeader{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;text-align:left}
+.visibility-detail-head{display:flex;align-items:baseline;flex-wrap:nowrap;column-gap:.45em;min-width:0}
+.visibility-detail-head > .detail-label{margin-bottom:0;white-space:nowrap}
+#visibilityLabel{flex:none}
+#rvrHeader{min-width:0;flex:0 1 auto;text-align:left}
 #rvrHeader .rvr-reading{font:inherit;color:inherit}
+/* Give multiple RVR readings more of the existing VIS row, keeping its position. */
+.details-grid:has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading){
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2.65fr) minmax(0,1fr) !important;
+}
+@media (max-width:900px){
+  .details-grid:has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading){
+    grid-template-columns:minmax(0,2.12fr) minmax(0,1fr) !important;
+  }
+}
+@media (max-width:950px) and (max-height:520px) and (orientation:landscape){
+  .details-grid:has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading){
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2.65fr) minmax(0,1fr) !important;
+  }
+}
 @keyframes rvrTextPulse{0%,100%{text-shadow:none}50%{text-shadow:0 0 7px currentColor}}
 @media(prefers-reduced-motion:no-preference){
   #rvrHeader:not([hidden]){animation:rvrTextPulse 2.6s ease-in-out infinite}
@@ -893,7 +912,7 @@ body.getac-preset .board-qr-label-phase66 { display: block !important; }
   .ops-box.bwc-ops-box{min-height:54px!important}
   .bwc-age:not([hidden]){display:block!important;margin-top:2px}
   .wind-compact-final{ font-size:clamp(.88rem,4vw,1.05rem) !important; }
-  #tafTrend.wx-alert-compact,.wx-alert-compact{ white-space:normal !important; overflow:visible !important; }
+  .wx-alert-compact:not(#tafTrend){ white-space:normal !important; overflow:visible !important; }
 
   .raw{
     max-height:none !important;
@@ -2242,6 +2261,7 @@ function renderBoardRvr(data,now,unreachable){
     value.title=r.source+" "+new Date(r.time).toISOString().slice(11,16).replace(":","")+"Z";
     heading.append(value);
   });
+  fitBoardSingleLine(heading,8.5);
 }
 
 let lastWindShearAtis=null, lastWindShearDisplay="";
@@ -2646,8 +2666,8 @@ function setRcrDisplay(data){
 // Keep the alert's source/forecast window intact; only decode the visible weather words.
 function decodeBoardWxAlertToken(value){
   const code=String(value||"").toUpperCase();
-  const single={LLWS:"LOW-LEVEL WIND SHEAR",WS:"WIND SHEAR",VCSH:"SHOWERS NEARBY",
-    VCTS:"THUNDERSTORMS NEARBY",TS:"THUNDERSTORMS","+FC":"TORNADO OR WATERSPOUT",FC:"FUNNEL CLOUD",NSW:"NO SIGNIFICANT WEATHER"};
+  const single={LLWS:"LWR LVL WINDSHEAR",WS:"WINDSHEAR",VCSH:"SHOWERS NEARBY",
+    VCTS:"TSTORMS NEARBY",TS:"TSTORMS","+FC":"TORNADO OR WATERSPOUT",FC:"FUNNEL CLOUD",NSW:"NO SIGNIFICANT WEATHER"};
   if(Object.hasOwn(single,code))return single[code];
   const match=code.match(/^([+-]?)(RE|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)+)$/);
   if(!match)return "";
@@ -2656,10 +2676,10 @@ function decodeBoardWxAlertToken(value){
     DU:"WIDESPREAD DUST",SA:"SAND",HZ:"HAZE",PY:"SPRAY",PO:"DUST OR SAND WHIRLS",SQ:"SQUALLS",FC:"FUNNEL CLOUD",SS:"SANDSTORM",DS:"DUST STORM"};
   const [,intensity,where,modifier,phenomena]=match;
   const names=(phenomena.match(/.{2}/g)||[]).map(token=>terms[token]);
-  const strength=intensity==="-"?"LIGHT ":intensity==="+"?"HEAVY ":"";
-  const phrase=names.join(" AND ");
-  const prefix={MI:"SHALLOW ",PR:"PARTIAL ",BC:"PATCHES OF ",DR:"LOW DRIFTING ",BL:"BLOWING ",FZ:"FREEZING "};
-  const label=modifier==="TS"?"THUNDERSTORMS WITH "+strength+phrase
+  const strength=intensity==="-"?"LT ":intensity==="+"?"HVY ":"";
+  const phrase=names.join(" + ");
+  const prefix={MI:"SHALLOW ",PR:"PARTIAL ",BC:"PATCHY ",DR:"LOW DRIFTING ",BL:"BLOWING ",FZ:"FREEZING "};
+  const label=modifier==="TS"?"TSTORMS + "+strength+phrase
     : modifier==="SH"?strength+phrase+" SHOWERS":strength+(prefix[modifier]||"")+phrase;
   return (where==="RE"?"RECENT ":"")+label+(where==="VC"?" NEARBY":"");
 }
@@ -2667,6 +2687,9 @@ function decodeBoardWxAlertToken(value){
 function plainBoardWxAlertText(value){
   return String(value||"").replace(/(^|[^\p{L}\p{N}-])([+-]?[A-Z]{2,12})(?=$|[^\p{L}\p{N}-])/gu,
     (whole,prefix,code)=>prefix+(code==="PSBL"?"POSSIBLE":decodeBoardWxAlertToken(code)||code))
+    .replace(/\bTHUNDERSTORMS?\b/g,word=>word.endsWith("S")?"TSTORMS":"TSTORM")
+    .replace(/\bLOW[- ]LEVEL WIND\s*SHEAR\b/g,"LWR LVL WINDSHEAR")
+    .replace(/\b(LIGHT|HEAVY)(?=\s+(?:RAIN|SNOW|DRIZZLE|HAIL|ICE|FREEZING|SHOWERS)\b)/g,word=>word==="LIGHT"?"LT":"HVY")
     .replace(/\bLTG DSNT\b/g,"DISTANT LIGHTNING").replace(/\bLTG WITHIN\b/g,"LIGHTNING WITHIN");
 }
 
@@ -2732,6 +2755,36 @@ function forecastWxAlertWithinHorizon(alert, nowMs) {
     start <= nowMs + (extended ? 6 : 3) * 3600000;
 }
 
+// Preserve the entire alert and each runway range. Size to the actual font,
+// panel and content; exceptionally long strings remain scrollable on one line.
+function fitBoardSingleLine(el,minPx){
+  if(!el?.style||el.hidden||!el.clientWidth||typeof document.createRange!=="function")return;
+  el.style.removeProperty("font-size");
+  const preferred=parseFloat(getComputedStyle(el).fontSize);
+  if(!Number.isFinite(preferred))return;
+  const floor=Math.min(minPx,preferred);
+  const room=el.clientWidth-1;
+  const range=document.createRange();
+  range.selectNodeContents(el);
+  const fits=()=>range.getBoundingClientRect().width<=room;
+  const set=size=>el.style.setProperty("font-size",size.toFixed(2)+"px","important");
+  if(!fits()){
+    let low=floor,high=preferred;
+    set(low);
+    if(fits()){
+      for(let i=0;i<7;i++){
+        const mid=(low+high)/2;
+        set(mid);
+        if(fits())low=mid;else high=mid;
+      }
+      set(low);
+    }
+  }
+  const scroll=!fits();
+  el.toggleAttribute("data-single-line-scroll",scroll);
+  if(scroll)el.setAttribute("tabindex","0");else el.removeAttribute("tabindex");
+}
+
 function setTafTrend(data){
   const box=document.getElementById("wxTrendBox");
   const label=document.getElementById("tafTrendLabel");
@@ -2781,6 +2834,7 @@ function setTafTrend(data){
         trend.innerHTML+='<span class="wx-alert-separator">→</span>'+wxAlertSegmentHtml(secondary,secondaryDisplay);
       }
       trend.title=secondary ? data.wxAlertLogText||wxDisplayText : wxDisplayText;
+      fitBoardSingleLine(trend,10);
       return;
     }
     if(tone==="red"){ trend.classList.add("alert-red"); }
@@ -2792,12 +2846,14 @@ function setTafTrend(data){
 
     trend.innerHTML=wxAlertDisplayHtml(wxDisplayText,data).replace(/\bTAF\b/gi,"");
     trend.title=data.wxAlertLogText||wxDisplayText;
+    fitBoardSingleLine(trend,10);
     return;
   }
 
   trend.classList.add("alert-none");
   trend.textContent="NONE";
   trend.title="No current or near-term weather alert";
+  fitBoardSingleLine(trend,10);
 }
 
 function parseUpdatedZ(updatedZ){
@@ -3751,6 +3807,36 @@ function scheduleRawWeatherFit(){
     rawWeatherFitFrame=requestAnimationFrame(fitRawWeatherFontSize);
   });
 }
+let boardSingleLineFrame=0;
+function scheduleBoardSingleLineFit(){
+  if(boardSingleLineFrame)return;
+  boardSingleLineFrame=requestAnimationFrame(()=>{
+    boardSingleLineFrame=0;
+    fitBoardSingleLine(document.getElementById("tafTrend"),10);
+    fitBoardSingleLine(document.getElementById("rvrHeader"),8.5);
+  });
+}
+window.kmemFitBoardSingleLines=scheduleBoardSingleLineFit;
+window.addEventListener("resize",scheduleBoardSingleLineFit);
+document.addEventListener("DOMContentLoaded",()=>{
+  scheduleBoardSingleLineFit();
+  document.fonts?.ready.then(scheduleBoardSingleLineFit);
+  if(window.ResizeObserver){
+    const widths=new WeakMap();
+    const observer=new ResizeObserver(entries=>{
+      for(const entry of entries){
+        const width=entry.contentRect.width;
+        if(widths.get(entry.target)===width)continue;
+        widths.set(entry.target,width);
+        scheduleBoardSingleLineFit();
+      }
+    });
+    for(const id of ["wxTrendBox","rvrHeader"]){
+      const el=document.getElementById(id);
+      if(el)observer.observe(el.parentElement);
+    }
+  }
+});
 window.addEventListener("resize",scheduleRawWeatherFit);
 document.addEventListener("DOMContentLoaded",function(){
   scheduleRawWeatherFit();
@@ -4196,7 +4282,7 @@ setInterval(phase45PolishOpsText,1000);
         .detail-label, .ops-label, .trend-label, body.getac-preset .detail-label, body.getac-preset .ops-label, body.getac-preset .trend-label{ font-size:clamp(.62rem,2.7vw,.78rem) !important; line-height:1.05 !important; }
         .detail-value, .ops-value, .trend-value, body.getac-preset .detail-value, body.getac-preset .ops-value, body.getac-preset .trend-value{ font-size:clamp(.86rem,4.1vw,1.08rem) !important; line-height:1.06 !important; }
         #rcr, body.getac-preset #rcr{ font-size:clamp(.9rem,4.4vw,1.12rem) !important; }
-        #tafTrend.wx-alert-compact, .wx-alert-compact, body.getac-preset #tafTrend.wx-alert-compact, body.getac-preset .wx-alert-compact{ font-size:clamp(.96rem,4.5vw,1.18rem) !important; white-space:normal !important; }
+        #tafTrend.wx-alert-compact, .wx-alert-compact, body.getac-preset #tafTrend.wx-alert-compact, body.getac-preset .wx-alert-compact{ font-size:clamp(.96rem,4.5vw,1.18rem) !important; }
         .raw, body.getac-preset .raw{ font-size:clamp(.58rem,2.55vw,.76rem) !important; line-height:1.14 !important; max-height:none !important; }
         .footer, .footer-left, .footer-center, .footer-right, body.getac-preset .footer, body.getac-preset .footer-left, body.getac-preset .footer-center, body.getac-preset .footer-right{ font-size:clamp(.78rem,3.5vw,.95rem) !important; line-height:1.1 !important; }
       }
@@ -4208,7 +4294,7 @@ setInterval(phase45PolishOpsText,1000);
 
     let style=document.getElementById("displayTuningStyle");
     if(!style){ style=document.createElement("style"); style.id="displayTuningStyle"; document.head.appendChild(style); }
-    if(style.textContent!==css)style.textContent=css;
+    if(style.textContent!==css){style.textContent=css;window.kmemFitBoardSingleLines?.();}
 
     const notamTuneSig=[
       s.notamPx,

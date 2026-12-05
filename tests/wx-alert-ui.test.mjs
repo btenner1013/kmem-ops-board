@@ -25,7 +25,7 @@ function setup() {
     getBoardNowMs: () => Date.parse("2026-12-03T20:16:00Z"),
     wxAlertDisplayHtml: value => context.plainBoardWxAlertText(value),
   });
-  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','setTafTrend'].map(functionSource).join('\n'), context);
+  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
   return { elements, render: data => context.setTafTrend(data) };
 }
 const rain = { code: '-RA', displayText: '🌧️ -RA ATIS', sources: ['ATIS', 'METAR'], displayTone: 'blue', flash: false, pulse: false };
@@ -37,7 +37,7 @@ test('current and possible weather stay in one existing card, current first', ()
   render(payload());
   const trend = elements.tafTrend;
   assert.equal(elements.tafTrendLabel.textContent, 'WX ALERT');
-  assert.ok(trend.innerHTML.indexOf('LIGHT RAIN') >= 0 && trend.innerHTML.indexOf('LIGHT RAIN') < trend.innerHTML.indexOf('POSSIBLE THUNDERSTORMS WITH LIGHT RAIN'));
+  assert.ok(trend.innerHTML.indexOf('LT RAIN') >= 0 && trend.innerHTML.indexOf('LT RAIN') < trend.innerHTML.indexOf('POSSIBLE TSTORMS + LT RAIN'));
   assert.match(trend.innerHTML, /04 DEC 00–04Z/);
   assert.match(trend.className, /wx-alert-pair/);
   assert.equal((source.match(/id="wxTrendBox"/g) || []).length, 1);
@@ -54,15 +54,15 @@ test('each segment retains its own tone and animation, never the container', () 
 test('same hazard code is abbreviated once without losing possible timing', () => {
   const { elements, render } = setup();
   render(payload(rain, { ...forecast, code: '-RA', tafStartIso: '2026-12-03T23:00:00Z', displayText: '🌧️ -RA POSSIBLE 04 DEC 00-04Z' }));
-  assert.equal((elements.tafTrend.innerHTML.match(/LIGHT RAIN/g) || []).length, 1);
+  assert.equal((elements.tafTrend.innerHTML.match(/LT RAIN/g) || []).length, 1);
   assert.match(elements.tafTrend.innerHTML, /POSSIBLE 04 DEC 00-04Z/);
 });
 
 test('distinct intensity is not deduplicated', () => {
   const { elements, render } = setup();
   render(payload(rain, { ...forecast, code: '+RA', tafStartIso: '2026-12-03T23:00:00Z', displayText: '🌧️ +RA POSSIBLE 04 DEC 00-04Z' }));
-  assert.match(elements.tafTrend.innerHTML, /LIGHT RAIN/);
-  assert.match(elements.tafTrend.innerHTML, /POSSIBLE HEAVY RAIN/);
+  assert.match(elements.tafTrend.innerHTML, /LT RAIN/);
+  assert.match(elements.tafTrend.innerHTML, /POSSIBLE HVY RAIN/);
 });
 
 test('METAR-only source stays METAR even with a retained stale ATIS', () => {
@@ -70,7 +70,7 @@ test('METAR-only source stays METAR even with a retained stale ATIS', () => {
   const observed = { ...rain, displayText: '🌧️ -RA METAR', sources: ['METAR'] };
   for (const secondary of [forecast, null]) {
     render({ ...payload(observed, secondary), atisText: 'MEM ATIS INFO A 1200Z. 5SM -RA', atisSourceIsCurrent: false, atisFetchStatus: 'STALE' });
-    assert.match(elements.tafTrend.innerHTML, /LIGHT RAIN/);
+    assert.match(elements.tafTrend.innerHTML, /LT RAIN/);
     assert.equal(elements.tafTrendLabel.children.at(-1).textContent,'METAR');
     assert.doesNotMatch(elements.tafTrend.innerHTML, /ATIS|NOW/);
   }
@@ -79,7 +79,7 @@ test('METAR-only source stays METAR even with a retained stale ATIS', () => {
 test('no current observation means forecast only, never fabricated NOW', () => {
   const { elements, render } = setup();
   render(payload(forecast, null));
-  assert.match(elements.tafTrend.innerHTML, /POSSIBLE THUNDERSTORMS WITH LIGHT RAIN 04 DEC 00–04Z/);
+  assert.match(elements.tafTrend.innerHTML, /POSSIBLE TSTORMS \+ LT RAIN 04 DEC 00–04Z/);
   assert.doesNotMatch(elements.tafTrend.innerHTML, /OBS|ATIS|NOW|wx-alert-separator/);
   assert.doesNotMatch(elements.tafTrend.className, /wx-alert-pair/);
 });
@@ -106,7 +106,7 @@ test('structured source text is escaped and tone classes are allowlisted', () =>
 test('legacy unstructured payload keeps its existing fallback', () => {
   const { elements, render } = setup();
   render({ wxAlertVisible: true, wxAlertText: '-RA OBS', wxAlertTone: 'blue' });
-  assert.equal(elements.tafTrend.innerHTML, 'LIGHT RAIN OBS');
+  assert.equal(elements.tafTrend.innerHTML, 'LT RAIN OBS');
   assert.match(elements.tafTrend.className, /alert-blue/);
 });
 
@@ -135,13 +135,13 @@ const fresh = { atisSourceIsCurrent: true, atisFetchStatus: 'OK', atisObservedZ:
   metarFetchStatus: 'OK', metarObservedZ: '2026-12-03T19:54:00Z' };
 
 test('fresh ATIS, METAR and SPECI phenomena say NOW without moving the source badge', () => {
-  for (const [sourceName, code, label, badge] of [['ATIS','-RA','LIGHT RAIN','ATIS'],['METAR','FG','FOG','METAR'],['SPECI','-SN','LIGHT SNOW','METAR']]) {
+  for (const [sourceName, code, label, badge] of [['ATIS','-RA','LT RAIN','ATIS'],['METAR','FG','FOG','METAR'],['SPECI','-SN','LT SNOW','METAR']]) {
     const { elements, render } = setup();
     render({ ...payload({ ...rain, code, label, sources:[sourceName] }), ...fresh });
     assert.ok(!elements.tafTrend.innerHTML.includes(code+' NOW'));
     assert.ok(elements.tafTrend.innerHTML.includes(label+' NOW'));
     assert.equal(elements.tafTrendLabel.children.at(-1).textContent, badge);
-    assert.match(elements.tafTrend.innerHTML,/POSSIBLE THUNDERSTORMS WITH LIGHT RAIN 04 DEC 00–04Z/);
+    assert.match(elements.tafTrend.innerHTML,/POSSIBLE TSTORMS \+ LT RAIN 04 DEC 00–04Z/);
     assert.equal(elements.tafTrend.innerHTML.match(/\bNOW\b/g).length,1);
   }
 });
@@ -175,7 +175,7 @@ test('distant or expired forecast cannot leak through the legacy copy', () => {
   render({...payload({...forecast,tafEndIso:'2026-12-03T20:16:00Z'},null), wxAlertText:forecast.displayText});
   assert.equal(elements.tafTrend.textContent,'NONE');
   render({...payload(rain,distant), ...fresh});
-  assert.match(elements.tafTrend.innerHTML,/LIGHT RAIN NOW/);
+  assert.match(elements.tafTrend.innerHTML,/LT RAIN NOW/);
   assert.doesNotMatch(elements.tafTrend.innerHTML,/POSSIBLE/);
 });
 
@@ -183,7 +183,7 @@ test('approved mist and fog emojis override retained feed icons without changing
   const { elements, render } = setup();
   for(const [code, category, label, icon] of [
     ['BR','mist','MIST','☔️'], ['FG','fog','FOG','☁️'],
-    ['BR/BCFG','mist','MIST / PATCHES OF FOG','☁️'], ['RA','rain','RAIN','🌧️']
+    ['BR/BCFG','mist','MIST / PATCHY FOG','☁️'], ['RA','rain','RAIN','🌧️']
   ]){
     const original=code==='RA'?'🌧️':'🌫️';
     render(payload({...rain,code,category,label,emoji:original,displayText:original+' '+code+' ATIS'},null));
@@ -196,10 +196,29 @@ test('approved mist and fog emojis override retained feed icons without changing
 
 test('compound and intense weather expands without changing Zulu time windows',()=>{
   const { elements, render }=setup();
-  const cases=[['+TSRA','THUNDERSTORMS WITH HEAVY RAIN'],['RASN','RAIN AND SNOW'],['FZFG','FREEZING FOG'],
-    ['BCFG/BR','PATCHES OF FOG / MIST'],['LLWS','LOW-LEVEL WIND SHEAR']];
+  const cases=[['+TSRA','TSTORMS + HVY RAIN'],['RASN','RAIN + SNOW'],['FZFG','FREEZING FOG'],
+    ['BCFG/BR','PATCHY FOG / MIST'],['LLWS','LWR LVL WINDSHEAR']];
   for(const [code,label] of cases){
     render(payload({...forecast,code,tafStartIso:'2026-12-03T23:00:00Z',tafWindow:"03 DEC 23Z-04 DEC 02Z"},null));
     assert.ok(elements.tafTrend.innerHTML.includes(label+" 03 DEC 23Z–04 DEC 02Z"),code);
   }
+});
+
+test('single-line fit keeps normal type, shrinks to fit, and makes exceptional overflow keyboard accessible',()=>{
+  let active, size=18;
+  const context=vm.createContext({
+    getComputedStyle:()=>({fontSize:'18px'}),
+    document:{createRange:()=>({selectNodeContents(el){active=el;},getBoundingClientRect:()=>({width:active.units*size})})},
+  });
+  vm.runInContext(functionSource('fitBoardSingleLine'),context);
+  const target=(units,clientWidth)=>({
+    units,clientWidth,attrs:new Map(),
+    style:{removeProperty(){size=18;},setProperty(_key,v){size=parseFloat(v);}},
+    toggleAttribute(k,v){if(v)this.attrs.set(k,'');else this.attrs.delete(k);},
+    setAttribute(k,v){this.attrs.set(k,v);},removeAttribute(k){this.attrs.delete(k);},
+  });
+  let el=target(8,220);context.fitBoardSingleLine(el,10);assert.equal(size,18);
+  el=target(18,220);context.fitBoardSingleLine(el,10);assert.ok(size>11&&size<13);assert.equal(el.attrs.size,0);
+  el=target(30,220);context.fitBoardSingleLine(el,10);assert.equal(size,10);assert.equal(el.attrs.get('tabindex'),'0');
+  el.clientWidth=560;context.fitBoardSingleLine(el,10);assert.equal(size,18);assert.equal(el.attrs.size,0);
 });
