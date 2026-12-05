@@ -1042,11 +1042,13 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
 .ops-apps{position:relative}
 .ops-apps summary{list-style:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;line-height:1;display:flex;gap:6px;align-items:center;min-height:34px;padding:7px 10px;box-sizing:border-box;color:#fff;background:#101719;border:2px solid var(--border);border-radius:6px;white-space:nowrap;box-shadow:0 0 10px #00ff8830}
 .ops-apps summary::-webkit-details-marker{display:none}
-.ops-apps summary:focus-visible,.ops-apps nav :focus-visible{outline:2px solid #6edcff;outline-offset:1px}
+.ops-apps summary:focus-visible,.ops-app-popover :focus-visible{outline:2px solid #6edcff;outline-offset:1px}
 .ops-apps[open] summary{border-color:#4dcf91}
-.ops-apps nav{position:absolute;right:0;top:calc(100% + 7px);width:min(285px,calc(100vw - 24px));max-height:min(65dvh,420px);overflow:auto;display:grid;gap:4px;padding:8px;background:#11181d;border:1px solid #52616a;border-radius:8px;box-shadow:0 8px 34px #000c;z-index:100;box-sizing:border-box}
-.ops-apps .board-quick-link-phase66{width:100%;height:auto;min-height:40px;justify-content:start;text-align:left;box-sizing:border-box;gap:9px;padding:7px 10px;font:600 13px/1.2 Arial,sans-serif;border:1px solid #334149;box-shadow:none;background:#182126;transform:none}
-.ops-apps .board-quick-link-phase66:hover{background:#21372f}
+.ops-app-popover{position:fixed;inset:auto;margin:0;width:285px;max-height:420px;overflow:auto;overscroll-behavior:contain;display:grid;gap:4px;padding:8px;background:#11181d;border:1px solid #52616a;border-radius:8px;box-shadow:0 8px 34px #000c;z-index:1000;box-sizing:border-box}
+.ops-app-popover[hidden]{display:none}
+.ops-app-popover[popover]:not(:popover-open){display:none}
+.ops-app-popover .board-quick-link-phase66{width:100%;height:auto;min-height:40px;justify-content:start;text-align:left;box-sizing:border-box;gap:9px;padding:7px 10px;font:600 13px/1.2 Arial,sans-serif;border:1px solid #334149;box-shadow:none;background:#182126;transform:none}
+.ops-app-popover .board-quick-link-phase66:hover{background:#21372f}
 .ops-app-icon{flex:0 0 21px;text-align:center}
 </style>
 </head>
@@ -4418,7 +4420,55 @@ setInterval(phase45PolishOpsText,1000);
     caret.textContent="▾";
     trigger.append(caret);
     const list=document.createElement("nav");
+    list.id="boardAppsList";
+    list.className="ops-app-popover";
     list.setAttribute("aria-label","Board apps");
+    trigger.setAttribute("aria-controls",list.id);
+    // In compact desktop presets both the Zulu panel and its row clip overflow.
+    // A manual popover renders above those panels while staying in keyboard order.
+    const topLayer=typeof list.showPopover==="function";
+    if(topLayer)list.setAttribute("popover","manual");
+    else list.hidden=true;
+
+    function placeAppsList(){
+      if(!apps.open)return;
+      const rect=trigger.getBoundingClientRect();
+      const viewport=window.visualViewport, left=viewport?.offsetLeft??0, top=viewport?.offsetTop??0;
+      const width=viewport?.width??document.documentElement.clientWidth;
+      const height=viewport?.height??document.documentElement.clientHeight;
+      const margin=8, gap=7, menuWidth=Math.min(285,width-2*margin);
+      list.style.width=Math.max(0,menuWidth)+"px";
+      list.style.left=Math.max(left+margin,Math.min(rect.right-menuWidth,left+width-margin-menuWidth))+"px";
+      const desired=Math.min(420,list.scrollHeight+2);
+      const below=Math.max(0,top+height-rect.bottom-gap-margin);
+      const above=Math.max(0,rect.top-top-gap-margin);
+      const up=below<desired&&above>below;
+      const maxHeight=Math.max(0,Math.min(420,up?above:below));
+      list.style.maxHeight=maxHeight+"px";
+      list.style.top=(up?rect.top-gap-list.getBoundingClientRect().height:
+        Math.max(top+margin,rect.bottom+gap))+"px";
+    }
+
+    apps.addEventListener("toggle",()=>{
+      if(apps.open){
+        if(topLayer)list.showPopover();
+        else{
+          document.body.append(list);
+          list.hidden=false;
+        }
+        placeAppsList();
+        if(!topLayer)list.querySelector("a,button")?.focus({preventScroll:true});
+      }else if(topLayer){
+        if(list.matches(":popover-open"))list.hidePopover();
+      }else{
+        list.hidden=true;
+        apps.append(list);
+      }
+    });
+    window.addEventListener("resize",placeAppsList);
+    window.addEventListener("scroll",placeAppsList,{passive:true});
+    window.visualViewport?.addEventListener("resize",placeAppsList);
+    window.visualViewport?.addEventListener("scroll",placeAppsList);
     const dialogs={
       aviationWeatherLookupButton:"aviationWeatherLookupOverlay",
       bwcHistoryButton:"bwcHistoryOverlay",
@@ -4454,7 +4504,7 @@ setInterval(phase45PolishOpsText,1000);
     apps.append(trigger,list);
     wrap.append(apps);
     document.addEventListener("click",event=>{
-      if(apps.open&&!apps.contains(event.target))apps.open=false;
+      if(apps.open&&!apps.contains(event.target)&&!list.contains(event.target))apps.open=false;
     });
     document.addEventListener("keydown",event=>{
       if(event.key==="Escape"&&apps.open){
