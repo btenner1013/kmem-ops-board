@@ -10,7 +10,7 @@
   "retentionDays": 365,
   "continuityMinutes": 90,
   "collectionStartedZ": "2026-08-30T04:15:42.295283Z",
-  "archiveUpdatedZ": "2026-12-05T12:47:03.912872Z",
+  "archiveUpdatedZ": "2026-12-05T12:56:20.481509Z",
   "runs": [
     {
       "kind": "STATE",
@@ -37336,6 +37336,24 @@
       "firstRecordedZ": "2026-12-05T00:06:02.168093Z",
       "lastRecordedZ": "2026-12-05T12:47:03.912872Z",
       "confirmationCount": 77,
+      "startReason": "STATE_CHANGE",
+      "source": "USAHAS",
+      "basis": "NEXRAD",
+      "basisClass": "OBSERVED_OPERATIONAL"
+    },
+    {
+      "kind": "STATE",
+      "state": "SEVERE",
+      "rawAhasRisk": "SEVERE",
+      "startZ": "2026-12-05T12:54:00Z",
+      "firstObservedZ": "2026-12-05T12:54:00Z",
+      "lastObservedZ": "2026-12-05T12:54:00Z",
+      "observationsZ": [
+        "2026-12-05T12:54:00Z"
+      ],
+      "firstRecordedZ": "2026-12-05T12:56:20.481509Z",
+      "lastRecordedZ": "2026-12-05T12:56:20.481509Z",
+      "confirmationCount": 1,
       "startReason": "STATE_CHANGE",
       "source": "USAHAS",
       "basis": "NEXRAD",
