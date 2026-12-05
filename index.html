@@ -2686,7 +2686,8 @@ function decodeBoardWxAlertToken(value){
 
 function plainBoardWxAlertText(value){
   return String(value||"").replace(/(^|[^\p{L}\p{N}-])([+-]?[A-Z]{2,12})(?=$|[^\p{L}\p{N}-])/gu,
-    (whole,prefix,code)=>prefix+(code==="PSBL"?"POSSIBLE":decodeBoardWxAlertToken(code)||code))
+    (whole,prefix,code)=>prefix+(decodeBoardWxAlertToken(code)||code))
+    .replace(/\bPOSSIBLE\b/gi,"PSBL")
     .replace(/\bTHUNDERSTORMS?\b/g,word=>word.endsWith("S")?"TSTORMS":"TSTORM")
     .replace(/\bLOW[- ]LEVEL WIND\s*SHEAR\b/g,"LWR LVL WINDSHEAR")
     .replace(/\b(LIGHT|HEAVY)(?=\s+(?:RAIN|SNOW|DRIZZLE|HAIL|ICE|FREEZING|SHOWERS)\b)/g,word=>word==="LIGHT"?"LT":"HVY")
@@ -2732,7 +2733,7 @@ function formatWxAlertRow(alert,data={}){
   }else if(sources.includes("TAF")&&typeof alert.tafWindow==="string"&&alert.tafWindow){
     const decoded=tokens.map(decodeBoardWxAlertToken);
     const label=decoded.every(Boolean)?[...new Set(decoded)].join(" / "):plainBoardWxAlertText(String(alert.label||"UNDECODED WEATHER").toUpperCase());
-    text=`${alert.emoji||""} POSSIBLE ${label} ${alert.tafWindow.replace(/-/g,"–")}`.trim();
+    text=`${alert.emoji||""} PSBL ${label} ${alert.tafWindow.replace(/-/g,"–")}`.trim();
   }else{
     text=plainBoardWxAlertText(text);
   }
@@ -2828,7 +2829,7 @@ function setTafTrend(data){
       if(secondary&&secondary.displayText){
         let secondaryDisplay=formatWxAlertRow(secondary,data).text;
         if(primary.code===secondary.code&&secondary.tafWindow){
-          secondaryDisplay=`POSSIBLE ${secondary.tafWindow}`;
+          secondaryDisplay=`PSBL ${secondary.tafWindow}`;
         }
         trend.classList.add("wx-alert-pair");
         trend.innerHTML+='<span class="wx-alert-separator">→</span>'+wxAlertSegmentHtml(secondary,secondaryDisplay);
