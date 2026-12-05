@@ -1,23 +1,23 @@
 {
   "metar": "METAR KMEM 051354Z 17003KT 1/4SM R36L/2800VP6000FT FG VV002 17/17 A3011 RMK AO2 SLP193 T01720172 $",
   "taf": "TAF KMEM 051128Z 0512/0618 25004KT 2SM BR BCFG BKN004 \n  TEMPO 0512/0515 1/4SM FG VV003 \n  FM051500 17003KT P6SM SCT004 SCT015 \n  FM051700 16005KT P6SM SCT015 BKN040 OVC200 \n  FM060100 13007KT P6SM -SHRA VCTS SCT035CB BKN200 \n  PROB30 0602/0606 3SM -TSRA BKN035CB \n  FM060700 15012G20KT 4SM TSRA SCT008 OVC015CB \n  FM061700 20014G22KT P6SM SCT020",
-  "atisText": "MEM ATIS INFO O 1340Z SPECIAL. 21003KT 1/4SM R36L/1600V3000FT FG VV002 17/17 A3011 (THREE ZERO ONE ONE) RMK AO2 T01670167. ILS APCH IN USE RY 36L, 36R. DEPG RWYS 36C. NOTICE TO AIRMEN. RWY 9, 27 CLSD. RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 36L CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z, RWY 36C CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z, RWY 36R CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO O",
-  "atisLetter": "O",
-  "atisPhonetic": "OSCAR",
-  "atisDisplay": "OSCAR",
+  "atisText": "MEM ATIS INFO P 1354Z. 17003KT 1/4SM R36L/2800VP6000FT FG VV002 17/17 A3011 (THREE ZERO ONE ONE) RMK AO2 SLP193 T01720172. ILS APCH IN USE RY 36L, 36R. DEPG RWYS 36C. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 36L PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 36L CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z, RWY 36C CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z, RWY 36R CONDITION CODES, , 5 , , 5 , , 5 , AT 1340Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO P",
+  "atisLetter": "P",
+  "atisPhonetic": "PAPA",
+  "atisDisplay": "PAPA",
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-05T13:54:00Z",
-  "metarAgeMinutes": 12,
+  "metarAgeMinutes": 22,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
-  "atisObservedZ": "2026-12-05T13:40:00Z",
-  "atisAgeMinutes": 26,
-  "atisReportIdentity": "O:1340Z",
+  "atisObservedZ": "2026-12-05T13:54:00Z",
+  "atisAgeMinutes": 22,
+  "atisReportIdentity": "P:1354Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
@@ -27,8 +27,8 @@
   "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
-      "identity": "O:1340Z",
-      "observedZ": "2026-12-05T13:40:00Z",
+      "identity": "P:1354Z",
+      "observedZ": "2026-12-05T13:54:00Z",
       "sources": [
         "ATIS_INFO_API",
         "ATIS_RELAY"
@@ -36,11 +36,11 @@
     }
   ],
   "atisSourceIsCurrent": true,
-  "atisReportedLetter": "O",
-  "atisReportedPhonetic": "OSCAR",
+  "atisReportedLetter": "P",
+  "atisReportedPhonetic": "PAPA",
   "atisReportedArrRunways": "36L / 36R",
   "atisReportedDepRunways": "36C",
-  "atisReportedClosedRunways": "9 / 27",
+  "atisReportedClosedRunways": "NONE",
   "atisReportedFlow": "NORTH \u2191",
   "lastKnownGoodUsed": {
     "metar": false,
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-05T11:15:45Z",
+  "trendReferenceTimestampZ": "2026-12-05T11:25:46Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -70,7 +70,7 @@
   "atisCeilingFt": 200,
   "arrRunways": "36L / 36R",
   "depRunways": "36C",
-  "closedRunways": "9 / 27",
+  "closedRunways": "NONE",
   "knownMemRunways": [
     "9/27",
     "18L/36R",
@@ -83,7 +83,7 @@
   "rcrSeverity": "good",
   "rcrSource": "NOTAM_FICON",
   "rcrVisible": true,
-  "rcrRaw": "12/079 RWY 36R FICON 5/5/5 100 PCT WET OBS AT 2612051356. RWY 36R FICON 5/5/5 100 PCT WET OBS AT 2612051356.",
+  "rcrRaw": "12/082 RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2612051408. RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2612051408.",
   "altimeter": "30.11",
   "altimeterRaw": 30.11,
   "altimeterTrend": "\u2191",
@@ -94,14 +94,14 @@
   "ceilingTrendText": "STEADY",
   "visibilitySm": 0.25,
   "visibilityDisplay": "1/4 SM",
-  "visibilityTrend": "\u2193",
-  "visibilityTrendText": "FALLING",
-  "windRaw": "21003KT",
-  "windDisplay": "21003KT",
-  "windDirDeg": 210,
+  "visibilityTrend": "\u2192",
+  "visibilityTrendText": "STEADY",
+  "windRaw": "17003KT",
+  "windDisplay": "17003KT",
+  "windDirDeg": 170,
   "windSpeedKt": 3,
   "windGustKt": null,
-  "windArrow": "\u2197",
+  "windArrow": "\u2191",
   "windArrowMeaning": "ARROW SHOWS WHERE WIND IS BLOWING TOWARD",
   "windTrend": "\u25ba",
   "windTrendText": "STEADY",
@@ -174,7 +174,7 @@
   "tafTrend": "WX ALERT | \ud83c\udf2b\ufe0f FG ATIS",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-05 14:00:00.000",
+  "bwcUpdatedZ": "2026-12-05 14:12:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-05T14:06:03Z",
+  "bwcLatestAttemptZ": "2026-12-05T14:16:04Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-05 14:06:07Z",
+  "milNotamUpdatedZ": "2026-12-05 14:16:08Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -237,8 +237,19 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-05 14:06:07Z",
+  "milNotamAttemptZ": "2026-12-05 14:16:08Z",
   "ficonNotams": [
+    {
+      "number": "12/082",
+      "classification": "DOM",
+      "severity": "green",
+      "text": "RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2612051408.",
+      "displayText": "RWY 27 FICON 5/5/5 100 PCT WET OBS AT 2612051408.",
+      "effectiveStart": "202612051408",
+      "effectiveEnd": "202612061408",
+      "lastUpdated": "2026-12-05T14:12:00.000Z",
+      "source": "FAA_NMS_STAGING"
+    },
     {
       "number": "12/081",
       "classification": "DOM",
@@ -295,20 +306,8 @@
       "source": "FAA_NMS_STAGING"
     }
   ],
-  "ficonNotamCount": 5,
+  "ficonNotamCount": 6,
   "runwayClosureNotams": [
-    {
-      "number": "12/075",
-      "classification": "RWY_CLOSURE",
-      "severity": "red",
-      "text": "RWY 09/27 CLSD",
-      "displayText": "RWY 09/27 CLSD",
-      "effectiveStart": "202612051124",
-      "effectiveEnd": "202612051600",
-      "lastUpdated": "2026-12-05T11:31:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "RWY 09/27 CLSD EXC TAX"
-    },
     {
       "number": "12/070",
       "classification": "RWY_CLOSURE",
@@ -322,7 +321,7 @@
       "rawText": "RWY 18R/36L CLSD"
     }
   ],
-  "runwayClosureNotamCount": 2,
+  "runwayClosureNotamCount": 1,
   "constructionStatusNotams": [
     {
       "number": "12/071",
@@ -365,13 +364,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 2,
-  "allFeedsUpdatedZ": "2026-12-05 14:05Z",
+  "allFeedsUpdatedZ": "2026-12-05 14:15Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-05 14:05:49Z"
+    "lastWorkflowTimestampZ": "2026-12-05 14:15:49Z"
   }
 }
