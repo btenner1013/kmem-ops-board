@@ -114,7 +114,7 @@ test('retained MIST report uses BR without changing blue/no-animation styling', 
   const { elements, render } = setup();
   const mist = { code: 'BR', displayText: '🌫️ MIST ATIS', sources: ['ATIS'], displayTone: 'blue', flash: false, pulse: false };
   render(payload(mist, { ...mist, sources: ['TAF'], displayText: '🌫️ BR PSBL 12-13Z', tafWindow: '12-13Z', tafStartIso: '2026-12-03T22:00:00Z', tafEndIso: '2026-12-03T23:00:00Z' }));
-  assert.match(elements.tafTrend.innerHTML, />BR</);
+  assert.match(elements.tafTrend.innerHTML, />☔️<\/span> BR</);
   assert.doesNotMatch(elements.tafTrend.innerHTML, /MIST|alert-flash|alert-pulse/);
   assert.equal((elements.tafTrend.innerHTML.match(/alert-blue/g) || []).length, 2);
   assert.match(elements.tafTrend.innerHTML, /PSBL 12-13Z/);
@@ -124,7 +124,7 @@ test('BR METAR and BR ATIS render equivalently while retaining source', () => {
   const { elements, render } = setup();
   for (const sourceName of ['METAR', 'ATIS']) {
     render(payload({ code: 'BR', displayText: `🌫️ BR ${sourceName}`, sources: [sourceName], displayTone: 'blue', flash: false, pulse: false }, null));
-    assert.match(elements.tafTrend.innerHTML, />BR</);
+    assert.match(elements.tafTrend.innerHTML, />☔️<\/span> BR</);
     assert.equal(elements.tafTrendLabel.children.at(-1).textContent,sourceName);
     assert.doesNotMatch(elements.tafTrend.innerHTML, /alert-flash|alert-pulse/);
   }
@@ -177,4 +177,18 @@ test('distant or expired forecast cannot leak through the legacy copy', () => {
   render({...payload(rain,distant), ...fresh});
   assert.match(elements.tafTrend.innerHTML,/-RA NOW/);
   assert.doesNotMatch(elements.tafTrend.innerHTML,/PSBL/);
+});
+
+test('approved mist and fog emojis override retained feed icons without changing rain',()=>{
+  const { elements, render } = setup();
+  for(const [code, category, label, icon] of [
+    ['BR','mist','MIST','☔️'], ['FG','fog','FOG','☁️'],
+    ['BR/BCFG','mist','MIST / PATCHES OF FOG','☁️'], ['RA','rain','RAIN','🌧️']
+  ]){
+    const original=code==='RA'?'🌧️':'🌫️';
+    render(payload({...rain,code,category,label,emoji:original,displayText:original+' '+code+' ATIS'},null));
+    assert.ok(elements.tafTrend.innerHTML.includes('class="wx-alert-emoji">'+icon),code+': '+elements.tafTrend.innerHTML);
+  }
+  render(payload({...forecast,code:'FG',category:'fog',emoji:'🌫️',displayText:'🌫️ FG PSBL 04 DEC 00-04Z'},null));
+  assert.match(elements.tafTrend.innerHTML,/☁️<\/span> PSBL FG/);
 });

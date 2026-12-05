@@ -1813,12 +1813,16 @@ function compactWxAlertDisplay(value,data={}){
     if(u.includes("+RA") || u.includes("HEAVY RAIN"))return "+RA";
     if(/\bRA\b/.test(u))return "RA";
     if(/\bFZRA\b/.test(u) || u.includes("FREEZING RAIN"))return "FZRA";
+    if(/\b(?:VC|MI|PR|BC|FZ)?FG\b/.test(u) || /\bFOG\b/.test(u))return "FG";
+    if(/\bBR\b/.test(u))return "BR";
     if(/\bFU\b/.test(u) || u.includes("SMOKE"))return "FU";
     if(/\bVA\b/.test(u) || u.includes("VOLCANIC ASH"))return "VA";
     return "";
   }
 
   function emojiFor(code){
+    if(/^(?:VC|MI|PR|BC|FZ)?FG$/.test(code))return "☁️";
+    if(code==="BR")return "☔️";
     if(code.includes("TS") || code==="VCTS")return "⛈️";
     if(code.includes("RA") || code.includes("SH") || code==="VCSH")return "🌧️";
     if(code==="FZRA")return "🧊";
@@ -2560,6 +2564,11 @@ function formatWxAlertRow(alert,data={}){
   const source=sources.includes("ATIS")?"ATIS":sources.some(value=>value==="METAR"||value==="SPECI")?"METAR":"";
   const tone=["red","blue","yellow"].includes(alert.displayTone)?alert.displayTone:"yellow";
   const code=String(alert.code||"");
+  const category=String(alert.category||"").toLowerCase();
+  const tokens=code.toUpperCase().split("/");
+  const obscuration=tokens.every(t=>/^(?:BR|(?:VC|MI|PR|BC|FZ)?FG)$/.test(t));
+  const icon=obscuration?(tokens.some(t=>t.endsWith("FG"))?"☁️":"☔️"):
+    category==="fog"?"☁️":category==="mist"?"☔️":alert.emoji;
   let text=String(alert.displayText||"").replace(/\bTAF\b/gi,"").replace(/\s+/g," ").trim();
   if(source){
     const labels={"-RA":"LIGHT RAIN","RA":"RAIN","+RA":"HEAVY RAIN","-SHRA":"LIGHT RAIN SHOWERS","SHRA":"RAIN SHOWERS","+SHRA":"HEAVY RAIN SHOWERS","-DZ":"LIGHT DRIZZLE","DZ":"DRIZZLE","+DZ":"HEAVY DRIZZLE"};
@@ -2576,6 +2585,7 @@ function formatWxAlertRow(alert,data={}){
   }else if(sources.includes("TAF")&&typeof alert.tafWindow==="string"&&alert.tafWindow){
     text=`${alert.emoji||""} PSBL ${code} ${alert.tafWindow.replace(/-/g,"–")}`.trim();
   }
+  if((icon==="☁️"||icon==="☔️")&&text)text=icon+" "+text.replace(/^\p{Extended_Pictographic}(?:\uFE0F)?\s*/u,"");
   return {source,tone,text};
 }
 
