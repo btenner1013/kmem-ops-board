@@ -1880,16 +1880,12 @@ function compactWxAlertDisplay(value,data={}){
 }
 
 function wxAlertDisplayHtml(value,data={}){
-  const display=compactWxAlertDisplay(value,data);
+  const display=plainBoardWxAlertText(compactWxAlertDisplay(value,data));
   const escaped=String(display).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   return escaped.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
 }
 
 function wxAlertSegmentHtml(alert,displayText){
-  // Normalize retained pre-fix reports without changing severity or effects.
-  if(String(alert.code||"").toUpperCase()==="BR"&&!formatWxAlertRow(alert).source){
-    displayText=String(displayText).replace(/\bMIST\b/gi,"BR");
-  }
   // Structured alerts already carry their own source/window. Do not infer
   // a current source from unrelated (possibly retained) raw ATIS text.
   const tone=["red","blue","yellow"].includes(alert.displayTone)?alert.displayTone:"yellow";
@@ -2161,7 +2157,7 @@ function presentWindShear(report, candidate, nowMs, unreachable=false) {
 // End wind shear ATIS core.
 
 // RVR is observed data, not a flight category or a driving restriction.
-function parseBoardRvr(report){
+function readBoardRvrGroups(report){
   const raw=String(report||"").toUpperCase();
   if(/\bRVRNO\b/.test(raw))return [];
   const body=raw.split(/\b(?:RMK|REMARKS|NOTICE TO AIRMEN|NOTAMS?)\b/)[0];
@@ -2170,13 +2166,20 @@ function parseBoardRvr(report){
   const readings=new Map(), ambiguous=new Set();
   for(const m of body.matchAll(group)){
     const [,number,side,lowBound,low,highBound,high]=m;
-    if(high!==undefined&&Number(low)>Number(high))continue;
     const runway=number+side;
+    if(high!==undefined&&Number(low)>Number(high)){
+      ambiguous.add(runway);
+      continue;
+    }
     const range=format(lowBound,low)+(high!==undefined?"–"+format(highBound,high):"")+" FT";
-    if(readings.has(runway)&&readings.get(runway)!==range)ambiguous.add(runway);
-    readings.set(runway,range);
+    if(readings.has(runway)&&readings.get(runway).range!==range)ambiguous.add(runway);
+    readings.set(runway,{runway,range,low:Number(low),bound:lowBound});
   }
-  return Array.from(readings,([runway,range])=>({runway,range})).filter(r=>!ambiguous.has(r.runway));
+  return [...readings.values()].filter(r=>!ambiguous.has(r.runway));
+}
+
+function parseBoardRvr(report){
+  return readBoardRvrGroups(report).map(({runway,range})=>({runway,range}));
 }
 
 function selectBoardRvr(data,now,unreachable=false){
@@ -2192,26 +2195,28 @@ function selectBoardRvr(data,now,unreachable=false){
       return !!h&&h[1]===utc.slice(8,10)+utc.slice(11,16).replace(":","");
     }
     const atis=readWindShearAtis(data);
-    return atis?.current===true&&atis.ms===time&&data?.atisSourceIsCurrent===true;
+    if(atis?.current!==true||atis.ms!==time||data?.atisSourceIsCurrent!==true)return false;
+    const signoffs=raw.matchAll(/\b(?:ADVS|ADVISE)(?:\s+(?:ON\s+)?INITIAL\s+CONTACT)?\s+(?:THAT\s+)?YOU\s+HAVE\s+INFO(?:RMATION)?\s+([A-Z])\b/gi);
+    return Array.from(signoffs).every(m=>m[1].toUpperCase()===atis.letter);
   }
   const candidates=[];
-  for(const [source,raw,iso,status] of [
+  for(const [kind,raw,iso,status] of [
     ["METAR",data?.metar,data?.metarObservedZ,data?.metarFetchStatus],
     ["ATIS",data?.atisText,data?.atisObservedZ,data?.atisFetchStatus],
   ]){
-    if(typeof raw!=="string"||typeof iso!=="string"||!valid(source,raw.trim(),iso,status))continue;
-    candidates.push({time:Date.parse(iso),source,rows:parseBoardRvr(raw),missing:/\bRVRNO\b/i.test(raw)});
+    if(typeof raw!=="string"||typeof iso!=="string"||!valid(kind,raw.trim(),iso,status))continue;
+    const source=kind==="METAR"&&/^SPECI\s/i.test(raw.trim())?"SPECI":kind;
+    for(const reading of readBoardRvrGroups(raw))candidates.push({...reading,source,time:Date.parse(iso)});
   }
-  // A newer METAR omission or explicit outage clears older reports.
-  candidates.sort((a,b)=>b.time-a.time||(a.source==="METAR"?-1:1));
-  const latest=candidates[0];
-  if(!latest)return [];
-  if(latest.rows.length)return latest.rows.map(r=>({...r,source:latest.source,time:latest.time}));
-  // Plain ATIS omission isn't an instrument outage; the current METAR can still carry the group.
-  const fallback=!latest.missing&&candidates.find(other=>other!==latest&&other.rows.length&&
-    (other.time===latest.time||latest.source==="ATIS"&&other.source==="METAR"));
-  if(fallback)return fallback.rows.map(r=>({...r,source:fallback.source,time:fallback.time}));
-  return [];
+  // Compare each runway separately. On a tied numeric floor, "below" is
+  // more restrictive than exact, and "above" less restrictive than exact.
+  // Keep the winning group's complete range and provenance without merging.
+  const boundRank={M:0,"":1,P:2};
+  candidates.sort((a,b)=>a.low-b.low||boundRank[a.bound]-boundRank[b.bound]||b.time-a.time||
+    Number(a.source==="ATIS")-Number(b.source==="ATIS")||a.runway.localeCompare(b.runway));
+  const perRunway=new Map();
+  for(const {runway,range,source,time} of candidates)if(!perRunway.has(runway))perRunway.set(runway,{runway,range,source,time});
+  return [...perRunway.values()];
 }
 
 let lastBoardRvrDisplay="";
@@ -2638,6 +2643,33 @@ function setRcrDisplay(data){
   el.textContent=displayValue;
 }
 
+// Keep the alert's source/forecast window intact; only decode the visible weather words.
+function decodeBoardWxAlertToken(value){
+  const code=String(value||"").toUpperCase();
+  const single={LLWS:"LOW-LEVEL WIND SHEAR",WS:"WIND SHEAR",VCSH:"SHOWERS NEARBY",
+    VCTS:"THUNDERSTORMS NEARBY",TS:"THUNDERSTORMS","+FC":"TORNADO OR WATERSPOUT",FC:"FUNNEL CLOUD",NSW:"NO SIGNIFICANT WEATHER"};
+  if(Object.hasOwn(single,code))return single[code];
+  const match=code.match(/^([+-]?)(RE|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)+)$/);
+  if(!match)return "";
+  const terms={DZ:"DRIZZLE",RA:"RAIN",SN:"SNOW",SG:"SNOW GRAINS",IC:"ICE CRYSTALS",PL:"ICE PELLETS",GR:"HAIL",
+    GS:"SMALL HAIL OR SNOW PELLETS",UP:"UNKNOWN PRECIPITATION",BR:"MIST",FG:"FOG",FU:"SMOKE",VA:"VOLCANIC ASH",
+    DU:"WIDESPREAD DUST",SA:"SAND",HZ:"HAZE",PY:"SPRAY",PO:"DUST OR SAND WHIRLS",SQ:"SQUALLS",FC:"FUNNEL CLOUD",SS:"SANDSTORM",DS:"DUST STORM"};
+  const [,intensity,where,modifier,phenomena]=match;
+  const names=(phenomena.match(/.{2}/g)||[]).map(token=>terms[token]);
+  const strength=intensity==="-"?"LIGHT ":intensity==="+"?"HEAVY ":"";
+  const phrase=names.join(" AND ");
+  const prefix={MI:"SHALLOW ",PR:"PARTIAL ",BC:"PATCHES OF ",DR:"LOW DRIFTING ",BL:"BLOWING ",FZ:"FREEZING "};
+  const label=modifier==="TS"?"THUNDERSTORMS WITH "+strength+phrase
+    : modifier==="SH"?strength+phrase+" SHOWERS":strength+(prefix[modifier]||"")+phrase;
+  return (where==="RE"?"RECENT ":"")+label+(where==="VC"?" NEARBY":"");
+}
+
+function plainBoardWxAlertText(value){
+  return String(value||"").replace(/(^|[^\p{L}\p{N}-])([+-]?[A-Z]{2,12})(?=$|[^\p{L}\p{N}-])/gu,
+    (whole,prefix,code)=>prefix+(code==="PSBL"?"POSSIBLE":decodeBoardWxAlertToken(code)||code))
+    .replace(/\bLTG DSNT\b/g,"DISTANT LIGHTNING").replace(/\bLTG WITHIN\b/g,"LIGHTNING WITHIN");
+}
+
 function wxAlertObservationIsCurrent(source,data){
   const isAtis=source==="ATIS";
   if(isAtis&&data.atisSourceIsCurrent!==true)return false;
@@ -2663,19 +2695,23 @@ function formatWxAlertRow(alert,data={}){
     category==="fog"?"☁️":category==="mist"?"☔️":alert.emoji;
   let text=String(alert.displayText||"").replace(/\bTAF\b/gi,"").replace(/\s+/g," ").trim();
   if(source){
-    const labels={"-RA":"LIGHT RAIN","RA":"RAIN","+RA":"HEAVY RAIN","-SHRA":"LIGHT RAIN SHOWERS","SHRA":"RAIN SHOWERS","+SHRA":"HEAVY RAIN SHOWERS","-DZ":"LIGHT DRIZZLE","DZ":"DRIZZLE","+DZ":"HEAVY DRIZZLE"};
-    if(/^[+-]?[A-Z]{2,8}(?:\/[+-]?[A-Z]{2,8})*$/.test(code)){
+    if(/^(?:[+-]?[A-Z]{2,12})(?:\/[+-]?[A-Z]{2,12})*$/.test(code)){
+      const decoded=tokens.map(decodeBoardWxAlertToken);
       const named=typeof alert.label==="string"?[...new Set(alert.label.toUpperCase().split(/\s+\/\s+/).map(x=>x.trim()).filter(Boolean))].join(" / "):"";
-      const label=named||(Object.hasOwn(labels,code)?labels[code]:code.replace(/\//g," / "));
-      const onField=code.split("/").every(token=>!/^[-+]?(?:VC|RE|LLWS)/.test(token));
-      const now=onField&&!sources.includes("TAF")&&!alert.tafWindow&&alert.severity!=="forecast"&&
+      const label=decoded.every(Boolean)?[...new Set(decoded)].join(" / "):named?plainBoardWxAlertText(named):"UNDECODED WEATHER";
+      const onField=tokens.every(token=>!/^[-+]?(?:VC|RE|LLWS|WS$)/.test(token));
+      const now=onField&&decoded.every(Boolean)&&!sources.includes("TAF")&&!alert.tafWindow&&alert.severity!=="forecast"&&
         wxAlertObservationIsCurrent(source,data);
-      text=`${alert.emoji||""} ${now?`${code.replace(/\//g," / ")} NOW`:label}`.trim();
+      text=`${alert.emoji||""} ${label}${now?" NOW":""}`.trim();
     }else{
-      text=text.replace(/\s+(?:ATIS|METAR|SPECI)\s*$/i,"");
+      text=plainBoardWxAlertText(text.replace(/\s+(?:ATIS|METAR|SPECI)\s*$/i,""));
     }
   }else if(sources.includes("TAF")&&typeof alert.tafWindow==="string"&&alert.tafWindow){
-    text=`${alert.emoji||""} PSBL ${code} ${alert.tafWindow.replace(/-/g,"–")}`.trim();
+    const decoded=tokens.map(decodeBoardWxAlertToken);
+    const label=decoded.every(Boolean)?[...new Set(decoded)].join(" / "):plainBoardWxAlertText(String(alert.label||"UNDECODED WEATHER").toUpperCase());
+    text=`${alert.emoji||""} POSSIBLE ${label} ${alert.tafWindow.replace(/-/g,"–")}`.trim();
+  }else{
+    text=plainBoardWxAlertText(text);
   }
   if((icon==="☁️"||icon==="☔️")&&text)text=icon+" "+text.replace(/^\p{Extended_Pictographic}(?:\uFE0F)?\s*/u,"");
   return {source,tone,text};
@@ -2739,7 +2775,7 @@ function setTafTrend(data){
       if(secondary&&secondary.displayText){
         let secondaryDisplay=formatWxAlertRow(secondary,data).text;
         if(primary.code===secondary.code&&secondary.tafWindow){
-          secondaryDisplay=`PSBL ${secondary.tafWindow}`;
+          secondaryDisplay=`POSSIBLE ${secondary.tafWindow}`;
         }
         trend.classList.add("wx-alert-pair");
         trend.innerHTML+='<span class="wx-alert-separator">→</span>'+wxAlertSegmentHtml(secondary,secondaryDisplay);
