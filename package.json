@@ -10,6 +10,7 @@
     "test:bwc": "node --test tests/bwc-history-core.test.mjs tests/bwc-history-ui.test.mjs tests/bwc-history-report-core.test.mjs tests/bwc-history-report-ui.test.mjs",
     "test:host-health": "node --test tests/host-health-core.test.mjs tests/host-health-ui.test.mjs",
     "test:ppr": "node --test tests/ppr-snapshot-core.test.mjs tests/ppr-snapshot-privacy.test.mjs tests/ppr-snapshot-ui.test.mjs",
-    "test:clock": "node --test tests/clock-sync.test.mjs"
+    "test:clock": "node --test tests/clock-sync.test.mjs",
+    "test:airfield-driving": "node --test tests/airfield-driving-core.test.mjs tests/rvr-board.test.mjs"
   }
 }

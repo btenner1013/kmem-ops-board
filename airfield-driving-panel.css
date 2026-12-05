@@ -1,0 +1,259 @@
+dialog.driving-panel {
+  --driving-bg: #111a23;
+  --driving-line: #3e5366;
+  --driving-text: #eef6ff;
+  --driving-muted: #b6c8d9;
+  box-sizing: border-box;
+  inline-size: min(810px, calc(100% - 24px));
+  max-block-size: calc(100% - 24px);
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--driving-line);
+  border-radius: 8px;
+  background: var(--driving-bg);
+  color: var(--driving-text);
+  color-scheme: dark;
+  text-align: start;
+  font: 400 14px/1.4 system-ui, sans-serif;
+}
+
+dialog.driving-panel::backdrop {
+  background: rgb(0 6 12 / 77%);
+}
+
+.driving-panel-header {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 12px;
+  background: var(--driving-bg);
+}
+
+.driving-panel-header h2 {
+  margin: 0;
+  font-size: clamp(1.2rem, 3vw, 1.42rem);
+}
+
+.driving-panel-header p {
+  margin: 0 0 2px;
+  color: var(--driving-muted);
+  font-size: .83em;
+}
+
+.driving-panel-close {
+  min-block-size: 38px;
+  padding-inline: 12px;
+  border: 1px solid var(--driving-line);
+  border-radius: 5px;
+  background: #213245;
+  color: var(--driving-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.driving-panel-body {
+  --driving-line: #3e5366;
+  --driving-text: #eef6ff;
+  --driving-muted: #b6c8d9;
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  color: var(--driving-text);
+}
+
+.driving-panel-body :is(p, dl, dd, ul, h3) {
+  margin: 0;
+}
+
+.driving-advisory {
+  padding: 9px 11px;
+  border: 1px solid;
+  border-radius: 5px;
+}
+
+.driving-advisory[data-state="hold"] {
+  border-color: #ae5965;
+  background: #331e25;
+  color: #ffdbe0;
+}
+
+.driving-advisory[data-state="verify"] {
+  border-color: #a17b41;
+  background: #32271c;
+  color: #ffdfa5;
+}
+
+.driving-advisory[data-state="none"] {
+  border-color: #587b9a;
+  background: #1a2b3c;
+  color: #d6ebff;
+}
+
+.driving-headline {
+  font-weight: 750;
+}
+
+.driving-advisory-scope {
+  font-size: .83em;
+}
+
+.driving-panel-body .driving-explanation {
+  margin-block-start: 2px;
+}
+
+.driving-weather-metrics,
+.driving-rvr-reports {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.driving-weather-metric,
+.driving-rvr {
+  min-inline-size: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--driving-line);
+  border-radius: 5px;
+  background: #172330;
+}
+
+.driving-weather-metric dt,
+.driving-source-note,
+.driving-rvr-source,
+.driving-condition-note,
+.driving-rvr-note,
+.driving-rvr-empty,
+.driving-guide-note {
+  color: var(--driving-muted);
+  font-size: .83em;
+}
+
+.driving-weather-metric dd > strong {
+  display: block;
+}
+
+.driving-rvr h3 {
+  margin-block-end: 2px;
+  font-size: 1em;
+}
+
+.driving-rvr-report {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.driving-rvr-source,
+.driving-rvr-empty,
+.driving-source-note,
+.driving-condition-note {
+  display: block;
+}
+
+.driving-rvr-values {
+  padding: 0;
+  list-style: none;
+}
+
+.driving-panel-body .driving-rvr-note {
+  margin-block-start: 4px;
+}
+
+.driving-reference-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.driving-reference-table caption {
+  margin-block-end: 3px;
+  color: var(--driving-text);
+  font-weight: 750;
+  text-align: start;
+}
+
+.driving-reference-table :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid var(--driving-line);
+  color: var(--driving-text);
+  text-align: start;
+  vertical-align: top;
+}
+
+.driving-reference-table thead th {
+  background: #223448;
+}
+
+.driving-reference-table thead th:first-child {
+  width: 25%;
+}
+
+.driving-reference-table tbody tr:nth-child(even) {
+  background: #172330;
+}
+
+.driving-citation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 7px;
+  margin-block-start: 2px;
+}
+
+.driving-citation a {
+  color: #b4daff;
+  font-size: .83em;
+  text-underline-offset: .15em;
+}
+
+.driving-panel-body a:focus-visible,
+.driving-panel-close:focus-visible {
+  outline: 2px solid #8ac7ff;
+  outline-offset: 2px;
+}
+
+.driving-condition-note {
+  font-weight: 400;
+}
+
+.driving-tier {
+  display: inline-block;
+  padding-inline: 4px;
+  border: 1px solid #587b9a;
+  border-radius: 3px;
+  color: #d6ebff;
+  font-size: .78em;
+}
+
+@media (min-width: 720px) and (max-height: 760px) {
+  dialog.driving-panel {
+    inline-size: min(930px, calc(100% - 24px));
+    padding: 12px;
+    font-size: 13px;
+  }
+
+  .driving-panel-header { margin-block-end: 6px; }
+  .driving-panel-body { gap: 6px; }
+  .driving-advisory, .driving-weather-metric, .driving-rvr { padding: 5px 8px; }
+  .driving-reference-table :is(th, td) { padding: 4px 7px; }
+}
+
+@media (max-width: 460px) {
+  dialog.driving-panel {
+    padding: 10px;
+    font-size: 13px;
+  }
+
+  .driving-reference-table :is(th, td) {
+    padding: 6px 4px;
+  }
+
+  .driving-reference-table thead th:first-child {
+    width: 29%;
+  }
+}

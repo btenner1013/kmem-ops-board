@@ -1037,6 +1037,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
 <link rel="stylesheet" href="./bwc-history.css">
 <link rel="stylesheet" href="./bwc-history-report.css">
 <link rel="stylesheet" href="./host-health.css">
+<link rel="stylesheet" href="./airfield-driving-panel.css">
 <style>
 /* Consolidated board apps, anchored in the existing Zulu card. */
 .ops-apps{position:relative}
@@ -1262,6 +1263,14 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
     </div>
   </section>
 </div>
+
+<dialog id="airfieldDrivingDialog" class="driving-panel" aria-labelledby="airfieldDrivingTitle">
+  <header class="driving-panel-header">
+    <div><p>Quick-reference training aid</p><h2 id="airfieldDrivingTitle">Airfield Driving Visibility &amp; RVR</h2></div>
+    <button class="driving-panel-close" type="button" autofocus aria-label="Close Airfield Driving Visibility &amp; RVR">×</button>
+  </header>
+  <div id="airfieldDrivingContent"></div>
+</dialog>
 
 <div id="aviationWeatherLookupOverlay" class="aviation-lookup-overlay" hidden aria-hidden="true">
   <section id="aviationWeatherLookupPanel" class="aviation-lookup-panel" role="dialog" aria-modal="true" aria-labelledby="aviationWeatherLookupTitle">
@@ -3871,6 +3880,7 @@ function applyWeatherSnapshot(data,{resetCountdown=true}={}){
   document.getElementById("weather").textContent=formatRawWeatherText(metar,taf,data);
 
   window.kmemWeatherData=data;
+  document.dispatchEvent(new Event("kmem:weather-snapshot"));
   if(window.kmemRenderLightningClosureOverlay) window.kmemRenderLightningClosureOverlay();
 
   setCategoryDisplay(determineFlightCategoryFromData(data,metar));
@@ -3925,6 +3935,7 @@ async function loadWeatherJson({resetCountdown=true}={}){
     return true;
   }catch(e){
     window.kmemWeatherFetchFailed=true;
+    document.dispatchEvent(new Event("kmem:weather-snapshot"));
     console.error("weather.json load/render failed",e);
     if(window.kmemWeatherData){
       updateStaleWarning(window.kmemWeatherData.allFeedsUpdatedZ||window.kmemWeatherData.lastUpdatedZ||null);
@@ -4395,6 +4406,15 @@ setInterval(phase45PolishOpsText,1000);
     aviationWeather.setAttribute("aria-label","Aviation Weather Lookup");
     aviationWeather.textContent="🌤️";
 
+    const airfieldDriving=document.createElement("button");
+    airfieldDriving.id="airfieldDrivingButton";
+    airfieldDriving.className="board-quick-link-phase66";
+    airfieldDriving.type="button";
+    airfieldDriving.title="Airfield Driving Visibility & RVR";
+    airfieldDriving.setAttribute("aria-haspopup","dialog");
+    airfieldDriving.setAttribute("aria-controls","airfieldDrivingDialog");
+    airfieldDriving.textContent="🚗";
+
     const flightPlan=document.createElement("a");
     flightPlan.className="board-quick-link-phase66";
     flightPlan.href=FLIGHT_PLAN_URL;
@@ -4474,7 +4494,9 @@ setInterval(phase45PolishOpsText,1000);
       bwcHistoryButton:"bwcHistoryOverlay",
       hostHealthButton:"hostHealthOverlay"
     };
-    for(const item of [hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth]){
+    const appItems=[hazard,bwcHistory,aviationWeather,airfieldDriving,flightPlan,display,hostHealth];
+    appItems.sort((a,b)=>a.title.localeCompare(b.title,"en",{sensitivity:"base"}));
+    for(const item of appItems){
       if(item.tagName==="A")item.rel="noopener";
       const icon=document.createElement("span");
       icon.className="ops-app-icon";
@@ -4485,6 +4507,10 @@ setInterval(phase45PolishOpsText,1000);
       item.replaceChildren(icon,label);
       item.addEventListener("click",()=>{
         apps.open=false;
+        if(item===airfieldDriving){
+          document.dispatchEvent(new CustomEvent("kmem:open-airfield-driving",{detail:{returnFocus:trigger}}));
+          return;
+        }
         const overlay=document.getElementById(dialogs[item.id]||"");
         if(!overlay){trigger.focus({preventScroll:true});return;}
         setTimeout(()=>{
@@ -4600,6 +4626,7 @@ setInterval(phase45PolishOpsText,1000);
 <script type="module" src="./bwc-history.js"></script>
 <script type="module" src="./aviation-weather-lookup.js"></script>
 <script type="module" src="./host-health.js"></script>
+<script type="module" src="./airfield-driving.js"></script>
 
 </body>
 </html>
