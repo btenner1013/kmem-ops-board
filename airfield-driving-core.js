@@ -176,19 +176,30 @@ function readAtisRvr(report) {
   return spoken.length || runways.length ? { spoken, runways, observedAt: report.observedAt } : null
 }
 
-function readRunwayRvrGroups(body) {
+function readRunwayRvrGroups(body, { includeBounds = false } = {}) {
   const runways = new Map()
   const conflicting = new Set()
   const part = (bound, value) => `${bound === 'M' ? '<' : bound === 'P' ? '>' : ''}${Number(value).toLocaleString('en-US')}`
   for (const [, number, side, lowBound, low, highBound, high] of body.toUpperCase().matchAll(rvrGroup)) {
     const runway = number + side
     const range = `${part(lowBound, low)}${high === undefined ? '' : `–${part(highBound, high)}`} FT`
-    if ((high !== undefined && Number(high) < Number(low)) || (runways.has(runway) && runways.get(runway) !== range)) {
+    if ((high !== undefined && Number(high) < Number(low)) || (runways.has(runway) && runways.get(runway).visualRange !== range)) {
       conflicting.add(runway)
     }
-    runways.set(runway, range)
+    runways.set(runway, { runway, visualRange: range, lowFt: Number(low), lowBound })
   }
-  return [...runways].flatMap(([runway, visualRange]) => conflicting.has(runway) ? [] : [{ runway, visualRange }])
+  return [...runways.values()].filter((x) => !conflicting.has(x.runway))
+    .map(({ runway, visualRange, lowFt, lowBound }) => includeBounds
+      ? { runway, visualRange, lowFt, lowBound } : { runway, visualRange })
+}
+
+function reportedLowRvr(reports) {
+  const readings = reports.flatMap((report) => report.status !== 'fresh' || /\bRVRNO\b/i.test(report.body)
+    ? [] : readRunwayRvrGroups(report.body, { includeBounds: true }).map((r) => ({
+      ...r, source: report.source, observedAt: report.observedAt,
+    })))
+  const qualifying = readings.filter((r) => r.lowBound === 'M' ? r.lowFt <= 1200 : !r.lowBound && r.lowFt < 1200)
+  return qualifying.sort((a, b) => a.lowFt - b.lowFt || Date.parse(b.observedAt) - Date.parse(a.observedAt))[0] ?? null
 }
 
 function readMetarRvr(report) {
@@ -208,6 +219,7 @@ export function evaluateAirfieldDriving(weather = {}, now, { unreachable = false
     status, label: AIRFIELD_DRIVING_LABELS[status],
     currentInstrumentHold: visibility.freshBelow || ceiling.freshBelow,
     visibility: visibility.metric, ceiling: ceiling.metric,
+    lowRvr: reportedLowRvr([atis, metar]),
     observations, rvr: { atis: readAtisRvr(atis), metar: readMetarRvr(metar) },
   }
 }

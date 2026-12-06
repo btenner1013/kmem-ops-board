@@ -196,3 +196,20 @@ test('an older fresh 1 SM METAR cannot be masked by a newer stale 10 SM ATIS', (
   assert.equal(result.status, 'hold')
   assert.equal(result.currentInstrumentHold, true)
 })
+
+test('flags only provably below 1,200 ft current runway RVR, independently of driving restrictions', () => {
+  for (const [group, flag] of [
+    ['R36L/1100FT', true], ['R36L/1200FT', false], ['R36L/M1200FT', true],
+    ['R36L/P1000FT', false], ['R36L/M1400FT', false], ['R36L/1000V2000FT', true],
+    ['R36L/2000V1000FT', false], ['R36L/1000FT R36L/2000FT', false], ['RVRNO', false],
+  ]) {
+    const w = metar(`6SM OVC020 ${group}`);
+    const r = evaluateAirfieldDriving(w, now);
+    assert.equal(Boolean(r.lowRvr), flag, group);
+    assert.equal(r.status, 'none', group);
+    assert.equal(evaluateAirfieldDriving(w, now + 76 * 60_000).lowRvr, null, group);
+  }
+  const atisLow = evaluateAirfieldDriving(atis('6SM R36L/1000FT OVC020'), now).lowRvr;
+  assert.equal(atisLow.source, 'ATIS');
+  assert.equal(atisLow.runway, '36L');
+})

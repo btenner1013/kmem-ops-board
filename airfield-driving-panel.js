@@ -146,13 +146,22 @@ function createPanel(container) {
   rvr.setAttribute('aria-label', 'Runway visual range (RVR)');
   const rvrReports = element('div', 'driving-rvr-reports');
   const rvrNote = element('p', 'driving-rvr-note', 'RVR is runway-specific and shown for reference.');
-  rvr.append(element('h3', '', 'Runway visual range'), rvrReports, rvrNote);
+  const lowRvr = element('div', 'driving-low-rvr');
+  lowRvr.hidden = true;
+  lowRvr.setAttribute('role', 'status');
+  const faa = element('a', '', 'FAA low-visibility benchmark');
+  faa.href = 'https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-57C.pdf#page=36';
+  faa.target = '_blank';
+  faa.rel = 'noopener noreferrer';
+  const faaNote = element('p', 'driving-rvr-note');
+  faaNote.append(faa, document.createTextNode(': below 1,200 ft RVR. Not a declaration of local driving restrictions.'));
+  rvr.append(element('h3', '', 'Runway visual range'), lowRvr, rvrReports, rvrNote, faaNote);
   const note = element('p', 'driving-guide-note', 'Verify against current DAFI 13-213 and approved KMEM and unit procedures.');
   const thresholdNote = element('p', 'driving-guide-note', '* Use reported RVR only when approved local procedures designate it as controlling. These are not visibility-to-RVR conversions.');
   const table = referenceTable();
   const holdRow = table.querySelector('[data-instrument-hold]');
   container.replaceChildren(advisory, metrics, rvr, table, thresholdNote, note);
-  return { advisory, headline, explanation, metrics, rvrReports, holdRow, holdFlag: holdRow.querySelector('.driving-rule-flag') };
+  return { advisory, headline, explanation, metrics, rvrReports, lowRvr, holdRow, holdFlag: holdRow.querySelector('.driving-rule-flag') };
 }
 
 export function renderAirfieldDrivingPanel(container, summary) {
@@ -186,6 +195,17 @@ export function renderAirfieldDrivingPanel(container, summary) {
     weatherMetric('Reported ceiling', summary?.ceiling),
   );
 
+  const low = summary?.lowRvr;
+  panel.lowRvr.hidden = !low;
+  if (low) {
+    const label = `RVR BELOW 1,200 FT REPORTED · RWY ${low.runway} · ${low.visualRange}`;
+    if (panel.lowRvr.firstElementChild?.textContent !== label
+      || panel.lowRvr.dataset.time !== low.observedAt || panel.lowRvr.dataset.source !== low.source) {
+      panel.lowRvr.replaceChildren(element('strong', '', label), sourceNote(low.source, low.observedAt));
+      panel.lowRvr.dataset.time = low.observedAt;
+      panel.lowRvr.dataset.source = low.source;
+    }
+  }
   const atis = summary?.rvr?.atis;
   const metar = summary?.rvr?.metar;
   const formatRunway = ({ runway, visualRange }) => `Runway ${runway}: ${visualRange}`;
