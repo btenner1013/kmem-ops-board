@@ -105,7 +105,7 @@ function referenceTable() {
   const table = element('table', 'driving-reference-table');
   table.append(element('caption', '', 'Airfield Driving Reference (IAW DAFI 13-213)'));
   const head = table.createTHead().insertRow();
-  for (const title of ['Visibility / condition', 'Reported RVR*', 'Required action']) {
+  for (const title of ['Visibility / condition', 'RVR threshold*', 'Required action']) {
     const header = element('th', '', title);
     header.scope = 'col';
     head.append(header);
@@ -133,7 +133,7 @@ function referenceTable() {
     citation.append(source);
     if (rule.tier) citation.append(element('span', 'driving-tier', rule.tier));
     action.append(citation);
-    const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold} ft` : '—');
+    const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold} ft` : 'N/A');
     row.append(condition, rvr, action);
   }
   return table;
