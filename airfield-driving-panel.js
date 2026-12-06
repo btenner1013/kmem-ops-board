@@ -3,7 +3,9 @@ import { AIRFIELD_DRIVING_LABELS } from './airfield-driving-core.js';
 const publication = 'https://static.e-publishing.af.mil/production/1/af_a3/publication/dafi13-213/dafi13-213.pdf';
 const rules = [
   {
-    condition: 'Reduced visibility',
+    condition: 'Reduced visibility*',
+    rvrThreshold: 1200,
+    faaBenchmark: true,
     detail: 'Also when snow and ice are on paved surfaces',
     action: 'Limit speed to 10 mph. Defer trips when possible and restrict driving to mission-essential operations.',
     paragraph: '4.8.1.11',
@@ -100,7 +102,7 @@ function referenceTable() {
   const table = element('table', 'driving-reference-table');
   table.append(element('caption', '', 'Airfield Driving Reference (IAW DAFI 13-213)'));
   const head = table.createTHead().insertRow();
-  for (const title of ['Visibility / condition', 'RVR threshold*', 'Required action']) {
+  for (const title of ['Visibility / condition', 'RVR threshold', 'Required action']) {
     const header = element('th', '', title);
     header.scope = 'col';
     head.append(header);
@@ -128,26 +130,21 @@ function referenceTable() {
     citation.append(source);
     if (rule.tier) citation.append(element('span', 'driving-tier', rule.tier));
     action.append(citation);
-    const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold} ft` : 'N/A');
+    const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold.toLocaleString('en-US')} ft${rule.faaBenchmark ? '*' : ''}` : 'N/A');
+    if (rule.faaBenchmark) {
+      row.dataset.faaLowRvr = '';
+      const faa = element('a', '', 'FAA AC 120-57C');
+      faa.href = 'https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-57C.pdf#page=36';
+      faa.target = '_blank';
+      faa.rel = 'noopener noreferrer';
+      citation.append(faa);
+      const report = element('div', 'driving-rule-flag driving-faa-report');
+      report.hidden = true;
+      report.setAttribute('role', 'status');
+      action.append(report);
+    }
     row.append(condition, rvr, action);
   }
-  const faaRow = body.insertRow();
-  faaRow.dataset.faaLowRvr = '';
-  const faaCondition = element('th', '', 'FAA low-visibility benchmark');
-  faaCondition.scope = 'row';
-  const threshold = element('td', 'driving-rvr-threshold', '<1,200 ft');
-  const action = element('td', '', 'Reported RVR advisory. Does not declare local driving restrictions.');
-  const citation = element('div', 'driving-citation');
-  const faa = element('a', '', 'FAA AC 120-57C');
-  faa.href = 'https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-57C.pdf#page=36';
-  faa.target = '_blank';
-  faa.rel = 'noopener noreferrer';
-  citation.append(faa);
-  const report = element('div', 'driving-rule-flag driving-faa-report');
-  report.hidden = true;
-  report.setAttribute('role', 'status');
-  action.append(citation, report);
-  faaRow.append(faaCondition, threshold, action);
   return table;
 }
 
@@ -166,7 +163,7 @@ function createPanel(container) {
   const rvrNote = element('p', 'driving-rvr-note', 'RVR is runway-specific and shown for reference.');
   rvr.append(element('h3', '', 'Runway visual range'), rvrReports, rvrNote);
   const note = element('p', 'driving-guide-note', 'Verify against current DAFI 13-213 and approved KMEM and unit procedures.');
-  const thresholdNote = element('p', 'driving-guide-note', '* For driving restrictions, use RVR only when approved local procedures designate it as controlling. The FAA row is a separate advisory.');
+  const thresholdNote = element('p', 'driving-guide-note', '* Below 1,200 ft RVR highlights Reduced Visibility using the FAA benchmark. Highlighting does not confirm local restrictions. Use RVR to apply driving restrictions only when designated by approved local procedures.');
   const table = referenceTable();
   const holdRow = table.querySelector('[data-instrument-hold]');
   container.replaceChildren(advisory, metrics, rvr, table, thresholdNote, note);
@@ -189,13 +186,16 @@ export function renderAirfieldDrivingPanel(container, summary) {
   const atTwo = visibility?.bound === 'exact' && visibility.value === 2;
   const atEightHundred = ceiling?.bound === 'exact' && ceiling.value === 800;
   const boundary = state !== 'hold' && (atTwo || atEightHundred);
-  const displayState = boundary ? 'visibility-advisory' : state;
+  const low = summary?.lowRvr;
+  const lowRvrOnly = state !== 'hold' && !boundary && Boolean(low);
+  const displayState = boundary || lowRvrOnly ? 'visibility-advisory' : state;
   const boundaryLabel = atTwo && atEightHundred ? '2 SM / 800 FT'
     : atTwo ? '2 SM VISIBILITY' : '800 FT CEILING';
   const boundaryStale = (atTwo && visibility.stale) || (atEightHundred && ceiling.stale);
   const label = boundary ? `${boundaryLabel} ADVISORY${boundaryStale ? ' · STALE DATA' : ''}`
-    : AIRFIELD_DRIVING_LABELS[state];
+    : lowRvrOnly ? 'REDUCED VISIBILITY ADVISORY' : AIRFIELD_DRIVING_LABELS[state];
   const explanation = boundary ? 'Board advisory. DAFI Instrument Hold requires visibility below 2 SM or ceiling below 800 ft.'
+    : lowRvrOnly ? 'Reported RVR is below the FAA benchmark. Local driving restrictions are not confirmed.'
     : state === 'hold' && summary?.currentInstrumentHold !== true
     ? 'Hold recommendation based on stale weather. Current conditions are not confirmed.'
     : stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
@@ -216,7 +216,6 @@ export function renderAirfieldDrivingPanel(container, summary) {
     weatherMetric('Reported ceiling', summary?.ceiling),
   );
 
-  const low = summary?.lowRvr;
   panel.faaRow.classList.toggle('driving-rule-active', Boolean(low));
   panel.lowRvr.hidden = !low;
   if (low) {
