@@ -148,9 +148,12 @@ function controllingMetric(observations, key) {
   const boundRank = { 'less-than': 0, exact: 1, 'more-than': 2, unlimited: 3 }
   const candidates = observations.filter((r) => ['fresh', 'stale'].includes(r.status)
     && (r[key] || r.unresolved[key])).sort((a,b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))
-  const newest = Date.parse(candidates[0]?.observedAt)
-  // Resolve ties conservatively. Older reports only fill fields not reported by the newer source.
-  const selected = candidates.filter((r) => Date.parse(r.observedAt) === newest)
+  // A retained report cannot mask a fresh field, including an explicitly unresolved one.
+  const freshness = candidates.some((r) => r.status === 'fresh') ? 'fresh' : 'stale'
+  const eligible = candidates.filter((r) => r.status === freshness)
+  const newest = Date.parse(eligible[0]?.observedAt)
+  // Resolve same-time reports conservatively.
+  const selected = eligible.filter((r) => Date.parse(r.observedAt) === newest)
   const readings = selected.flatMap((reading) => reading[key] ? [reading[key]] : [])
   const states = readings.map((reading) => relation(reading, limits[key]))
   const summary = readings.sort((a, b) => rank[relation(a, limits[key])] - rank[relation(b, limits[key])]

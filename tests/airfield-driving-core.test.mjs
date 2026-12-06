@@ -88,8 +88,8 @@ test('uses complementary fields without trusting merged board values', () => {
   const mergedOnly = evaluateAirfieldDriving({ ...metar('5SM'), ceilingFt: 1500, visibilitySm: 9 }, now)
   assert.equal(mergedOnly.status, 'verify')
   const stale = evaluateAirfieldDriving({ ...metar('5SM OVC012'), ...atis('1/4SM BKN003'), atisFetchStatus: 'USED_LAST_GOOD' }, now)
-  assert.equal(stale.status, 'hold')
-  assert.equal(stale.visibility.stale, true)
+  assert.equal(stale.status, 'none')
+  assert.equal(stale.visibility.stale, false)
   assert.equal(stale.observations.atis.status, 'stale')
 })
 
@@ -175,10 +175,24 @@ test('fills missing fields, but does not use older clear evidence for an explici
   assert.equal(staleClear.visibility.stale, true)
 })
 
-test('only a definitive fresh threshold breach highlights Instrument Hold', () => {
+test('identifies whether a definitive threshold breach is fresh', () => {
   assert.equal(evaluateAirfieldDriving(metar('1SM BKN020'), now).currentInstrumentHold, true)
   assert.equal(evaluateAirfieldDriving(atis('7SM OVC007'), now).currentInstrumentHold, true)
   assert.equal(evaluateAirfieldDriving(metar('2SM BKN008'), now).currentInstrumentHold, false)
   assert.equal(evaluateAirfieldDriving(metar('7SM OVC007'), now + 76 * 60_000).currentInstrumentHold, false)
   assert.equal(evaluateAirfieldDriving(metar('7SM OVC015 R36L/0100FT'), now).currentInstrumentHold, false)
+})
+
+test('an older fresh 1 SM METAR cannot be masked by a newer stale 10 SM ATIS', () => {
+  const weather = {
+    metar: 'METAR KMEM 061350Z 00000KT 1SM OVC010',
+    metarObservedZ: '2026-12-06T13:50:00Z', metarFetchStatus: 'OK',
+    atisText: 'MEM ATIS INFO J 1400Z. 00000KT 10SM OVC010. ADVS YOU HAVE INFO J.',
+    atisObservedZ: '2026-12-06T14:00:00Z', atisFetchStatus: 'OK', atisSourceIsCurrent: true,
+  }
+  const result = evaluateAirfieldDriving(weather, Date.parse('2026-12-06T15:01:00Z'))
+  assert.equal(result.observations.atis.status, 'stale')
+  assert.equal(result.visibility.source, 'METAR')
+  assert.equal(result.status, 'hold')
+  assert.equal(result.currentInstrumentHold, true)
 })
