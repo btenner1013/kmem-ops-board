@@ -28,7 +28,8 @@ const rules = [
     paragraph: '4.15.5',
   },
   {
-    condition: 'Below 2 SM visibility or 800 ft ceiling',
+    condition: 'Below 2 SM visibility or below 800 ft ceiling',
+    detail: 'No RVR substitute specified.',
     action: 'Stop and hold at instrument hold markings or signs.',
     paragraph: '4.15.6',
     tier: 'T-1',
@@ -130,6 +131,23 @@ function referenceTable() {
     const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold} ft` : 'N/A');
     row.append(condition, rvr, action);
   }
+  const faaRow = body.insertRow();
+  faaRow.dataset.faaLowRvr = '';
+  const faaCondition = element('th', '', 'FAA low-visibility benchmark');
+  faaCondition.scope = 'row';
+  const threshold = element('td', 'driving-rvr-threshold', '<1,200 ft');
+  const action = element('td', '', 'Reported RVR advisory. Does not declare local driving restrictions.');
+  const citation = element('div', 'driving-citation');
+  const faa = element('a', '', 'FAA AC 120-57C');
+  faa.href = 'https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-57C.pdf#page=36';
+  faa.target = '_blank';
+  faa.rel = 'noopener noreferrer';
+  citation.append(faa);
+  const report = element('div', 'driving-rule-flag driving-faa-report');
+  report.hidden = true;
+  report.setAttribute('role', 'status');
+  action.append(citation, report);
+  faaRow.append(faaCondition, threshold, action);
   return table;
 }
 
@@ -146,22 +164,15 @@ function createPanel(container) {
   rvr.setAttribute('aria-label', 'Runway visual range (RVR)');
   const rvrReports = element('div', 'driving-rvr-reports');
   const rvrNote = element('p', 'driving-rvr-note', 'RVR is runway-specific and shown for reference.');
-  const lowRvr = element('div', 'driving-low-rvr');
-  lowRvr.hidden = true;
-  lowRvr.setAttribute('role', 'status');
-  const faa = element('a', '', 'FAA low-visibility benchmark');
-  faa.href = 'https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-57C.pdf#page=36';
-  faa.target = '_blank';
-  faa.rel = 'noopener noreferrer';
-  const faaNote = element('p', 'driving-rvr-note');
-  faaNote.append(faa, document.createTextNode(': below 1,200 ft RVR. Not a declaration of local driving restrictions.'));
-  rvr.append(element('h3', '', 'Runway visual range'), lowRvr, rvrReports, rvrNote, faaNote);
+  rvr.append(element('h3', '', 'Runway visual range'), rvrReports, rvrNote);
   const note = element('p', 'driving-guide-note', 'Verify against current DAFI 13-213 and approved KMEM and unit procedures.');
-  const thresholdNote = element('p', 'driving-guide-note', '* Use reported RVR only when approved local procedures designate it as controlling. These are not visibility-to-RVR conversions.');
+  const thresholdNote = element('p', 'driving-guide-note', '* For driving restrictions, use RVR only when approved local procedures designate it as controlling. The FAA row is a separate advisory.');
   const table = referenceTable();
   const holdRow = table.querySelector('[data-instrument-hold]');
   container.replaceChildren(advisory, metrics, rvr, table, thresholdNote, note);
-  return { advisory, headline, explanation, metrics, rvrReports, lowRvr, holdRow, holdFlag: holdRow.querySelector('.driving-rule-flag') };
+  const faaRow = table.querySelector('[data-faa-low-rvr]');
+  return { advisory, headline, explanation, metrics, rvrReports, holdRow,
+    holdFlag: holdRow.querySelector('.driving-rule-flag'), faaRow, lowRvr: faaRow.querySelector('.driving-faa-report') };
 }
 
 export function renderAirfieldDrivingPanel(container, summary) {
@@ -196,9 +207,10 @@ export function renderAirfieldDrivingPanel(container, summary) {
   );
 
   const low = summary?.lowRvr;
+  panel.faaRow.classList.toggle('driving-rule-active', Boolean(low));
   panel.lowRvr.hidden = !low;
   if (low) {
-    const label = `RVR BELOW 1,200 FT REPORTED · RWY ${low.runway} · ${low.visualRange}`;
+    const label = `REPORTED · RWY ${low.runway} · ${low.visualRange}`;
     if (panel.lowRvr.firstElementChild?.textContent !== label
       || panel.lowRvr.dataset.time !== low.observedAt || panel.lowRvr.dataset.source !== low.source) {
       panel.lowRvr.replaceChildren(element('strong', '', label), sourceNote(low.source, low.observedAt));
