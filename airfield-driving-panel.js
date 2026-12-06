@@ -14,18 +14,24 @@ const rules = [
   {
     condition: 'Visibility below 300 ft',
     rvrThreshold: 300,
+    visibilityThreshold: 300,
+    shortAction: 'No fueling or explosives-laden vehicles without host wing commander approval.',
     action: 'Suspend operations by fueling vehicles and vehicles carrying explosives unless the host wing commander approves.',
     paragraph: '4.15.3',
   },
   {
     condition: 'Visibility below 100 ft',
     rvrThreshold: 100,
+    visibilityThreshold: 100,
+    shortAction: 'No airfield vehicles except mission-essential emergency or alert vehicles.',
     action: 'Suspend airfield vehicle operations. Emergency or alert vehicles may move when needed for the mission.',
     paragraph: '4.15.4',
   },
   {
     condition: 'Visibility below 50 ft',
     rvrThreshold: 50,
+    visibilityThreshold: 50,
+    shortAction: 'Walking guide with a flashing or luminous wand for emergency movement of alert vehicles.',
     action: 'During emergency movement of alert vehicles, use a walking guide equipped with a flashing or luminescent wand.',
     paragraph: '4.15.5',
   },
@@ -70,11 +76,13 @@ function sourceNote(label, time, className = 'driving-source-note') {
   return meta;
 }
 
-function weatherMetric(label, metric) {
+function weatherMetric(label, metric, tone = 'neutral') {
   const row = element('div', 'driving-weather-metric');
   row.append(element('dt', '', label));
   const value = element('dd', '');
-  value.append(element('strong', '', metric?.display || 'Unavailable'));
+  const number = element('strong', 'driving-reading', metric?.display || 'Unavailable');
+  number.dataset.tone = tone;
+  value.append(number);
   if (metric) {
     const source = sourceNote(metric.source, metric.observedAt);
     if (metric.stale) source.append(document.createTextNode(' · '), element('span', 'driving-stale-label', 'STALE'));
@@ -89,7 +97,11 @@ function rvrReport(label, report, observation, values) {
   row.append(sourceNote(label, report?.observedAt ?? observation?.observedAt, 'driving-rvr-source'));
   if (values.length > 0) {
     const list = element('ul', 'driving-rvr-values');
-    for (const value of values) list.append(element('li', '', value));
+    for (const value of values) {
+      const reading = element('li', 'driving-reading', typeof value === 'string' ? value : value.text);
+      reading.dataset.tone = typeof value === 'string' ? 'neutral' : value.tone;
+      list.append(reading);
+    }
     row.append(list);
   } else {
     const missing = observation?.status === 'fresh' ? 'No usable RVR reported' : observation?.status === 'stale' ? 'Stale report' : 'Current report unavailable';
@@ -115,6 +127,12 @@ function referenceTable() {
     condition.scope = 'row';
     if (rule.detail) condition.append(element('span', 'driving-condition-note', rule.detail));
     const action = element('td', '', rule.action);
+    if (rule.visibilityThreshold) {
+      row.dataset.visibilityThreshold = String(rule.visibilityThreshold);
+      const flag = element('span', 'driving-rule-flag');
+      flag.hidden = true;
+      condition.append(flag);
+    }
     if (rule.paragraph === '4.15.6') {
       row.dataset.instrumentHold = '';
       const flag = element('span', 'driving-rule-flag', 'IN EFFECT');
@@ -155,7 +173,12 @@ function createPanel(container) {
   advisory.setAttribute('aria-atomic', 'true');
   const headline = element('p', 'driving-headline');
   const explanation = element('p', 'driving-explanation');
-  advisory.append(headline, explanation);
+  const triggeredActions = element('ul', 'driving-triggered-actions');
+  triggeredActions.setAttribute('role', 'list');
+  const rvrAdvisory = element('p', 'driving-rvr-advisory');
+  triggeredActions.hidden = true;
+  rvrAdvisory.hidden = true;
+  advisory.append(headline, triggeredActions, rvrAdvisory, explanation);
   const metrics = element('dl', 'driving-weather-metrics');
   const rvr = element('section', 'driving-rvr');
   rvr.setAttribute('aria-label', 'Runway visual range (RVR)');
@@ -168,7 +191,8 @@ function createPanel(container) {
   const holdRow = table.querySelector('[data-instrument-hold]');
   container.replaceChildren(advisory, metrics, rvr, table, thresholdNote, note);
   const faaRow = table.querySelector('[data-faa-low-rvr]');
-  return { advisory, headline, explanation, metrics, rvrReports, holdRow,
+  return { advisory, headline, explanation, triggeredActions, rvrAdvisory, metrics, rvrReports, holdRow,
+    visibilityRows: [...table.querySelectorAll('[data-visibility-threshold]')],
     holdFlag: holdRow.querySelector('.driving-rule-flag'), faaRow, lowRvr: faaRow.querySelector('.driving-faa-report') };
 }
 
@@ -192,10 +216,13 @@ export function renderAirfieldDrivingPanel(container, summary) {
   const boundaryLabel = atTwo && atEightHundred ? '2 SM / 800 FT'
     : atTwo ? '2 SM VISIBILITY' : '800 FT CEILING';
   const boundaryStale = (atTwo && visibility.stale) || (atEightHundred && ceiling.stale);
-  const label = boundary ? `${boundaryLabel} ADVISORY${boundaryStale ? ' · STALE DATA' : ''}`
+  const activeVisibility = new Set(summary?.visibilityRestrictions ?? []);
+  const multiple = state === 'hold' && activeVisibility.size > 0;
+  const label = multiple ? 'WEATHER RESTRICTIONS FLAGGED' : boundary ? `${boundaryLabel} ADVISORY${boundaryStale ? ' · STALE DATA' : ''}`
     : lowRvrOnly ? 'REDUCED VISIBILITY ADVISORY' : AIRFIELD_DRIVING_LABELS[state];
   const explanation = boundary ? 'Board advisory. DAFI Instrument Hold requires visibility below 2 SM or ceiling below 800 ft.'
     : lowRvrOnly ? 'Reported RVR is below the FAA benchmark. Local driving restrictions are not confirmed.'
+    : multiple ? ''
     : state === 'hold' && summary?.currentInstrumentHold !== true
     ? 'Hold recommendation based on stale weather. Current conditions are not confirmed.'
     : stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
@@ -206,14 +233,37 @@ export function renderAirfieldDrivingPanel(container, summary) {
   const flagText = staleHold ? 'IN EFFECT · STALE DATA' : 'IN EFFECT';
   panel.holdRow.classList.toggle('driving-rule-active', activeHold);
   panel.holdFlag.hidden = !activeHold;
+  const staleSuffix = visibility?.stale ? ' · STALE DATA' : '';
+  const activeText = rules.filter((rule) => activeVisibility.has(rule.visibilityThreshold))
+    .sort((a, b) => a.visibilityThreshold - b.visibilityThreshold)
+    .map((rule) => rule.shortAction + staleSuffix);
+  if (multiple) activeText.push('Stop at instrument hold markings.'
+    + (summary?.currentInstrumentHold === true ? '' : ' · STALE DATA'));
+  panel.triggeredActions.hidden = activeText.length === 0;
+  const key = activeText.join('\n');
+  if (panel.triggeredActions.dataset.actions !== key) {
+    panel.triggeredActions.replaceChildren(...activeText.map((action) => element('li', '', action)));
+    panel.triggeredActions.dataset.actions = key;
+  }
+  for (const row of panel.visibilityRows) {
+    const active = activeVisibility.has(Number(row.dataset.visibilityThreshold));
+    row.classList.toggle('driving-rule-active', active);
+    const flag = row.querySelector('.driving-rule-flag');
+    flag.hidden = !active;
+    if (active) flag.textContent = 'THRESHOLD MET' + staleSuffix;
+  }
+  const lowRvrLabel = low?.visualRange.includes('–') ? 'RVR advisory (reported range dipped below 1,200 ft)' : 'RVR advisory';
+  const rvrText = low ? `${lowRvrLabel} · RWY ${low.runway}: ${low.visualRange} (${low.source}). Does not confirm local restrictions.` : '';
+  panel.rvrAdvisory.hidden = !rvrText;
+  if (panel.rvrAdvisory.textContent !== rvrText) panel.rvrAdvisory.textContent = rvrText;
   if (panel.holdFlag.textContent !== flagText) panel.holdFlag.textContent = flagText;
   panel.advisory.dataset.state = displayState;
   if (panel.headline.textContent !== label) panel.headline.textContent = label;
   if (panel.explanation.textContent !== explanation) panel.explanation.textContent = explanation;
   panel.explanation.hidden = !explanation;
   panel.metrics.replaceChildren(
-    weatherMetric('Reported visibility', summary?.visibility),
-    weatherMetric('Reported ceiling', summary?.ceiling),
+    weatherMetric('Reported visibility', summary?.visibility, summary?.readingTones?.visibility),
+    weatherMetric('Reported ceiling', summary?.ceiling, summary?.readingTones?.ceiling),
   );
 
   panel.faaRow.classList.toggle('driving-rule-active', Boolean(low));
@@ -229,10 +279,12 @@ export function renderAirfieldDrivingPanel(container, summary) {
   }
   const atis = summary?.rvr?.atis;
   const metar = summary?.rvr?.metar;
-  const formatRunway = ({ runway, visualRange }) => `Runway ${runway}: ${visualRange}`;
+  const formatRunway = (tones) => ({ runway, visualRange }) => ({
+    text: `Runway ${runway}: ${visualRange}`, tone: tones?.[runway] ?? 'neutral',
+  });
   panel.rvrReports.replaceChildren(
-    rvrReport('ATIS', atis, summary?.observations?.atis, [...(atis?.spoken ?? []), ...(atis?.runways.map(formatRunway) ?? [])]),
+    rvrReport('ATIS', atis, summary?.observations?.atis, [...(atis?.spoken ?? []), ...(atis?.runways.map(formatRunway(summary?.readingTones?.rvr?.atis)) ?? [])]),
     rvrReport(metar?.source ?? summary?.observations?.metar?.source ?? 'METAR', metar, summary?.observations?.metar,
-      metar?.runways.map(formatRunway) ?? []),
+      metar?.runways.map(formatRunway(summary?.readingTones?.rvr?.metar)) ?? []),
   );
 }

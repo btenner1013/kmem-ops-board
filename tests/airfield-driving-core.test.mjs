@@ -64,7 +64,7 @@ test('uses strict threshold boundaries, accepts definite greater-than visibility
 test('verifies visibility that is unresolved, conflicting, malformed, or reported in other units', () => {
   for (const wx of [
     metar('P1SM OVC010'), metar('M3SM OVC010'), metar('1/0SM BKN012'), metar('BKN012'),
-    atis('VIS 1 TO 3 SM BKN010'), atis('VIS 1,200 FEET BKN010'),
+    atis('VIS 1 TO 3 SM BKN010'), atis('VIS 1,200 METERS BKN010'),
     atis('VISIBILITY VARIABLE BETWEEN 1 AND 2 SM BKN010'),
     metar('1SM 6SM OVC012'), atis('VISIBILITY UNKNOWN BKN012'),
   ]) assert.equal(evaluateAirfieldDriving(wx, now).label, '')
@@ -212,4 +212,39 @@ test('flags only provably below 1,200 ft current runway RVR, independently of dr
   const atisLow = evaluateAirfieldDriving(atis('6SM R36L/1000FT OVC020'), now).lowRvr;
   assert.equal(atisLow.source, 'ATIS');
   assert.equal(atisLow.runway, '36L');
+})
+
+test('colors selected weather readings independently and never gives stale values a green indication', () => {
+  const r = evaluateAirfieldDriving(metar('2SM OVC015 R18L/0900FT R18R/1200FT R36L/P1000FT'), now)
+  assert.deepEqual(r.readingTones, {
+    visibility: 'triggered', ceiling: 'clear',
+    rvr: { atis: {}, metar: { '18L': 'triggered', '18R': 'clear', '36L': 'neutral' } },
+  })
+  const s = evaluateAirfieldDriving(metar('7SM OVC008'), now + 76 * 60_000)
+  assert.equal(s.readingTones.visibility, 'neutral')
+  assert.equal(s.readingTones.ceiling, 'triggered')
+  const missing = evaluateAirfieldDriving(metar('7SM VV///'), now)
+  assert.equal(missing.readingTones.ceiling, 'neutral')
+})
+
+test('directly reported prevailing visibility triggers cumulative feet thresholds, not runway RVR', () => {
+  for (const [ft, thresholds] of [
+    [300, []], [250, [300]], [100, [300]], [75, [300, 100]],
+    [50, [300, 100]], [40, [300, 100, 50]],
+  ]) {
+    const result = evaluateAirfieldDriving(atis(`VIS ${ft} FT BKN020`), now)
+    assert.equal(result.visibility.display, `${ft} FT`)
+    assert.equal(result.status, 'hold')
+    assert.deepEqual(result.visibilityRestrictions, thresholds)
+  }
+  assert.deepEqual(evaluateAirfieldDriving(atis('VIS LESS THAN 300 FT BKN020'), now).visibilityRestrictions, [300])
+  for (const code of ['M1/4SM', '1/16SM', '0SM']) {
+    const result = evaluateAirfieldDriving(metar(`${code} BKN020 R36L/M0300FT`), now)
+    assert.equal(result.status, 'hold')
+    assert.deepEqual(result.visibilityRestrictions, [])
+  }
+  assert.deepEqual(evaluateAirfieldDriving(metar('7SM BKN020 R36L/M0300FT'), now).visibilityRestrictions, [])
+  assert.deepEqual(evaluateAirfieldDriving(atis('RWY 36L VIS 40 FT BKN020'), now).visibilityRestrictions, [])
+  assert.deepEqual(evaluateAirfieldDriving(atis('VIS 40 FT ON RUNWAY 36L BKN020'), now).visibilityRestrictions, [])
+  assert.deepEqual(evaluateAirfieldDriving(atis('VIS 40 FT VIS 60 FT BKN020'), now).visibilityRestrictions, [])
 })

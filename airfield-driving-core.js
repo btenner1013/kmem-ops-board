@@ -19,6 +19,7 @@ const boundToken = String.raw`(?:[MP<>]|LESS\s+THAN|(?:GREATER|MORE)\s+THAN)`
 const visibilityValue = String.raw`(?:(?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?)`
 const visibilityUnit = String.raw`(?:SM|(?:STATUTE\s+)?MILES?)`
 const labelledVisibility = new RegExp(String.raw`\bVIS(?:IBILITY)?\s+(?:IS\s+)?(${boundToken})?\s*(${visibilityValue})(?:\s*(${visibilityUnit}))?(?![\w/]|\.\d)`, 'gi')
+const labelledFeetVisibility = new RegExp(String.raw`\bVIS(?:IBILITY)?\s+(?:IS\s+)?(${boundToken})?\s*((?:\d{1,2}(?:,\d{3})+|\d{1,5}))\s*(?:FT|FEET)\b`, 'gi')
 const codedVisibility = new RegExp(String.raw`(?<![\w./])([MP]?)\s*(${visibilityValue})\s*SM(?![\w/])`, 'gi')
 const visibilityLocation = String.raw`(?:TWR|TOWER|(?:RUNWAY|RWY)(?:\s+\d{1,2}[LCR]?)?|(?:[A-Z-]+\s+)?SECTOR(?:\s+(?:N|S|E|W|NE|NW|SE|SW|NORTH|SOUTH|EAST|WEST))?)`
 const locatedBefore = new RegExp(String.raw`\b${visibilityLocation}(?:\s+VIS(?:IBILITY)?(?:\s+IS)?)?[\s,:-]*$`, 'i')
@@ -83,12 +84,26 @@ function isLocatedVisibility(text, match) {
 function readVisibility(body, isAtis) {
   const text = body.toUpperCase()
   const prevailing = (pattern) => [...text.matchAll(pattern)].filter((match) => !isAtis || !isLocatedVisibility(text, match))
-  const labelled = isAtis ? prevailing(labelledVisibility) : []
+  const feet = isAtis ? prevailing(labelledFeetVisibility) : []
+  const feetByIndex = new Set(feet.map((m) => m.index))
+  const labelled = isAtis ? prevailing(labelledVisibility).filter((m) => !feetByIndex.has(m.index)) : []
   const matches = labelled.length ? labelled : prevailing(codedVisibility)
   const explicitUnknown = prevailing(/\bVISNO\b|\bVIS(?:IBILITY)?\s+(?:IS\s+)?(?:UNKNOWN|UNAVAILABLE|MISSING|NIL|\/+)/g).length > 0
   if (isAtis && /\bVIS(?:IBILITY)?\s+(?:IS\s+)?(?:VARIABLE|VARYING|BETWEEN)\b/.test(text)) return { metric: null, unresolved: true }
   const measurements = new Map()
   let unresolved = explicitUnknown
+  for (const match of feet) {
+    if (/^\s*(?:TO|VARIABLE|VARYING)\b/.test(text.slice(match.index + match[0].length))) {
+      unresolved = true
+      continue
+    }
+    const ft = Number(match[2].replace(/,/g, ''))
+    const prefix = (match[1] ?? '').replace(/\s+/g, ' ')
+    const bound = /^(?:M|<|LESS THAN)$/.test(prefix) ? 'less-than' : prefix ? 'more-than' : 'exact'
+    const symbol = bound === 'less-than' ? '<' : bound === 'more-than' ? '>' : ''
+    const value = ft / 5280
+    measurements.set(`${bound}:${value}`, { value, bound, display: `${symbol}${ft.toLocaleString('en-US')} FT`, unit: 'FT' })
+  }
   for (const match of matches) {
     const suffix = text.slice(match.index + match[0].length)
     const value = visibilityNumber(match[2])
@@ -163,6 +178,7 @@ function controllingMetric(observations, key) {
     metric: summary,
     below: states.includes('below'),
     freshBelow: readings.some((r) => !r.stale && relation(r, limits[key]) === 'below'),
+    unresolved: selected.some((r) => r.unresolved[key]),
     normal: states.includes('normal') && !states.includes('unresolved')
       && selected.every((reading) => !reading.unresolved[key])
       && observations.every((reading) => reading.status !== 'invalid'),
@@ -193,19 +209,24 @@ function readRunwayRvrGroups(body, { includeBounds = false } = {}) {
       ? { runway, visualRange, lowFt, lowBound } : { runway, visualRange })
 }
 
-function reportedLowRvr(reports) {
-  const readings = reports.flatMap((report) => report.status !== 'fresh' || /\bRVRNO\b/i.test(report.body)
+function currentRvrReadings(report) {
+  return report.status !== 'fresh' || /\bRVRNO\b/i.test(report.body)
     ? [] : readRunwayRvrGroups(report.body, { includeBounds: true }).map((r) => ({
       ...r, source: report.source, observedAt: report.observedAt,
-    })))
-  const qualifying = readings.filter((r) => r.lowBound === 'M' ? r.lowFt <= 1200 : !r.lowBound && r.lowFt < 1200)
-  return qualifying.sort((a, b) => a.lowFt - b.lowFt || Date.parse(b.observedAt) - Date.parse(a.observedAt))[0] ?? null
+    }))
 }
 
-function readMetarRvr(report) {
-  if (report.status !== 'fresh' || /\bRVRNO\b/i.test(report.body)) return null
-  const readings = readRunwayRvrGroups(report.body)
-  return readings.length ? { source: report.source, runways: readings, observedAt: report.observedAt } : null
+function rvrTone(r) {
+  if (r.lowBound === 'M') return r.lowFt <= 1200 ? 'triggered' : 'neutral'
+  if (!r.lowBound && r.lowFt < 1200) return 'triggered'
+  return r.lowFt >= 1200 ? 'clear' : 'neutral'
+}
+
+function metricTone(result, key) {
+  const metric = result.metric
+  if (!metric) return 'neutral'
+  if (result.below || (metric.bound === 'exact' && metric.value === limits[key])) return 'triggered'
+  return result.normal && !metric.stale ? 'clear' : 'neutral'
 }
 
 export function evaluateAirfieldDriving(weather = {}, now, { unreachable = false } = {}) {
@@ -214,12 +235,30 @@ export function evaluateAirfieldDriving(weather = {}, now, { unreachable = false
   const observations = { atis: observation(atis, true), metar: observation(metar, false) }
   const visibility = controllingMetric(Object.values(observations), 'visibility')
   const ceiling = controllingMetric(Object.values(observations), 'ceiling')
+  const atisRvr = currentRvrReadings(atis)
+  const metarRvr = currentRvrReadings(metar)
+  const lowRvr = [...atisRvr, ...metarRvr].filter((reading) => rvrTone(reading) === 'triggered')
+    .sort((a, b) => a.lowFt - b.lowFt || Date.parse(b.observedAt) - Date.parse(a.observedAt))[0] ?? null
+  const tonesFor = (readings) => Object.fromEntries(readings.map((r) => [r.runway, rvrTone(r)]))
   const status = visibility.below || ceiling.below ? 'hold' : visibility.normal && ceiling.normal ? 'none' : 'verify'
   return {
     status, label: AIRFIELD_DRIVING_LABELS[status],
+    visibilityRestrictions: visibility.metric?.unit !== 'FT' || visibility.unresolved ? []
+      : [300, 100, 50].filter((feet) => relation(visibility.metric, feet / 5280) === 'below'),
     currentInstrumentHold: visibility.freshBelow || ceiling.freshBelow,
     visibility: visibility.metric, ceiling: ceiling.metric,
-    lowRvr: reportedLowRvr([atis, metar]),
-    observations, rvr: { atis: readAtisRvr(atis), metar: readMetarRvr(metar) },
+    lowRvr,
+    readingTones: {
+      visibility: metricTone(visibility, 'visibility'),
+      ceiling: metricTone(ceiling, 'ceiling'),
+      rvr: { atis: tonesFor(atisRvr), metar: tonesFor(metarRvr) },
+    },
+    observations, rvr: {
+      atis: readAtisRvr(atis),
+      metar: metarRvr.length ? {
+        source: metar.source, observedAt: metar.observedAt,
+        runways: metarRvr.map(({ runway, visualRange }) => ({ runway, visualRange })),
+      } : null,
+    },
   }
 }

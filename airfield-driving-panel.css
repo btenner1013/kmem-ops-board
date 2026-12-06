@@ -77,9 +77,9 @@ dialog.driving-panel::backdrop {
 }
 
 .driving-advisory:is([data-state="hold"], [data-state="visibility-advisory"]) {
-  border-color: #bd8a39;
-  background: #342819;
-  color: #ffe3a6;
+  border-color: #d46069;
+  background: #3b1c24;
+  color: #ffd8da;
 }
 
 .driving-advisory[data-state="none"] {
@@ -95,7 +95,7 @@ dialog.driving-panel::backdrop {
 }
 
 .driving-stale-label {
-  color: #ffe3a6;
+  color: #d9e4ef;
   font-size: .82em;
   font-weight: 750;
   letter-spacing: .04em;
@@ -210,9 +210,9 @@ dialog.driving-panel::backdrop {
 }
 
 .driving-reference-table .driving-rule-active > * {
-  background: #3b2c18;
-  border-color: #bd8a39;
-  color: #ffe3a6;
+  background: #3b1c24;
+  border-color: #d46069;
+  color: #ffd8da;
 }
 
 .driving-rule-flag:not([hidden]) {
@@ -283,3 +283,16 @@ dialog.driving-panel::backdrop {
     width: 29%;
   }
 }
+
+.driving-panel-body .driving-reading[data-tone="clear"] { color: #92f7b4; }
+.driving-panel-body .driving-reading[data-tone="triggered"] { color: #ff9299; font-weight: 750; }
+
+.driving-panel-body .driving-triggered-actions {
+  margin-block: 7px;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.driving-panel-body .driving-triggered-actions li + li { margin-block-start: 6px; }
+
+.driving-panel-body .driving-rvr-advisory { margin-block: 7px; }
