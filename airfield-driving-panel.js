@@ -28,12 +28,6 @@ const rules = [
     paragraph: '4.15.5',
   },
   {
-    condition: 'Moving aircraft at night',
-    action: 'Turn off headlights aimed at the moving aircraft immediately and keep them off until it is out of range. Use parking lights or emergency flashers, then restore headlights before moving the vehicle.',
-    paragraph: '4.15.1',
-    memo: true,
-  },
-  {
     condition: 'Below 2 SM visibility or 800 ft ceiling',
     action: 'Stop and hold at instrument hold markings or signs.',
     paragraph: '4.15.6',
@@ -126,7 +120,7 @@ function referenceTable() {
     }
     const citation = element('div', 'driving-citation');
     const source = element('a', '', `¶ ${rule.paragraph}`);
-    source.href = `${publication}#page=${rule.memo ? 1 : 58}`;
+    source.href = `${publication}#page=${rule.memo ? 11 : 58}`;
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
     source.setAttribute('aria-label', `DAFI 13-213 ${rule.memo ? 'guidance memorandum ' : ''}paragraph ${rule.paragraph} (opens PDF in new tab)`);
