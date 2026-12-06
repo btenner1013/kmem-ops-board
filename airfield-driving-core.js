@@ -3,7 +3,7 @@ const limits = { visibility: 2, ceiling: 800 }
 
 export const AIRFIELD_DRIVING_LABELS = {
   hold: 'STOP AT INSTRUMENT HOLD MARKINGS',
-  verify: 'VERIFY LOCALLY',
+  verify: '',
   none: 'NO WEATHER RESTRICTION FLAGGED',
 }
 
@@ -55,18 +55,18 @@ function currentReport(data, isAtis, now, unreachable) {
   const fetchStatus = String((isAtis ? data.atisFetchStatus : data.metarFetchStatus) ?? '').trim().toUpperCase()
   const time = parseTime(observedAt)
   const response = { source, observedAt: time === null ? null : observedAt, status: 'unavailable', body: '' }
-  if (unreachable || !Number.isFinite(now) || !report || /^(?:METAR|SPECI|ATIS)?\s*(?:NIL|UNAVAILABLE)$/i.test(report)) return response
-  if (['STALE', 'USED_LAST_GOOD'].includes(fetchStatus)) return { ...response, status: 'stale' }
-  if (fetchStatus !== 'OK' || (isAtis && data.atisSourceIsCurrent !== true)) return response
+  if (!Number.isFinite(now) || !report || /^(?:METAR|SPECI|ATIS)?\s*(?:NIL|UNAVAILABLE)$/i.test(report)) return response
+  if (!['OK', 'STALE', 'USED_LAST_GOOD'].includes(fetchStatus)) return response
   if (time === null || now < time - 5 * minutes) return { ...response, status: 'invalid' }
-  if (now - time >= (isAtis ? 60 : 75) * minutes) return { ...response, status: 'stale' }
+  const stale = unreachable || fetchStatus !== 'OK' || (isAtis && data.atisSourceIsCurrent !== true)
+    || now - time >= (isAtis ? 60 : 75) * minutes
 
   const header = report.match(isAtis ? atisHeader : metarHeader)
   const matches = header && (isAtis ? atisIdentityMatches(data, report, header, observedAt)
     : header[2] === observedAt.slice(8, 10) + observedAt.slice(11, 16).replace(':', ''))
   const body = header ? weatherBody(report.slice(header[0].length)) : ''
   if (!matches || !body.trim() || /^\s*NIL\b/i.test(body)) return { ...response, status: 'invalid' }
-  return { ...response, status: 'fresh', body }
+  return { ...response, status: stale ? 'stale' : 'fresh', body }
 }
 
 function visibilityNumber(token) {
@@ -127,7 +127,7 @@ function observation(report, isAtis) {
   const visibility = readVisibility(report.body, isAtis)
   const ceiling = readCeiling(report.body, isAtis)
   function metric(reading) {
-    return reading.metric ? { ...reading.metric, source: report.source, observedAt: report.observedAt } : null
+    return reading.metric ? { ...reading.metric, source: report.source, observedAt: report.observedAt, stale: report.status === 'stale' } : null
   }
   return {
     source: report.source, status: report.status, observedAt: report.observedAt,
@@ -146,7 +146,12 @@ function relation(metric, threshold) {
 function controllingMetric(observations, key) {
   const rank = { below: 0, unresolved: 1, normal: 2 }
   const boundRank = { 'less-than': 0, exact: 1, 'more-than': 2, unlimited: 3 }
-  const readings = observations.flatMap((reading) => reading[key] ? [reading[key]] : [])
+  const candidates = observations.filter((r) => ['fresh', 'stale'].includes(r.status)
+    && (r[key] || r.unresolved[key])).sort((a,b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))
+  const newest = Date.parse(candidates[0]?.observedAt)
+  // Resolve ties conservatively. Older reports only fill fields not reported by the newer source.
+  const selected = candidates.filter((r) => Date.parse(r.observedAt) === newest)
+  const readings = selected.flatMap((reading) => reading[key] ? [reading[key]] : [])
   const states = readings.map((reading) => relation(reading, limits[key]))
   const summary = readings.sort((a, b) => rank[relation(a, limits[key])] - rank[relation(b, limits[key])]
     || (a.value ?? Infinity) - (b.value ?? Infinity) || boundRank[a.bound] - boundRank[b.bound]
@@ -154,8 +159,10 @@ function controllingMetric(observations, key) {
   return {
     metric: summary,
     below: states.includes('below'),
+    freshBelow: readings.some((r) => !r.stale && relation(r, limits[key]) === 'below'),
     normal: states.includes('normal') && !states.includes('unresolved')
-      && observations.every((reading) => !reading.unresolved[key] && reading.status !== 'invalid'),
+      && selected.every((reading) => !reading.unresolved[key])
+      && observations.every((reading) => reading.status !== 'invalid'),
   }
 }
 
@@ -195,7 +202,9 @@ export function evaluateAirfieldDriving(weather = {}, now, { unreachable = false
   const ceiling = controllingMetric(Object.values(observations), 'ceiling')
   const status = visibility.below || ceiling.below ? 'hold' : visibility.normal && ceiling.normal ? 'none' : 'verify'
   return {
-    status, label: AIRFIELD_DRIVING_LABELS[status], visibility: visibility.metric, ceiling: ceiling.metric,
+    status, label: AIRFIELD_DRIVING_LABELS[status],
+    currentInstrumentHold: visibility.freshBelow || ceiling.freshBelow,
+    visibility: visibility.metric, ceiling: ceiling.metric,
     observations, rvr: { atis: readAtisRvr(atis), metar: readMetarRvr(metar) },
   }
 }

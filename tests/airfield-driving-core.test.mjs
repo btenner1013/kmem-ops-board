@@ -22,21 +22,24 @@ function atis(body) {
   }
 }
 
-test('chooses prevailing visibility and lowest ceiling independently across ATIS and SPECI', () => {
-  const summary = evaluateAirfieldDriving({ ...metar('3SM OVC007 A3000', 'SPECI'), ...atis('VIS 2 SCT005 BKN009 OVC014') }, now)
-  assert.equal(summary.label, 'STOP AT INSTRUMENT HOLD MARKINGS')
-  assert.equal(summary.visibility.value, 2)
-  assert.equal(summary.visibility.source, 'ATIS')
-  assert.equal(summary.ceiling.value, 700)
-  assert.equal(summary.ceiling.source, 'SPECI')
-  assert.deepEqual(summary.rvr, { atis: null, metar: null })
+test('newer ATIS supersedes a more restrictive SPECI', () => {
+  const result = evaluateAirfieldDriving({ ...metar('3SM OVC007 A3000', 'SPECI'), ...atis('VIS 2 SCT005 BKN009 OVC014') }, now)
+  assert.equal(result.status, 'none')
+  assert.equal(result.visibility.source, 'ATIS')
+  assert.equal(result.ceiling.display, '900 FT')
+  assert.equal(result.ceiling.source, 'ATIS')
 })
 
-test('retains the most restrictive ceiling even when another fresh report is within 500 feet', () => {
-  const summary = evaluateAirfieldDriving({ ...metar('4SM OVC007 A3000'), ...atis('5SM BKN010') }, now)
-  assert.equal(summary.status, 'hold')
-  assert.equal(summary.ceiling.display, '700 FT')
-  assert.equal(summary.ceiling.source, 'METAR')
+test('newer SPECI can trigger a hold, and same-time reports use the more restrictive field', () => {
+  const later = { ...metar('4SM OVC007 A3000', 'SPECI'), metar: 'SPECI KMEM 051156Z 00000KT 4SM OVC007 A3000', metarObservedZ: '2026-12-05T11:56:00Z' }
+  const a = evaluateAirfieldDriving({ ...later, ...atis('5SM BKN010') }, now)
+  assert.equal(a.status, 'hold')
+  assert.equal(a.ceiling.source, 'SPECI')
+  const t = { ...later, metar: later.metar.replace('1156Z', '1155Z'), metarObservedZ: '2026-12-05T11:55:00Z' }
+  const b = evaluateAirfieldDriving({ ...t, ...atis('3SM BKN010') }, now)
+  assert.equal(b.status, 'hold')
+  assert.equal(b.visibility.source, 'ATIS')
+  assert.equal(b.ceiling.source, 'SPECI')
 })
 
 test('holds for either definitively low field with the other field unresolved', () => {
@@ -64,7 +67,7 @@ test('verifies visibility that is unresolved, conflicting, malformed, or reporte
     atis('VIS 1 TO 3 SM BKN010'), atis('VIS 1,200 FEET BKN010'),
     atis('VISIBILITY VARIABLE BETWEEN 1 AND 2 SM BKN010'),
     metar('1SM 6SM OVC012'), atis('VISIBILITY UNKNOWN BKN012'),
-  ]) assert.equal(evaluateAirfieldDriving(wx, now).label, 'VERIFY LOCALLY')
+  ]) assert.equal(evaluateAirfieldDriving(wx, now).label, '')
 })
 
 test('needs explicit current ceiling evidence and counts only BKN, OVC and vertical visibility', () => {
@@ -77,7 +80,7 @@ test('needs explicit current ceiling evidence and counts only BKN, OVC and verti
   assert.equal(evaluateAirfieldDriving(atis('VIS 3, CEILING 700 FEET OVERCAST'), now).status, 'hold')
 })
 
-test('uses complementary fresh fields without using stale or merged board display observations', () => {
+test('uses complementary fields without trusting merged board values', () => {
   const split = evaluateAirfieldDriving({ ...metar('5SM'), ...atis('BKN010') }, now)
   assert.equal(split.status, 'none')
   assert.equal(split.visibility.source, 'METAR')
@@ -85,7 +88,8 @@ test('uses complementary fresh fields without using stale or merged board displa
   const mergedOnly = evaluateAirfieldDriving({ ...metar('5SM'), ceilingFt: 1500, visibilitySm: 9 }, now)
   assert.equal(mergedOnly.status, 'verify')
   const stale = evaluateAirfieldDriving({ ...metar('5SM OVC012'), ...atis('1/4SM BKN003'), atisFetchStatus: 'USED_LAST_GOOD' }, now)
-  assert.equal(stale.status, 'none')
+  assert.equal(stale.status, 'hold')
+  assert.equal(stale.visibility.stale, true)
   assert.equal(stale.observations.atis.status, 'stale')
 })
 
@@ -99,13 +103,12 @@ test('verifies distinctly when only reports are stale, unavailable, or mismatche
     { ...low, metar: low.metar.replace('METAR', 'TAF') },
     { ...low, metarObservedZ: '2026-12-05T14:54:00Z' },
     { ...goodAtis, atisText: goodAtis.atisText.replace('YOU HAVE INFO N', 'YOU HAVE INFO M') },
-    { ...goodAtis, atisSourceIsCurrent: false },
     { ...goodAtis, atisReportedLetter: 'C' },
-    { ...goodAtis, atisObservedZ: '2026-12-05T10:55:00Z' },
   ]) assert.equal(evaluateAirfieldDriving(wx, now).status, 'verify')
   const failed = evaluateAirfieldDriving(low, now, { unreachable: true })
-  assert.equal(failed.status, 'verify')
-  assert.equal(failed.ceiling, null)
+  assert.equal(failed.status, 'hold')
+  assert.equal(failed.ceiling.stale, true)
+  assert.equal(failed.ceiling.display, '200 FT')
   assert.equal(failed.rvr.metar, null)
 })
 
@@ -114,7 +117,7 @@ test('ignores tower visibility and conditions only mentioned in remarks or NOTAM
   const summary = evaluateAirfieldDriving(wx, now)
   assert.equal(summary.status, 'none')
   assert.equal(summary.visibility.value, 5)
-  assert.equal(summary.ceiling.value, 1600)
+  assert.equal(summary.ceiling.value, 2100)
 })
 
 test('does not substitute runway or sector visibility for prevailing visibility', () => {
@@ -144,4 +147,38 @@ test('preserves fresh ATIS RVR text and current METAR runway groups as separate 
   assert.equal(evaluateAirfieldDriving(atis('5SM BKN018 R36L/0100FT RVRNO'), now).rvr.atis, null)
   assert.equal(evaluateAirfieldDriving(atis('5SM BKN018 R36L/0100FT R36L/0300FT'), now).rvr.atis, null)
   assert.equal(evaluateAirfieldDriving(metar('R36L/0300FT'), now).status, 'verify')
+})
+
+test('uses the newest stale observation with its source and time; stale RVR stays hidden', () => {
+  const wx = { ...metar('1/2SM OVC002 R36L/0300FT'), ...atis('4SM BKN007') }
+  const result = evaluateAirfieldDriving(wx, now + 76 * 60_000)
+  assert.equal(result.status, 'hold')
+  assert.equal(result.visibility.source, 'ATIS')
+  assert.equal(result.visibility.observedAt, '2026-12-05T11:55:00Z')
+  assert.equal(result.visibility.stale, true)
+  assert.equal(result.ceiling.display, '700 FT')
+  assert.deepEqual(result.rvr, { atis: null, metar: null })
+})
+
+test('fills missing fields, but does not use older clear evidence for an explicitly unknown field', () => {
+  const older = { ...metar('6SM BKN007'), metarFetchStatus: 'USED_LAST_GOOD' }
+  const mixed = evaluateAirfieldDriving({ ...older, ...atis('4SM') }, now)
+  assert.equal(mixed.status, 'hold')
+  assert.equal(mixed.visibility.stale, false)
+  assert.equal(mixed.ceiling.stale, true)
+  const clear = evaluateAirfieldDriving({ ...older, ...atis('6SM BKN065') }, now)
+  assert.equal(clear.status, 'none')
+  assert.equal(clear.ceiling.stale, false)
+  assert.equal(evaluateAirfieldDriving({ ...older, ...atis('6SM VV///') }, now).label, '')
+  const staleClear = evaluateAirfieldDriving(metar('6SM BKN065'), now + 76 * 60_000)
+  assert.equal(staleClear.status, 'none')
+  assert.equal(staleClear.visibility.stale, true)
+})
+
+test('only a definitive fresh threshold breach highlights Instrument Hold', () => {
+  assert.equal(evaluateAirfieldDriving(metar('1SM BKN020'), now).currentInstrumentHold, true)
+  assert.equal(evaluateAirfieldDriving(atis('7SM OVC007'), now).currentInstrumentHold, true)
+  assert.equal(evaluateAirfieldDriving(metar('2SM BKN008'), now).currentInstrumentHold, false)
+  assert.equal(evaluateAirfieldDriving(metar('7SM OVC007'), now + 76 * 60_000).currentInstrumentHold, false)
+  assert.equal(evaluateAirfieldDriving(metar('7SM OVC015 R36L/0100FT'), now).currentInstrumentHold, false)
 })

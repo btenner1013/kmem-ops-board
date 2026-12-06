@@ -77,29 +77,32 @@ dialog.driving-panel::backdrop {
 }
 
 .driving-advisory[data-state="hold"] {
-  border-color: #ae5965;
-  background: #331e25;
-  color: #ffdbe0;
-}
-
-.driving-advisory[data-state="verify"] {
-  border-color: #a17b41;
-  background: #32271c;
-  color: #ffdfa5;
+  border-color: #bd8a39;
+  background: #342819;
+  color: #ffe3a6;
 }
 
 .driving-advisory[data-state="none"] {
-  border-color: #587b9a;
-  background: #1a2b3c;
-  color: #d6ebff;
+  border-color: #50a87b;
+  background: #163025;
+  color: #bfffd9;
+}
+
+.driving-advisory[data-freshness="stale"][data-state="none"] {
+  border-color: #758496;
+  background: #222b36;
+  color: #e6edf5;
+}
+
+.driving-stale-label {
+  color: #ffe3a6;
+  font-size: .82em;
+  font-weight: 750;
+  letter-spacing: .04em;
 }
 
 .driving-headline {
   font-weight: 750;
-}
-
-.driving-advisory-scope {
-  font-size: .83em;
 }
 
 .driving-panel-body .driving-explanation {
@@ -190,11 +193,34 @@ dialog.driving-panel::backdrop {
 }
 
 .driving-reference-table thead th:first-child {
-  width: 25%;
+  width: 27%;
+}
+
+.driving-reference-table thead th:nth-child(2) {
+  width: 20%;
+}
+
+.driving-rvr-threshold {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .driving-reference-table tbody tr:nth-child(even) {
   background: #172330;
+}
+
+.driving-reference-table .driving-rule-active > * {
+  background: #3b2c18;
+  border-color: #bd8a39;
+  color: #ffe3a6;
+}
+
+.driving-rule-flag:not([hidden]) {
+  display: block;
+  margin-block-start: 3px;
+  font-size: .8em;
+  font-weight: 750;
+  letter-spacing: .035em;
 }
 
 .driving-citation {

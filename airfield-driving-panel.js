@@ -11,16 +11,19 @@ const rules = [
   },
   {
     condition: 'Visibility below 300 ft',
+    rvrThreshold: 300,
     action: 'Suspend operations by fueling vehicles and vehicles carrying explosives unless the host wing commander approves.',
     paragraph: '4.15.3',
   },
   {
     condition: 'Visibility below 100 ft',
+    rvrThreshold: 100,
     action: 'Suspend airfield vehicle operations. Emergency or alert vehicles may move when needed for the mission.',
     paragraph: '4.15.4',
   },
   {
     condition: 'Visibility below 50 ft',
+    rvrThreshold: 50,
     action: 'During emergency movement of alert vehicles, use a walking guide equipped with a flashing or luminescent wand.',
     paragraph: '4.15.5',
   },
@@ -40,8 +43,8 @@ const rules = [
 
 const explanations = {
   hold: 'Reported weather meets the instrument hold criterion in DAFI 13-213, paragraph 4.15.6.',
-  verify: 'Confirm the current reported visibility and ceiling locally.',
-  none: '',
+  verify: '',
+  none: 'Based on reported visibility and ceiling. Local restrictions may still apply.',
 };
 
 const panels = new WeakMap();
@@ -75,7 +78,11 @@ function weatherMetric(label, metric) {
   row.append(element('dt', '', label));
   const value = element('dd', '');
   value.append(element('strong', '', metric?.display || 'Unavailable'));
-  if (metric) value.append(sourceNote(metric.source, metric.observedAt));
+  if (metric) {
+    const source = sourceNote(metric.source, metric.observedAt);
+    if (metric.stale) source.append(document.createTextNode(' · '), element('span', 'driving-stale-label', 'STALE'));
+    value.append(source);
+  }
   row.append(value);
   return row;
 }
@@ -96,9 +103,9 @@ function rvrReport(label, report, observation, values) {
 
 function referenceTable() {
   const table = element('table', 'driving-reference-table');
-  table.append(element('caption', '', 'Airfield driving reference'));
+  table.append(element('caption', '', 'Airfield Driving Reference (IAW DAFI 13-213)'));
   const head = table.createTHead().insertRow();
-  for (const title of ['Condition', 'Required action']) {
+  for (const title of ['Visibility / condition', 'Reported RVR*', 'Required action']) {
     const header = element('th', '', title);
     header.scope = 'col';
     head.append(header);
@@ -111,16 +118,23 @@ function referenceTable() {
     condition.scope = 'row';
     if (rule.detail) condition.append(element('span', 'driving-condition-note', rule.detail));
     const action = element('td', '', rule.action);
+    if (rule.paragraph === '4.15.6') {
+      row.dataset.instrumentHold = '';
+      const flag = element('span', 'driving-rule-flag', 'IN EFFECT');
+      flag.hidden = true;
+      condition.append(flag);
+    }
     const citation = element('div', 'driving-citation');
     const source = element('a', '', `¶ ${rule.paragraph}`);
     source.href = `${publication}#page=${rule.memo ? 1 : 58}`;
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
     source.setAttribute('aria-label', `DAFI 13-213 ${rule.memo ? 'guidance memorandum ' : ''}paragraph ${rule.paragraph} (opens PDF in new tab)`);
-    citation.append(source, element('span', 'driving-source-note', rule.memo ? '30 Sep 2026 memo' : 'Printed p. 26'));
+    citation.append(source);
     if (rule.tier) citation.append(element('span', 'driving-tier', rule.tier));
     action.append(citation);
-    row.append(condition, action);
+    const rvr = element('td', 'driving-rvr-threshold', rule.rvrThreshold ? `<${rule.rvrThreshold} ft` : '—');
+    row.append(condition, rvr, action);
   }
   return table;
 }
@@ -132,16 +146,19 @@ function createPanel(container) {
   advisory.setAttribute('aria-atomic', 'true');
   const headline = element('p', 'driving-headline');
   const explanation = element('p', 'driving-explanation');
-  advisory.append(element('p', 'driving-advisory-scope', 'Instrument hold check'), headline, explanation);
+  advisory.append(headline, explanation);
   const metrics = element('dl', 'driving-weather-metrics');
   const rvr = element('section', 'driving-rvr');
   rvr.setAttribute('aria-label', 'Runway visual range (RVR)');
   const rvrReports = element('div', 'driving-rvr-reports');
   const rvrNote = element('p', 'driving-rvr-note', 'RVR is runway-specific and shown for reference.');
   rvr.append(element('h3', '', 'Runway visual range'), rvrReports, rvrNote);
-  const note = element('p', 'driving-guide-note', 'Quick-reference aid. Verify against current DAFI 13-213 and approved KMEM and unit procedures.');
-  container.replaceChildren(advisory, metrics, rvr, referenceTable(), note);
-  return { advisory, headline, explanation, metrics, rvrReports };
+  const note = element('p', 'driving-guide-note', 'Verify against current DAFI 13-213 and approved KMEM and unit procedures.');
+  const thresholdNote = element('p', 'driving-guide-note', '* Use reported RVR only when approved local procedures designate it as controlling. These are not visibility-to-RVR conversions.');
+  const table = referenceTable();
+  const holdRow = table.querySelector('[data-instrument-hold]');
+  container.replaceChildren(advisory, metrics, rvr, table, thresholdNote, note);
+  return { advisory, headline, explanation, metrics, rvrReports, holdRow, holdFlag: holdRow.querySelector('.driving-rule-flag') };
 }
 
 export function renderAirfieldDrivingPanel(container, summary) {
@@ -152,7 +169,13 @@ export function renderAirfieldDrivingPanel(container, summary) {
   }
 
   const state = Object.hasOwn(AIRFIELD_DRIVING_LABELS, summary?.status) ? summary.status : 'verify';
-  const explanation = explanations[state];
+  const stale = Boolean(summary?.visibility?.stale || summary?.ceiling?.stale);
+  const explanation = stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
+  panel.advisory.dataset.freshness = stale ? 'stale' : 'current';
+  panel.advisory.hidden = state === 'verify';
+  const activeHold = state === 'hold' && summary?.currentInstrumentHold === true;
+  panel.holdRow.classList.toggle('driving-rule-active', activeHold);
+  panel.holdFlag.hidden = !activeHold;
   if (panel.advisory.dataset.state !== state) {
     panel.advisory.dataset.state = state;
     panel.headline.textContent = AIRFIELD_DRIVING_LABELS[state];
