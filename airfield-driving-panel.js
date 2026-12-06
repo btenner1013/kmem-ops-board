@@ -170,12 +170,17 @@ export function renderAirfieldDrivingPanel(container, summary) {
 
   const state = Object.hasOwn(AIRFIELD_DRIVING_LABELS, summary?.status) ? summary.status : 'verify';
   const stale = Boolean(summary?.visibility?.stale || summary?.ceiling?.stale);
-  const explanation = stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
+  const explanation = state === 'hold' && summary?.currentInstrumentHold !== true
+    ? 'Hold recommendation based on stale weather. Current conditions are not confirmed.'
+    : stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
   panel.advisory.dataset.freshness = stale ? 'stale' : 'current';
   panel.advisory.hidden = state === 'verify';
-  const activeHold = state === 'hold' && summary?.currentInstrumentHold === true;
+  const activeHold = state === 'hold';
+  const staleHold = activeHold && summary?.currentInstrumentHold !== true;
+  const flagText = staleHold ? 'IN EFFECT · STALE DATA' : 'IN EFFECT';
   panel.holdRow.classList.toggle('driving-rule-active', activeHold);
   panel.holdFlag.hidden = !activeHold;
+  if (panel.holdFlag.textContent !== flagText) panel.holdFlag.textContent = flagText;
   if (panel.advisory.dataset.state !== state) {
     panel.advisory.dataset.state = state;
     panel.headline.textContent = AIRFIELD_DRIVING_LABELS[state];
