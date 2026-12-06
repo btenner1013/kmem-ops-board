@@ -184,21 +184,31 @@ export function renderAirfieldDrivingPanel(container, summary) {
 
   const state = Object.hasOwn(AIRFIELD_DRIVING_LABELS, summary?.status) ? summary.status : 'verify';
   const stale = Boolean(summary?.visibility?.stale || summary?.ceiling?.stale);
-  const explanation = state === 'hold' && summary?.currentInstrumentHold !== true
+  const visibility = summary?.visibility;
+  const ceiling = summary?.ceiling;
+  const atTwo = visibility?.bound === 'exact' && visibility.value === 2;
+  const atEightHundred = ceiling?.bound === 'exact' && ceiling.value === 800;
+  const boundary = state !== 'hold' && (atTwo || atEightHundred);
+  const displayState = boundary ? 'visibility-advisory' : state;
+  const boundaryLabel = atTwo && atEightHundred ? '2 SM / 800 FT'
+    : atTwo ? '2 SM VISIBILITY' : '800 FT CEILING';
+  const boundaryStale = (atTwo && visibility.stale) || (atEightHundred && ceiling.stale);
+  const label = boundary ? `${boundaryLabel} ADVISORY${boundaryStale ? ' · STALE DATA' : ''}`
+    : AIRFIELD_DRIVING_LABELS[state];
+  const explanation = boundary ? 'Board advisory. DAFI Instrument Hold requires visibility below 2 SM or ceiling below 800 ft.'
+    : state === 'hold' && summary?.currentInstrumentHold !== true
     ? 'Hold recommendation based on stale weather. Current conditions are not confirmed.'
     : stale && state === 'none' ? 'Weather report is stale. Not a current clearance.' : explanations[state];
   panel.advisory.dataset.freshness = stale ? 'stale' : 'current';
-  panel.advisory.hidden = state === 'verify';
+  panel.advisory.hidden = displayState === 'verify';
   const activeHold = state === 'hold';
   const staleHold = activeHold && summary?.currentInstrumentHold !== true;
   const flagText = staleHold ? 'IN EFFECT · STALE DATA' : 'IN EFFECT';
   panel.holdRow.classList.toggle('driving-rule-active', activeHold);
   panel.holdFlag.hidden = !activeHold;
   if (panel.holdFlag.textContent !== flagText) panel.holdFlag.textContent = flagText;
-  if (panel.advisory.dataset.state !== state) {
-    panel.advisory.dataset.state = state;
-    panel.headline.textContent = AIRFIELD_DRIVING_LABELS[state];
-  }
+  panel.advisory.dataset.state = displayState;
+  if (panel.headline.textContent !== label) panel.headline.textContent = label;
   if (panel.explanation.textContent !== explanation) panel.explanation.textContent = explanation;
   panel.explanation.hidden = !explanation;
   panel.metrics.replaceChildren(

@@ -76,7 +76,7 @@ dialog.driving-panel::backdrop {
   border-radius: 5px;
 }
 
-.driving-advisory[data-state="hold"] {
+.driving-advisory:is([data-state="hold"], [data-state="visibility-advisory"]) {
   border-color: #bd8a39;
   background: #342819;
   color: #ffe3a6;
