@@ -2595,6 +2595,9 @@ function setClosedRunwayDisplay(data){
   if(closed==="UNKNOWN"){
     el.classList.add("closed-unknown");
     el.textContent="UNKNOWN";
+  }else if(closed==="OPEN"){
+    el.classList.add("closed-unknown");
+    el.textContent="OPEN";
   }else if(closed==="NONE"){
     el.classList.add("closed-none");
     el.textContent="NONE";
@@ -2617,17 +2620,25 @@ function resolveRunwayClosureSummary(data){
   const atisState=atisDisplayState(data);
   const atisNow=atisState.mode==="current";
   const observed=atisNow?validatedAtisObservedMs(data):null;
-  const atisClosures=toPairs(atisEnds(data.closedRunways));
-  const inUse=atisNow?toPairs([
-    ...atisEnds(data.atisReportedArrRunways??data.arrRunways),
-    ...atisEnds(data.atisReportedDepRunways??data.depRunways),
-    ...Array.from(String(data.atisText||"").toUpperCase().matchAll(
-      new RegExp(String.raw`(?:^|[.;!])\s*(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`)\s+(?:(?:IS|HAS)\s+)?(?:NOW\s+)?(?:OPEN(?:ED)?|REOPENED)(?=\s*(?:[.;!]|$))`,"g"),
-    ),match=>match[1]),
-  ]):new Set();
+  const atisDeclared=(states)=>atisNow?Array.from(
+    String(data.atisText||"").toUpperCase().matchAll(new RegExp(
+      String.raw`(?:^|[.;!])\s*(?:RY|RYS|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*(?:[/,]|\bAND\b)\s*`+endCode+String.raw`)*)\s+(?:(?:IS|ARE|HAS|HAVE)\s+)?(?:NOW\s+)?(?:`+states+String.raw`)(?=\s*(?:[.;!]|$))`,"g",
+    )),match=>match[1].match(/\d{1,2}[LCR]?/g)||[],
+  ).flat():[];
+  const atisClosures=toPairs([
+    ...atisEnds(atisNow?(data.atisReportedClosedRunways??data.closedRunways):data.closedRunways),
+    ...atisDeclared("CLSD|CLOSED"),
+  ]);
+  const reopenedByAtis=toPairs(atisDeclared("OPEN|REOPENED"));
   const notamByPair=new Map();
   const notamsUsable=Array.isArray(data.runwayClosureNotams)&&
     String(data.milNotamFetchStatus||"OK").toUpperCase()==="OK";
+  const now=getBoardNow().getTime();
+  const notamAge=(now-(parseUpdatedZ(String(data.milNotamUpdatedZ||""))?.getTime()??NaN))/60000;
+  const notamSource=String(data.milNotamSource||"");
+  const canReopen=observed!==null&&now>=observed&&now-observed<60*60000&&
+    String(data.atisFetchStatus||"").toUpperCase()==="OK"&&data.lastKnownGoodUsed?.atis!==true&&
+    notamsUsable&&notamAge>=-5&&notamAge<=90&&!!notamSource&&!/CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(notamSource);
   const records=filterInactiveNotamRecords(data.runwayClosureNotams,collectInactiveNotamTargets(data));
   const closurePattern=new RegExp(String.raw`\b(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*[/,]\s*`+endCode+String.raw`)*)\s+(?:CLSD|CLOSED)\b`);
   for(const item of splitNotamsByState(records).current){
@@ -2635,35 +2646,37 @@ function resolveRunwayClosureSummary(data){
     const match=text.match(closurePattern);
     if(!match)continue;
     const start=parseNotamDateValue(item.effectiveStart||item.start||item.validFrom||item.effectiveFrom);
+    const end=parseNotamDateValue(item.effectiveEnd||item.end||item.validTo||item.effectiveTo);
     for(const pair of toPairs(match[1].match(/\d{1,2}[LCR]?/g)||[])){
       if(!notamByPair.has(pair))notamByPair.set(pair,[]);
-      notamByPair.get(pair).push(start?start.getTime():null);
+      notamByPair.get(pair).push(start&&end?start.getTime():null);
     }
   }
 
   const closed=new Set(atisClosures);
   const sources=new Set(atisClosures.size?["ATIS"]:[]);
-  const disagreements=[];
+  const reopened=[];
   for(const [pair,starts] of notamByPair){
     // An older ATIS (or a time-unknown closure) cannot displace a newer NOTAM.
-    // The NOTAM card remains visible even when current ATIS reports active use.
-    if(!atisClosures.has(pair)&&inUse.has(pair)&&observed!==null&&
+    // The NOTAM card remains visible: this indicates what ATIS reports, not cancellation.
+    if(!atisClosures.has(pair)&&reopenedByAtis.has(pair)&&canReopen&&
       starts.every(start=>start!==null&&start<=observed)){
-      disagreements.push(pair);
+      reopened.push(pair);
+      sources.add("ATIS");
     }else{
       closed.add(pair);
       sources.add("NOTAM");
     }
   }
-  const sourceLabel=Array.from(sources).join(" + ");
+  const sourceLabel=["ATIS","NOTAM"].filter(source=>sources.has(source)).join(" + ");
   const detail=[atisClosures.size&&!atisNow?"ATIS NOT CURRENT":"",
-    ...disagreements.map(pair=>`${pair}: ATIS IN USE · NOTAM CLSD`)].filter(Boolean).join(" | ");
+    ...reopened.map(pair=>`${pair}: OPEN PER ATIS · NOTAM CLSD`)].filter(Boolean).join(" | ");
   return {
     closed:closed.size?pairs.filter(pair=>closed.has(pair)).join(" · "):
-      disagreements.length||!atisNow||!notamsUsable?"UNKNOWN":"NONE",
+      !atisNow||!notamsUsable?"UNKNOWN":reopened.length?"OPEN":"NONE",
     sourceLabel,
     detail,
-    disagreement:disagreements.length>0,
+    disagreement:reopened.length>0,
   };
 }
 
