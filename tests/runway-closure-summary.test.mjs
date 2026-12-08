@@ -21,11 +21,11 @@ const fixture=(overrides={})=>({
 });
 const summary=(overrides)=>({...context.summary(fixture(overrides))});
 test('ATIS silence falls back to both actual KMEM closure NOTAMs',()=>{
-  assert.deepEqual(summary(),{closed:'18L/36R · 09/27',detail:'NOTAM',disagreement:false});
+  assert.deepEqual(summary(),{closed:'18L/36R · 09/27',sourceLabel:'NOTAM',detail:'',disagreement:false});
 });
 test('fresh ATIS can put a reciprocal end in use without presenting an all-clear',()=>{
   assert.deepEqual(summary({atisReportedArrRunways:'36R'}),{
-    closed:'09/27',detail:'NOTAM | 18L/36R: ATIS IN USE · NOTAM CLSD',disagreement:true,
+    closed:'09/27',sourceLabel:'NOTAM',detail:'18L/36R: ATIS IN USE · NOTAM CLSD',disagreement:true,
   });
   assert.equal(summary({atisReportedDepRunways:'27',atisReportedArrRunways:'36R'}).closed,'UNKNOWN');
 });
@@ -46,7 +46,7 @@ test('explicit reopening is distinguished from a reopened crossing or aid',()=>{
 test('ATIS closure is retained and cannot be cleared by conflicting in-use fields',()=>{
   const result=summary({closedRunways:'36R',atisReportedDepRunways:'36R'});
   assert.equal(result.closed,'18L/36R · 09/27');
-  assert.equal(result.detail,'ATIS + NOTAM');
+  assert.equal(result.sourceLabel,'ATIS + NOTAM');
 });
 test('cancellations, expired and future closures do not count',()=>{
   const result=summary({runwayClosureNotams:[
@@ -56,4 +56,12 @@ test('cancellations, expired and future closures do not count',()=>{
   ]});
   assert.equal(result.closed,'NONE');
   assert.equal(summary({runwayClosureNotams:null}).closed,'UNKNOWN');
+});
+
+test('heading source distinguishes ATIS-only, both, and no closure',()=>{
+  const atis=summary({closedRunways:'36R',runwayClosureNotams:[]});
+  assert.equal(atis.sourceLabel,'ATIS');
+  assert.equal(atis.detail,'');
+  assert.equal(summary({closedRunways:'36R',runwayClosureNotams:[],atisSourceIsCurrent:false}).detail,'ATIS NOT CURRENT');
+  assert.equal(summary({runwayClosureNotams:[]}).sourceLabel,'');
 });

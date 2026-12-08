@@ -290,6 +290,8 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .closed-none{color:var(--ops-green)}
 .closed-unknown{color:var(--warning)}
 .closed-active{color:var(--closed);animation:blink 1s step-start infinite}
+.runway-closure-source{color:var(--closed);font:inherit;animation:none}
+.runway-closure-source[hidden]{display:none}
 .runway-closure-note{display:block;text-align:center;color:var(--muted,#9aa7b5);font-size:clamp(.56rem,1.25vh,.95rem);line-height:1.15;margin-top:3px;overflow-wrap:anywhere}
 .runway-closure-note[hidden]{display:none}
 .runway-closure-note[data-disagreement=true]{color:var(--warning)}
@@ -1425,7 +1427,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
           <div id="depRwy" class="ops-value atis-runway-display" role="status" aria-live="polite" aria-atomic="true">--</div>
         </div>
         <div class="ops-box">
-          <div class="ops-label">RWY CLSD</div>
+          <div class="ops-label">RWY CLSD <span id="closedRwySource" class="runway-closure-source" hidden></span></div>
           <div id="closedRwy" class="ops-value closed-unknown" aria-describedby="closedRwyNote">--</div>
           <small id="closedRwyNote" class="runway-closure-note" hidden></small>
         </div>
@@ -2585,7 +2587,10 @@ function setAtisDisplay(data){
 function setClosedRunwayDisplay(data){
   const el=document.getElementById("closedRwy");
   const note=document.getElementById("closedRwyNote");
-  const {closed,detail,disagreement}=resolveRunwayClosureSummary(data);
+  const source=document.getElementById("closedRwySource");
+  const {closed,sourceLabel,detail,disagreement}=resolveRunwayClosureSummary(data);
+  source.textContent=sourceLabel;
+  source.hidden=!sourceLabel;
   el.className="ops-value";
   if(closed==="UNKNOWN"){
     el.classList.add("closed-unknown");
@@ -2637,7 +2642,7 @@ function resolveRunwayClosureSummary(data){
   }
 
   const closed=new Set(atisClosures);
-  const sources=new Set(atisClosures.size?[atisNow?"ATIS":"ATIS · NOT CURRENT"]:[]);
+  const sources=new Set(atisClosures.size?["ATIS"]:[]);
   const disagreements=[];
   for(const [pair,starts] of notamByPair){
     // An older ATIS (or a time-unknown closure) cannot displace a newer NOTAM.
@@ -2650,10 +2655,13 @@ function resolveRunwayClosureSummary(data){
       sources.add("NOTAM");
     }
   }
-  const detail=[Array.from(sources).join(" + "),...disagreements.map(pair=>`${pair}: ATIS IN USE · NOTAM CLSD`)].filter(Boolean).join(" | ");
+  const sourceLabel=Array.from(sources).join(" + ");
+  const detail=[atisClosures.size&&!atisNow?"ATIS NOT CURRENT":"",
+    ...disagreements.map(pair=>`${pair}: ATIS IN USE · NOTAM CLSD`)].filter(Boolean).join(" | ");
   return {
     closed:closed.size?pairs.filter(pair=>closed.has(pair)).join(" · "):
       disagreements.length||!atisNow||!notamsUsable?"UNKNOWN":"NONE",
+    sourceLabel,
     detail,
     disagreement:disagreements.length>0,
   };
