@@ -621,7 +621,7 @@ test("validated last-reported Lima keeps its runway evidence visible without pro
   const updateSource = sourceBetween("function updateDetails", "function fitRawWeatherFontSize");
   assert.match(updateSource, /setAtisRunwayDisplay\("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival"\)/);
   assert.match(updateSource, /setAtisRunwayDisplay\("depRwy",data,"depRunways","atisReportedDepRunways","departure"\)/);
-  assert.match(updateSource, /setClosedRunwayDisplay\(data\.closedRunways\)/);
+  assert.match(updateSource, /setClosedRunwayDisplay\(data\)/);
   assert.match(updateSource, /setAtisFlowDisplay\(data\)/);
   assert.match(indexHtml, /\.atis-runway-display\{overflow:visible;text-overflow:clip;overflow-wrap:normal\}/);
   assert.match(indexHtml, /\.atis-runway-cue\{[^}]*white-space:normal;[^}]*text-wrap:balance/);

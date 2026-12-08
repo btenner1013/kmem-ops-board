@@ -290,6 +290,9 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .closed-none{color:var(--ops-green)}
 .closed-unknown{color:var(--warning)}
 .closed-active{color:var(--closed);animation:blink 1s step-start infinite}
+.runway-closure-note{display:block;text-align:center;color:var(--muted,#9aa7b5);font-size:clamp(.56rem,1.25vh,.95rem);line-height:1.15;margin-top:3px;overflow-wrap:anywhere}
+.runway-closure-note[hidden]{display:none}
+.runway-closure-note[data-disagreement=true]{color:var(--warning)}
 
 .bwc-none{color:var(--ops-green)}
 .bwc-pending{color:var(--warning)}
@@ -1423,7 +1426,8 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
         </div>
         <div class="ops-box">
           <div class="ops-label">RWY CLSD</div>
-          <div id="closedRwy" class="ops-value closed-none">--</div>
+          <div id="closedRwy" class="ops-value closed-unknown" aria-describedby="closedRwyNote">--</div>
+          <small id="closedRwyNote" class="runway-closure-note" hidden></small>
         </div>
       </div>
 
@@ -2578,20 +2582,81 @@ function setAtisDisplay(data){
   el.dataset.presentationSignature=signature;
 }
 
-function setClosedRunwayDisplay(value){
+function setClosedRunwayDisplay(data){
   const el=document.getElementById("closedRwy");
-  const closed=(value||"NONE").toUpperCase();
+  const note=document.getElementById("closedRwyNote");
+  const {closed,detail,disagreement}=resolveRunwayClosureSummary(data);
   el.className="ops-value";
-  if(closed==="NONE"||closed==="--"){
-    el.classList.add("closed-none");
-    el.textContent="NONE";
-  }else if(closed==="UNKNOWN"){
+  if(closed==="UNKNOWN"){
     el.classList.add("closed-unknown");
     el.textContent="UNKNOWN";
+  }else if(closed==="NONE"){
+    el.classList.add("closed-none");
+    el.textContent="NONE";
   }else{
     el.classList.add("closed-active");
     el.textContent=closed;
   }
+  note.textContent=detail;
+  note.hidden=!detail;
+  note.dataset.disagreement=String(disagreement);
+}
+
+function resolveRunwayClosureSummary(data){
+  const pairs=["18R/36L","18C/36C","18L/36R","09/27"];
+  const pairOf=new Map(pairs.flatMap(pair=>pair.split("/").map(end=>[end,pair])));
+  const endCode=String.raw`(?:0?[1-9]|[12]\d|3[0-6])[LCR]?`;
+  const normalizeEnd=end=>end.replace(/^(\d)(?=[LCR]?$)/,"0$1");
+  const toPairs=ends=>new Set(ends.map(end=>pairOf.get(normalizeEnd(end))).filter(Boolean));
+  const atisEnds=value=>normalizeAtisRunwayDisplay(value).match(/\d{1,2}[LCR]?/g)||[];
+  const atisState=atisDisplayState(data);
+  const atisNow=atisState.mode==="current";
+  const observed=atisNow?validatedAtisObservedMs(data):null;
+  const atisClosures=toPairs(atisEnds(data.closedRunways));
+  const inUse=atisNow?toPairs([
+    ...atisEnds(data.atisReportedArrRunways??data.arrRunways),
+    ...atisEnds(data.atisReportedDepRunways??data.depRunways),
+    ...Array.from(String(data.atisText||"").toUpperCase().matchAll(
+      new RegExp(String.raw`(?:^|[.;!])\s*(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`)\s+(?:(?:IS|HAS)\s+)?(?:NOW\s+)?(?:OPEN(?:ED)?|REOPENED)(?=\s*(?:[.;!]|$))`,"g"),
+    ),match=>match[1]),
+  ]):new Set();
+  const notamByPair=new Map();
+  const notamsUsable=Array.isArray(data.runwayClosureNotams)&&
+    String(data.milNotamFetchStatus||"OK").toUpperCase()==="OK";
+  const records=filterInactiveNotamRecords(data.runwayClosureNotams,collectInactiveNotamTargets(data));
+  const closurePattern=new RegExp(String.raw`\b(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*[/,]\s*`+endCode+String.raw`)*)\s+(?:CLSD|CLOSED)\b`);
+  for(const item of splitNotamsByState(records).current){
+    const text=String(item.text||item.displayText||notamFullTextFromItem(item)).toUpperCase();
+    const match=text.match(closurePattern);
+    if(!match)continue;
+    const start=parseNotamDateValue(item.effectiveStart||item.start||item.validFrom||item.effectiveFrom);
+    for(const pair of toPairs(match[1].match(/\d{1,2}[LCR]?/g)||[])){
+      if(!notamByPair.has(pair))notamByPair.set(pair,[]);
+      notamByPair.get(pair).push(start?start.getTime():null);
+    }
+  }
+
+  const closed=new Set(atisClosures);
+  const sources=new Set(atisClosures.size?[atisNow?"ATIS":"ATIS · NOT CURRENT"]:[]);
+  const disagreements=[];
+  for(const [pair,starts] of notamByPair){
+    // An older ATIS (or a time-unknown closure) cannot displace a newer NOTAM.
+    // The NOTAM card remains visible even when current ATIS reports active use.
+    if(!atisClosures.has(pair)&&inUse.has(pair)&&observed!==null&&
+      starts.every(start=>start!==null&&start<=observed)){
+      disagreements.push(pair);
+    }else{
+      closed.add(pair);
+      sources.add("NOTAM");
+    }
+  }
+  const detail=[Array.from(sources).join(" + "),...disagreements.map(pair=>`${pair}: ATIS IN USE · NOTAM CLSD`)].filter(Boolean).join(" | ");
+  return {
+    closed:closed.size?pairs.filter(pair=>closed.has(pair)).join(" · "):
+      disagreements.length||!atisNow||!notamsUsable?"UNKNOWN":"NONE",
+    detail,
+    disagreement:disagreements.length>0,
+  };
 }
 
 function formatAhasBwcDateTime(value){
@@ -3759,7 +3824,7 @@ function updateDetails(data){
   setAtisRunwayDisplay("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival");
   setAtisRunwayDisplay("depRwy",data,"depRunways","atisReportedDepRunways","departure");
 
-  setClosedRunwayDisplay(data.closedRunways);
+  setClosedRunwayDisplay(data);
 
   setAtisFlowDisplay(data);
   setWindDisplay(data);
