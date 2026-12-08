@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const source=(start,end)=>html.slice(html.indexOf('function '+start),html.indexOf('function '+end,html.indexOf('function '+start)));
-const now=Date.parse('2026-12-08T16:53:00Z');
+let now=Date.parse('2026-12-08T16:53:00Z');
 const context=vm.createContext({isBadText:(value,badWords)=>!String(value).trim()||badWords.some(word=>String(value).toUpperCase().includes(word)),getBoardNow:()=>new Date(now),getBoardNowMs:()=>now,parseUpdatedZ:value=>Number.isFinite(Date.parse(value))?new Date(value):null});
 vm.runInContext([
   source('atisPhoneticForLetter','setClosedRunwayDisplay'),
@@ -80,4 +80,17 @@ test('a plain-language explicit ATIS closure needs no corroborating NOTAM',()=>{
   const r=summary({atisText:fixture().atisText+' RWY 36R IS NOW CLOSED.',runwayClosureNotams:[]});
   assert.equal(r.closed,'18L/36R');
   assert.equal(r.sourceLabel,'ATIS');
+});
+
+test('with a live older NOTAM, exact age keeps an ATIS reopening through 59:59 only',()=>{
+  const save=now;
+  try {
+    const data={atisText:fixture().atisText+' RWY 27 REOPENED.'};
+    for(const time of ['16:53:29','16:53:30','16:53:59']){
+      now=Date.parse('2026-12-08T'+time+'Z');
+      assert.equal(summary(data).detail,'09/27: OPEN PER ATIS · NOTAM CLSD',time);
+    }
+    now=Date.parse('2026-12-08T16:54:00Z');
+    assert.equal(summary(data).closed,'18L/36R · 09/27');
+  }finally { now=save; }
 });

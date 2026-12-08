@@ -1532,12 +1532,17 @@ function updateClock(current){
     health.title=status ? window.KmemClockSync.formatClockStatus(status)+" · "+status.detail+" · Display estimate only; not NTP" : "Clock sync module unavailable; using the system clock";
   }
   // Re-evaluate age-based indicators after a correction, fallback, or minute change.
+  // Include the exact ATIS cutoff even if the observation has nonzero seconds.
   // This does not modify or refetch any weather/observation timestamp.
-  const signature=[Math.floor(now.getTime()/60000),status?.source,status?.state,Math.round(status?.estimatedOffsetMs??0)].join("|");
+  const data=window.kmemWeatherData;
+  const atisObserved=data?validatedAtisObservedMs(data):null;
+  const atisAtCutoff=atisObserved!==null&&now.getTime()-atisObserved>=60*60000;
+  const signature=[Math.floor(now.getTime()/60000),atisAtCutoff,status?.source,status?.state,Math.round(status?.estimatedOffsetMs??0)].join("|");
   if(signature!==lastClockHealthRefresh){
     lastClockHealthRefresh=signature;
-    const data=window.kmemWeatherData;
     if(data){
+      setAtisDisplay(data);
+      setClosedRunwayDisplay(data);
       const updatedZ=data.allFeedsUpdatedZ||data.lastUpdatedZ||"Pending";
       updateStaleWarning(updatedZ);
       if(!window.kmemWeatherFetchFailed)updateSourceHealth(data,updatedZ);
@@ -2343,7 +2348,8 @@ function validatedAtisAgeMinutes(data,reportTime){
   if(!reportTime||observedTime!==reportTime)return null;
   const age=(getBoardNowMs()-observed.getTime())/60000;
   if(!Number.isFinite(age)||age< -15)return null;
-  return Math.max(0,Math.round(age));
+  // Keep exact elapsed minutes for freshness. Display labels round separately.
+  return Math.max(0,age);
 }
 
 function atisDisplayState(data){
