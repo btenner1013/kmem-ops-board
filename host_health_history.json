@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "retentionDays": 365,
   "exactHistoryDays": 2,
-  "exactHistoryStartUtc": "2026-12-05T00:00:00Z",
-  "summarizedThroughUtc": "2026-12-05T00:00:00Z",
+  "exactHistoryStartUtc": "2026-12-06T00:00:00Z",
+  "summarizedThroughUtc": "2026-12-06T00:00:00Z",
   "summaryCoverageStartUtc": "2026-09-09T00:00:00Z",
   "retentionBoundaryGap": null,
   "archiveStartedUtc": "2026-09-09T05:35:56Z",
   "coverageStartUtc": "2026-09-09T05:35:56Z",
-  "updatedUtc": "2026-12-07T23:56:18Z",
+  "updatedUtc": "2026-12-08T00:06:05Z",
   "partialHistory": true,
   "thresholds": {
     "healthyMinutes": 15,
@@ -21,22 +21,22 @@
       "healthState": "HEALTHY",
       "roleState": "ACTIVE_PUBLISHER",
       "reason": "HEARTBEAT_CURRENT",
-      "heartbeatAgeMinutes": 0.008,
+      "heartbeatAgeMinutes": 0.011,
       "lastObservedHealthState": "HEALTHY",
-      "lastHeartbeatUtc": "2026-12-07T23:56:18Z",
-      "lastSuccessfulUpdaterRunUtc": "2026-12-07T23:56:18Z",
-      "lastSuccessfulPushUtc": "2026-12-07T23:56:18Z",
-      "lastKnownSourceSha": "8ec9c3bd7bdb65bfc3facd0f1c03917177d78ac8",
+      "lastHeartbeatUtc": "2026-12-08T00:06:05Z",
+      "lastSuccessfulUpdaterRunUtc": "2026-12-08T00:06:05Z",
+      "lastSuccessfulPushUtc": "2026-12-08T00:06:05Z",
+      "lastKnownSourceSha": "c3be1d1223bac43fc3e5091e59de98776db69133",
       "lastError": null,
       "taskState": "UNKNOWN",
-      "evidenceUpdatedUtc": "2026-12-07T23:56:18Z"
+      "evidenceUpdatedUtc": "2026-12-08T00:06:05Z"
     },
     "BACKUP": {
       "role": "BACKUP",
       "healthState": "UNKNOWN",
       "roleState": "STANDBY_NOT_OBSERVED",
       "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
-      "heartbeatAgeMinutes": 10805.708,
+      "heartbeatAgeMinutes": 10815.495,
       "lastObservedHealthState": "HEALTHY",
       "lastHeartbeatUtc": "2026-11-30T11:50:36Z",
       "lastSuccessfulUpdaterRunUtc": "2026-11-30T11:50:36Z",
@@ -52,26 +52,26 @@
       "role": "PRIMARY",
       "sinceUtc": "2026-12-05T00:00:00Z",
       "sinceTimestampBasis": "EXACT_HISTORY_WINDOW_BOUNDARY",
-      "lastSuccessfulPublishUtc": "2026-12-07T23:56:18Z",
-      "lastSuccessfulPushUtc": "2026-12-07T23:56:18Z",
+      "lastSuccessfulPublishUtc": "2026-12-08T00:06:05Z",
+      "lastSuccessfulPushUtc": "2026-12-08T00:06:05Z",
       "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "rootCauseKnown": false
     },
     "boardDelivery": {
       "state": "CONTINUOUS",
-      "lastSuccessfulPublishUtc": "2026-12-07T23:56:18Z",
+      "lastSuccessfulPublishUtc": "2026-12-08T00:06:05Z",
       "publisher": "PRIMARY",
-      "ageMinutes": 0.008,
+      "ageMinutes": 0.011,
       "reason": "BOARD_PUBLISH_CURRENT"
     },
     "lease": {
       "state": "RELEASED",
       "activeOwner": null,
       "lastOwner": "PRIMARY",
-      "acquiredUtc": "2026-12-07T23:55:39Z",
-      "expiresUtc": "2026-12-07T23:56:18Z",
-      "releasedUtc": "2026-12-07T23:56:18Z",
-      "observedUtc": "2026-12-07T23:56:18Z"
+      "acquiredUtc": "2026-12-08T00:05:39Z",
+      "expiresUtc": "2026-12-08T00:06:05Z",
+      "releasedUtc": "2026-12-08T00:06:05Z",
+      "observedUtc": "2026-12-08T00:06:05Z"
     }
   },
   "intervals": [
@@ -79,7 +79,7 @@
       "track": "BACKUP",
       "host": "BACKUP",
       "state": "UNKNOWN",
-      "startUtc": "2026-12-05T00:00:00Z",
+      "startUtc": "2026-12-06T00:00:00Z",
       "endUtc": null,
       "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
       "sourceSha": "a7cb4b21d8ab4e6a25369f5fc2f21a209c2d6ebb",
@@ -90,7 +90,7 @@
       "track": "BOARD_DELIVERY",
       "host": null,
       "state": "CONTINUOUS",
-      "startUtc": "2026-12-05T00:00:00Z",
+      "startUtc": "2026-12-06T00:00:00Z",
       "endUtc": "2026-12-06T14:31:19Z",
       "reason": "BOARD_PUBLISH_CURRENT",
       "sourceSha": "a7cb4b21d8ab4e6a25369f5fc2f21a209c2d6ebb",
@@ -103,7 +103,7 @@
       "track": "PRIMARY",
       "host": "PRIMARY",
       "state": "HEALTHY",
-      "startUtc": "2026-12-05T00:00:00Z",
+      "startUtc": "2026-12-06T00:00:00Z",
       "endUtc": "2026-12-06T14:31:19Z",
       "reason": "HEARTBEAT_CURRENT",
       "sourceSha": "364d30fa786d641dba85851e02b0328a99c73812",
@@ -116,7 +116,7 @@
       "track": "PUBLISHER",
       "host": null,
       "state": "PRIMARY",
-      "startUtc": "2026-12-05T00:00:00Z",
+      "startUtc": "2026-12-06T00:00:00Z",
       "endUtc": null,
       "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "sourceSha": "364d30fa786d641dba85851e02b0328a99c73812",
@@ -6312,6 +6312,54 @@
       "dayEndUtc": "2026-12-05T00:00:00Z",
       "coverageStartUtc": "2026-12-04T00:00:00Z",
       "coverageEndUtc": "2026-12-05T00:00:00Z",
+      "coverageSeconds": 86400,
+      "knownCoverageSeconds": 86400,
+      "partialCoverage": false,
+      "tracks": {
+        "BACKUP": {
+          "durationsSeconds": {
+            "UNKNOWN": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 0
+        },
+        "BOARD_DELIVERY": {
+          "durationsSeconds": {
+            "CONTINUOUS": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        },
+        "PRIMARY": {
+          "durationsSeconds": {
+            "HEALTHY": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        },
+        "PUBLISHER": {
+          "durationsSeconds": {
+            "PRIMARY": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        }
+      },
+      "eventCounts": {},
+      "sourceIntervalCount": 4,
+      "sourceEventCount": 0,
+      "aggregation": {
+        "timeBasis": "UTC",
+        "timestampBasis": "EXACT_INTERVAL_BOUNDARIES_SPLIT_AT_UTC_DAY",
+        "provenance": "DERIVED_FROM_EXACT_INTERVALS_AND_EVENTS"
+      }
+    },
+    {
+      "dateUtc": "2026-12-05",
+      "dayStartUtc": "2026-12-05T00:00:00Z",
+      "dayEndUtc": "2026-12-06T00:00:00Z",
+      "coverageStartUtc": "2026-12-05T00:00:00Z",
+      "coverageEndUtc": "2026-12-06T00:00:00Z",
       "coverageSeconds": 86400,
       "knownCoverageSeconds": 86400,
       "partialCoverage": false,
