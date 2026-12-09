@@ -288,7 +288,8 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .trend-value{ font-size:clamp(.80rem,2.3vh,4.0rem); letter-spacing:.5px; line-height:1.05; white-space:normal; overflow:hidden; text-overflow:ellipsis; text-align:center !important;}
 
 .closed-none{color:var(--ops-green)}
-.closed-unknown{color:var(--warning)}
+.closed-unconfirmed{color:var(--muted,#9aa7b5)}
+.closed-open{color:var(--warning)}
 .closed-active{color:var(--closed);animation:blink 1s step-start infinite}
 .runway-closure-source{color:var(--closed);font:inherit;animation:none}
 .runway-closure-source[hidden]{display:none}
@@ -1428,7 +1429,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
         </div>
         <div class="ops-box">
           <div class="ops-label">RWY CLSD <span id="closedRwySource" class="runway-closure-source" hidden></span></div>
-          <div id="closedRwy" class="ops-value closed-unknown" aria-describedby="closedRwyNote">--</div>
+          <div id="closedRwy" class="ops-value closed-unconfirmed" aria-describedby="closedRwyNote">--</div>
           <small id="closedRwyNote" class="runway-closure-note" hidden></small>
         </div>
       </div>
@@ -2598,19 +2599,10 @@ function setClosedRunwayDisplay(data){
   source.textContent=sourceLabel;
   source.hidden=!sourceLabel;
   el.className="ops-value";
-  if(closed==="UNKNOWN"){
-    el.classList.add("closed-unknown");
-    el.textContent="UNKNOWN";
-  }else if(closed==="OPEN"){
-    el.classList.add("closed-unknown");
-    el.textContent="OPEN";
-  }else if(closed==="NONE"){
-    el.classList.add("closed-none");
-    el.textContent="NONE";
-  }else{
-    el.classList.add("closed-active");
-    el.textContent=closed;
-  }
+  const tone=closed==="NONE"?"closed-none":closed==="OPEN"?"closed-open":
+    closed==="NONE REPORTED"||closed==="--"?"closed-unconfirmed":"closed-active";
+  el.classList.add(tone);
+  el.textContent=closed;
   note.textContent=detail;
   note.hidden=!detail;
   note.dataset.disagreement=String(disagreement);
@@ -2637,14 +2629,16 @@ function resolveRunwayClosureSummary(data){
   ]);
   const reopenedByAtis=toPairs(atisDeclared("OPEN|REOPENED"));
   const notamByPair=new Map();
-  const notamsUsable=Array.isArray(data.runwayClosureNotams)&&
-    String(data.milNotamFetchStatus||"OK").toUpperCase()==="OK";
+  const hasNotamList=Array.isArray(data.runwayClosureNotams);
+  const notamsUsable=hasNotamList&&String(data.milNotamFetchStatus||"").toUpperCase()==="OK";
   const now=getBoardNow().getTime();
   const notamAge=(now-(parseUpdatedZ(String(data.milNotamUpdatedZ||""))?.getTime()??NaN))/60000;
   const notamSource=String(data.milNotamSource||"");
-  const canReopen=observed!==null&&now>=observed&&now-observed<60*60000&&
-    String(data.atisFetchStatus||"").toUpperCase()==="OK"&&data.lastKnownGoodUsed?.atis!==true&&
-    notamsUsable&&notamAge>=-5&&notamAge<=90&&!!notamSource&&!/CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(notamSource);
+  const currentNotams=notamsUsable&&notamAge>=-5&&notamAge<=90&&
+    Boolean(notamSource)&&!/CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(notamSource);
+  const currentAtis=observed!==null&&now>=observed&&now-observed<60*60000&&
+    String(data.atisFetchStatus||"").toUpperCase()==="OK"&&data.lastKnownGoodUsed?.atis!==true;
+  const canReopen=currentAtis&&currentNotams;
   const records=filterInactiveNotamRecords(data.runwayClosureNotams,collectInactiveNotamTargets(data));
   const closurePattern=new RegExp(String.raw`\b(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*[/,]\s*`+endCode+String.raw`)*)\s+(?:CLSD|CLOSED)\b`);
   for(const item of splitNotamsByState(records).current){
@@ -2675,11 +2669,20 @@ function resolveRunwayClosureSummary(data){
     }
   }
   const sourceLabel=["ATIS","NOTAM"].filter(source=>sources.has(source)).join(" + ");
-  const detail=[atisClosures.size&&!atisNow?"ATIS NOT CURRENT":"",
+  // A current NOTAM list is enough when ATIS is stale or missing. A partial
+  // report can say what it reports, but must not look like an all-clear.
+  const retainedNotams=hasNotamList&&Number.isFinite(notamAge)&&notamAge>=-5&&Boolean(notamSource);
+  const retainedAtis=atisState.mode!=="unavailable";
+  const emptyState=reopened.length?"OPEN":currentNotams?"NONE":
+    retainedAtis||retainedNotams?"NONE REPORTED":"--";
+  const fallback=closed.size||reopened.length?"":currentNotams?
+    (currentAtis?"":"NOTAM ONLY · ATIS NOT CURRENT"):
+    currentAtis?"ATIS ONLY · NOTAM NOT CURRENT":
+    retainedAtis||retainedNotams?"LATEST REPORTS · DATA NOT CURRENT":"NO USABLE ATIS OR NOTAM DATA";
+  const detail=[atisClosures.size&&!atisNow?"ATIS NOT CURRENT":"",fallback,
     ...reopened.map(pair=>`${pair}: OPEN PER ATIS · NOTAM CLSD`)].filter(Boolean).join(" | ");
   return {
-    closed:closed.size?pairs.filter(pair=>closed.has(pair)).join(" · "):
-      !atisNow||!notamsUsable?"UNKNOWN":reopened.length?"OPEN":"NONE",
+    closed:closed.size?pairs.filter(pair=>closed.has(pair)).join(" · "):emptyState,
     sourceLabel,
     detail,
     disagreement:reopened.length>0,
@@ -4046,7 +4049,7 @@ async function loadWeatherJson({resetCountdown=true}={}){
     setObservationAge(null);
     setAtisRunwayDisplay("arrRwy",{},"arrRunways","atisReportedArrRunways","arrival");
     setAtisRunwayDisplay("depRwy",{},"depRunways","atisReportedDepRunways","departure");
-    document.getElementById("closedRwy").textContent="--";
+    setClosedRunwayDisplay({});
     setAtisFlowDisplay({});
     if(document.getElementById("wind"))document.getElementById("wind").textContent="--";
     if(document.getElementById("tempDp"))document.getElementById("tempDp").textContent="--";

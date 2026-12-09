@@ -65,7 +65,7 @@ test('cancellations, expired and future closures do not count',()=>{
     notice('RWY 18C/36C CLSD',{number:'12/118',effectiveStart:'202612081700'}),
   ]});
   assert.equal(result.closed,'NONE');
-  assert.equal(summary({runwayClosureNotams:null}).closed,'UNKNOWN');
+  assert.equal(summary({runwayClosureNotams:null}).closed,'NONE REPORTED');
 });
 
 test('heading source distinguishes ATIS-only, both, and no closure',()=>{
@@ -93,4 +93,32 @@ test('with a live older NOTAM, exact age keeps an ATIS reopening through 59:59 o
     now=Date.parse('2026-12-08T16:54:00Z');
     assert.equal(summary(data).closed,'18L/36R · 09/27');
   }finally { now=save; }
+});
+
+test('a fresh NOTAM list remains usable when ATIS ages past 60 minutes',()=>{
+  const save=now;
+  try {
+    now=Date.parse('2026-12-08T16:54:00Z');
+    assert.deepEqual(summary({runwayClosureNotams:[]}),{
+      closed:'NONE',sourceLabel:'',detail:'NOTAM ONLY · ATIS NOT CURRENT',disagreement:false,
+    });
+    assert.equal(summary().closed,'18L/36R · 09/27');
+    assert.equal(summary({atisText:'',atisReportedLetter:'',runwayClosureNotams:[]}).closed,'NONE');
+  }finally {now=save;}
+});
+
+test('ATIS or retained reports without a verified NOTAM list do not show green NONE',()=>{
+  for(const overrides of [
+    {runwayClosureNotams:null},
+    {milNotamFetchStatus:'FAILED',runwayClosureNotams:[]},
+    {milNotamSource:'CACHE',runwayClosureNotams:[]},
+    {milNotamUpdatedZ:'2026-12-08T15:00:00Z',runwayClosureNotams:[]},
+  ])assert.equal(summary(overrides).closed,'NONE REPORTED');
+  assert.equal(summary({milNotamFetchStatus:'FAILED',atisSourceIsCurrent:false}).closed,'18L/36R · 09/27');
+});
+
+test('a cold start without either source shows a dash, not an all-clear',()=>{
+  assert.deepEqual({...context.summary({})},{
+    closed:'--',sourceLabel:'',detail:'NO USABLE ATIS OR NOTAM DATA',disagreement:false,
+  });
 });

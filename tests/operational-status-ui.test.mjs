@@ -475,12 +475,12 @@ test("AHAS footer keeps cached, stale, malformed, and failed data non-green", ()
   assert.equal(state({ bwcFetchStatus: "INVALID_RISK_PAYLOAD" }).status, "WARN");
 });
 
-test("unknown runway state is amber and does not use the flashing closure class", () => {
-  assert.match(indexHtml, /\.closed-unknown\{color:var\(--warning\)\}/);
-  assert.match(
-    sourceBetween("function setClosedRunwayDisplay", "function formatAhasBwcDateTime"),
-    /closed==="UNKNOWN"[\s\S]*classList\.add\("closed-unknown"\)[\s\S]*textContent="UNKNOWN"/,
-  );
+test("closure fallback is neutral and never renders UNKNOWN or flashes", () => {
+  assert.match(indexHtml, /\.closed-unconfirmed\{color:var\(--muted,#9aa7b5\)\}/);
+  const renderer=sourceBetween("function setClosedRunwayDisplay", "function resolveRunwayClosureSummary");
+  assert.match(renderer, /closed==="NONE"\?"closed-none"/);
+  assert.match(renderer, /closed==="NONE REPORTED"\|\|closed==="--"\?"closed-unconfirmed":"closed-active"/);
+  assert.doesNotMatch(renderer, /UNKNOWN/);
 });
 
 test("live BWC keeps source time visible and delegates age updates to the board clock", () => {
