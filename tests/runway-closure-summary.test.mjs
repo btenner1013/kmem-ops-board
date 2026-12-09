@@ -100,7 +100,7 @@ test('a fresh NOTAM list remains usable when ATIS ages past 60 minutes',()=>{
   try {
     now=Date.parse('2026-12-08T16:54:00Z');
     assert.deepEqual(summary({runwayClosureNotams:[]}),{
-      closed:'NONE',sourceLabel:'',detail:'NOTAM ONLY · ATIS NOT CURRENT',disagreement:false,
+      closed:'NONE',sourceLabel:'',detail:'',disagreement:false,
     });
     assert.equal(summary().closed,'18L/36R · 09/27');
     assert.equal(summary({atisText:'',atisReportedLetter:'',runwayClosureNotams:[]}).closed,'NONE');

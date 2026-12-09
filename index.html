@@ -2675,8 +2675,7 @@ function resolveRunwayClosureSummary(data){
   const retainedAtis=atisState.mode!=="unavailable";
   const emptyState=reopened.length?"OPEN":currentNotams?"NONE":
     retainedAtis||retainedNotams?"NONE REPORTED":"--";
-  const fallback=closed.size||reopened.length?"":currentNotams?
-    (currentAtis?"":"NOTAM ONLY · ATIS NOT CURRENT"):
+  const fallback=closed.size||reopened.length||currentNotams?"":
     currentAtis?"ATIS ONLY · NOTAM NOT CURRENT":
     retainedAtis||retainedNotams?"LATEST REPORTS · DATA NOT CURRENT":"NO USABLE ATIS OR NOTAM DATA";
   const detail=[atisClosures.size&&!atisNow?"ATIS NOT CURRENT":"",fallback,
