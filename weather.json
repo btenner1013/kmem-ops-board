@@ -9,16 +9,16 @@
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-10T19:54:00Z",
-  "metarAgeMinutes": 22,
+  "metarAgeMinutes": 32,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-10T19:54:00Z",
-  "atisAgeMinutes": 22,
+  "atisAgeMinutes": 32,
   "atisReportIdentity": "H:1954Z",
-  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
+  "atisSelectedSource": "ATIS_INFO_API",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
@@ -30,8 +30,7 @@
       "identity": "H:1954Z",
       "observedZ": "2026-12-10T19:54:00Z",
       "sources": [
-        "ATIS_INFO_API",
-        "ATIS_RELAY"
+        "ATIS_INFO_API"
       ]
     }
   ],
@@ -132,7 +131,7 @@
   "tafTrend": "WX ALERT | NONE",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-10 20:12:00.000",
+  "bwcUpdatedZ": "2026-12-10 20:24:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "MODERATE",
   "bwcBamRisk": "LOW",
@@ -147,7 +146,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-10T20:16:00Z",
+  "bwcLatestAttemptZ": "2026-12-10T20:26:05Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -158,7 +157,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-10 20:16:04Z",
+  "milNotamUpdatedZ": "2026-12-10 20:26:08Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -195,37 +194,12 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-10 20:16:04Z",
+  "milNotamAttemptZ": "2026-12-10 20:26:08Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
-  "runwayClosureNotams": [
-    {
-      "number": "12/152",
-      "classification": "RWY_CLOSURE",
-      "severity": "red",
-      "text": "RWY 18C/36C CLSD",
-      "displayText": "RWY 18C/36C CLSD",
-      "effectiveStart": "202612101404",
-      "effectiveEnd": "202612102030",
-      "lastUpdated": "2026-12-10T14:07:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "RWY 18C/36C CLSD EXC XNG AT TWY C7, B, L, P, R"
-    }
-  ],
-  "runwayClosureNotamCount": 1,
+  "runwayClosureNotams": [],
+  "runwayClosureNotamCount": 0,
   "constructionStatusNotams": [
-    {
-      "number": "12/144",
-      "classification": "CONST_AFLD_STATUS",
-      "severity": "green",
-      "text": "TWY C, B, S WIP ELECTRICAL REPAIRS",
-      "displayText": "TWY C, B, S WIP ELECTRICAL REPAIRS",
-      "effectiveStart": "202612101400",
-      "effectiveEnd": "202612102030",
-      "lastUpdated": "2026-12-09T21:59:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "TWY C, B, S WIP ELECTRICAL REPAIRS"
-    },
     {
       "number": "12/143",
       "classification": "CONST_AFLD_STATUS",
@@ -239,44 +213,8 @@
       "rawText": "TWY A BTN TWY N AND TWY C WIP CONST ADJ NORTH SIDE"
     }
   ],
-  "constructionStatusNotamCount": 2,
+  "constructionStatusNotamCount": 1,
   "taxiRestrictionNotams": [
-    {
-      "number": "12/154",
-      "classification": "TAXI_ROUTE_RESTR",
-      "severity": "green",
-      "text": "TWY C1, C2, C3, C4, C5, C6, S6, S7, TWY H BTN TWY J AND TWY S, TWY E BTN TWY C AND TWY S, TWY K BTN TWY C AND TWY S, TWY D BTN TWY C AND TWY S CLSD",
-      "displayText": "TWY C1, C2, C3, C4, C5, C6, S6, S7, TWY H BTN TWY J AND TWY S, TWY E BTN TWY C AND TWY S, TWY K BTN TWY C AND TWY S, TWY D BTN TWY C AND TWY S CLSD",
-      "effectiveStart": "202612101406",
-      "effectiveEnd": "202612102030",
-      "lastUpdated": "2026-12-10T14:12:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "TWY C1, C2, C3, C4, C5, C6, S6, S7, TWY H BTN TWY J AND TWY S, TWY E BTN TWY C AND TWY S, TWY K BTN TWY C AND TWY S, TWY D BTN TWY C AND TWY S CLSD"
-    },
-    {
-      "number": "12/153",
-      "classification": "TAXI_ROUTE_RESTR",
-      "severity": "green",
-      "text": "TWY C BTN TWY L AND TWY C7 CLSD",
-      "displayText": "TWY C BTN TWY L AND TWY C7 CLSD",
-      "effectiveStart": "202612101530",
-      "effectiveEnd": "202612102030",
-      "lastUpdated": "2026-12-10T14:07:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "TWY C BTN TWY L AND TWY C7 CLSD"
-    },
-    {
-      "number": "12/152",
-      "classification": "TAXI_ROUTE_RESTR",
-      "severity": "red",
-      "text": "RWY 18C/36C CLSD EXC XNG AT TWY C7, B, L, P, R",
-      "displayText": "RWY 18C/36C CLSD EXC XNG AT TWY C7, B, L, P, R",
-      "effectiveStart": "202612101404",
-      "effectiveEnd": "202612102030",
-      "lastUpdated": "2026-12-10T14:07:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "RWY 18C/36C CLSD EXC XNG AT TWY C7, B, L, P, R"
-    },
     {
       "number": "M0042/26",
       "classification": "TAXI_ROUTE_RESTR",
@@ -290,14 +228,14 @@
       "rawText": "MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED."
     }
   ],
-  "taxiRestrictionNotamCount": 4,
-  "allFeedsUpdatedZ": "2026-12-10 20:15Z",
+  "taxiRestrictionNotamCount": 1,
+  "allFeedsUpdatedZ": "2026-12-10 20:25Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-10 20:15:47Z"
+    "lastWorkflowTimestampZ": "2026-12-10 20:25:47Z"
   }
 }
