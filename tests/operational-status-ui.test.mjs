@@ -475,6 +475,11 @@ test("AHAS footer keeps cached, stale, malformed, and failed data non-green", ()
   assert.equal(state({ bwcFetchStatus: "INVALID_RISK_PAYLOAD" }).status, "WARN");
 });
 
+test("RWY CLSD heading does not render a source label", () => {
+  assert.match(indexHtml, /<div class="ops-label">RWY CLSD<\/div>/);
+  assert.doesNotMatch(indexHtml, /closedRwySource|runway-closure-source/);
+});
+
 test("closure fallback is neutral and never renders UNKNOWN or flashes", () => {
   assert.match(indexHtml, /\.closed-unconfirmed\{color:var\(--muted,#9aa7b5\)\}/);
   const renderer=sourceBetween("function setClosedRunwayDisplay", "function resolveRunwayClosureSummary");
