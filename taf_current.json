@@ -11,14 +11,6 @@
       "raw": "TAF AGGH 110525Z 1106/1206 05006KT 9999 SCT018 FM110900 VRB03KT 9999 FEW016"
     },
     {
-      "station": "ANYN",
-      "issueTime": "2026-12-10T21:50:00Z",
-      "validTimeFrom": "2026-12-11T00:00:00Z",
-      "validTimeTo": "2026-12-12T00:00:00Z",
-      "variant": "",
-      "raw": "TAF ANYN 102150Z 1100/1124 02006KT 9999 FEW020 FM110500 02008KT 9999 -SHRA SCT018 SCT040 T 30 28 27 26 Q 1010 1008 1009 1010"
-    },
-    {
       "station": "BGAA",
       "issueTime": "2026-12-11T09:08:00Z",
       "validTimeFrom": "2026-12-11T09:00:00Z",
@@ -1849,6 +1841,14 @@
       "validTimeTo": "2026-12-11T15:00:00Z",
       "variant": "",
       "raw": "TAF EDAC 110800Z 1109/1115 27013KT 9999 SCT025 TEMPO 1112/1115 2000 SHRASN BKN008CB"
+    },
+    {
+      "station": "EDAH",
+      "issueTime": "2026-12-11T09:41:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
+      "validTimeTo": "2026-12-11T18:00:00Z",
+      "variant": "",
+      "raw": "TAF EDAH 110941Z 1110/1118 28008KT 9999 SCT006 TEMPO 1110/1116 3000 -SNRA BKN006"
     },
     {
       "station": "EDBC",
@@ -3852,11 +3852,11 @@
     },
     {
       "station": "ESGP",
-      "issueTime": "2026-12-11T08:30:00Z",
+      "issueTime": "2026-12-11T09:51:00Z",
       "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-11T18:00:00Z",
-      "variant": "",
-      "raw": "TAF ESGP 110830Z 1109/1118 05006KT CAVOK PROB40 1109/1111 BKN012"
+      "variant": "AMD",
+      "raw": "TAF AMD ESGP 110951Z 1109/1118 35006KT CAVOK PROB40 1109/1111 BKN009"
     },
     {
       "station": "ESGT",
@@ -3892,11 +3892,11 @@
     },
     {
       "station": "ESMQ",
-      "issueTime": "2026-12-11T08:30:00Z",
+      "issueTime": "2026-12-11T09:51:00Z",
       "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-11T16:00:00Z",
-      "variant": "",
-      "raw": "TAF ESMQ 110830Z 1109/1116 33005KT CAVOK PROB40 1109/1111 BKN013"
+      "variant": "AMD",
+      "raw": "TAF AMD ESMQ 110951Z 1109/1116 35008KT CAVOK PROB40 1109/1111 BKN009"
     },
     {
       "station": "ESMS",
@@ -3916,11 +3916,11 @@
     },
     {
       "station": "ESMX",
-      "issueTime": "2026-12-11T08:30:00Z",
+      "issueTime": "2026-12-11T09:51:00Z",
       "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-11T18:00:00Z",
-      "variant": "",
-      "raw": "TAF ESMX 110830Z 1109/1118 27003KT CAVOK PROB40 1110/1115 BKN012 BECMG 1113/1115 33010KT"
+      "variant": "AMD",
+      "raw": "TAF AMD ESMX 110951Z 1109/1118 33008KT 9999 SCT009 PROB40 1109/1118 BKN007"
     },
     {
       "station": "ESNG",
@@ -6084,11 +6084,11 @@
     },
     {
       "station": "KATL",
-      "issueTime": "2026-12-11T08:12:00Z",
-      "validTimeFrom": "2026-12-11T08:00:00Z",
+      "issueTime": "2026-12-11T09:52:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
       "validTimeTo": "2026-12-12T12:00:00Z",
       "variant": "",
-      "raw": "TAF KATL 110812Z 1108/1212 29015G25KT P6SM SCT035 BKN050 FM111000 30014G24KT P6SM FEW035 SCT050 FM111500 30012G20KT P6SM SKC FM112200 29009KT P6SM SKC"
+      "raw": "TAF KATL 110952Z 1110/1212 30014G22KT P6SM FEW045 FM111500 30012G20KT P6SM SKC FM112200 29009KT P6SM SKC"
     },
     {
       "station": "KATW",
@@ -6140,11 +6140,11 @@
     },
     {
       "station": "KAVL",
-      "issueTime": "2026-12-11T05:37:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
+      "issueTime": "2026-12-11T09:46:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "",
-      "raw": "TAF KAVL 110537Z 1106/1206 33008G18KT P6SM FEW024 SCT030 BKN040 PROB30 1106/1109 6SM -RA BR SCT020 BKN030 FM110900 33014G27KT P6SM VCSH FEW030 SCT040 FM111200 33015G29KT P6SM SCT045 FM111800 33012G21KT P6SM SKC FM112300 34006KT P6SM SKC"
+      "raw": "TAF KAVL 110946Z 1110/1206 33008KT P6SM OVC035 FM111100 33012G22KT P6SM BKN035 FM111300 33015G27KT P6SM SCT040 FM111800 33012G21KT P6SM SKC FM112300 34006KT P6SM SKC"
     },
     {
       "station": "KAVP",
@@ -6316,11 +6316,11 @@
     },
     {
       "station": "KBGR",
-      "issueTime": "2026-12-11T09:05:00Z",
-      "validTimeFrom": "2026-12-11T09:00:00Z",
+      "issueTime": "2026-12-11T09:45:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "",
-      "raw": "TAF KBGR 110905Z 1109/1206 VRB03KT 6SM BR BKN007 FM111400 03005KT P6SM BKN035"
+      "raw": "TAF KBGR 110945Z 1110/1206 VRB03KT 6SM BR SCT007 FM111400 03005KT P6SM BKN035"
     },
     {
       "station": "KBHB",
@@ -10044,11 +10044,11 @@
     },
     {
       "station": "KONP",
-      "issueTime": "2026-12-11T09:07:00Z",
-      "validTimeFrom": "2026-12-11T09:00:00Z",
+      "issueTime": "2026-12-11T09:55:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "",
-      "raw": "TAF KONP 110907Z 1109/1206 29014G22KT P6SM -SHRA SCT002 SCT020 OVC030 FM111200 30010G20KT P6SM -SHRA SCT015 OVC045"
+      "raw": "TAF KONP 110955Z 1110/1206 29015G23KT P6SM -SHRA FEW002 OVC035 FM111200 30010G20KT P6SM -SHRA SCT015 OVC045"
     },
     {
       "station": "KONT",
@@ -11715,14 +11715,6 @@
       "raw": "TAF KWRB 110300Z 1103/1209 27010G20KT 9999 SCT025 BKN100 QNH2996INS BECMG 1122/1123 VRB06KT 9999 FEW040 QNH3016INS TX11/1120Z TN07/1113Z LAST NO AMDS AFT 1103 NEXT 1111"
     },
     {
-      "station": "KWRI",
-      "issueTime": "2026-12-11T02:00:00Z",
-      "validTimeFrom": "2026-12-11T02:00:00Z",
-      "validTimeTo": "2026-12-12T08:00:00Z",
-      "variant": "",
-      "raw": "TAF KWRI 110200Z 1102/1208 VRB06KT 9999 VCSH SCT030 BKN080 QNH2960INS BECMG 1106/1107 VRB06KT 9999 -SHRA BKN030 OVC080 QNH2959INS BECMG 1109/1110 31010KT 9999 VCSH BKN015 OVC060 QNH2960INS TEMPO 1115/1117 4800 -SHRA BKN010 OVC020 BECMG 1118/1119 31010G15KT 9999 NSW SCT030 BKN080 QNH2967INS BECMG 1201/1202 29012G18KT 9999 BKN050 QNH2988INS TX10/1120Z TN05/1112Z"
-    },
-    {
       "station": "KWRL",
       "issueTime": "2026-12-11T05:20:00Z",
       "validTimeFrom": "2026-12-11T06:00:00Z",
@@ -12476,11 +12468,11 @@
     },
     {
       "station": "LFBU",
-      "issueTime": "2026-12-11T05:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
+      "issueTime": "2026-12-11T09:45:00Z",
+      "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF LFBU 110500Z 1106/1206 30005KT 9999 SCT020 BKN035 PROB40 TEMPO 1106/1109 2500 BR BKN003 TEMPO 1110/1120 4500 -RA BKN006 PROB40 TEMPO 1116/1120 2000 SHRA BKN015TCU BECMG 1120/1122 2000 BR BKN002 TEMPO 1200/1206 0500 FG VV///"
+      "variant": "AMD",
+      "raw": "TAF AMD LFBU 110945Z 1109/1206 30005KT 9999 SCT020 BKN035 PROB40 TEMPO 1109/1120 4500 -RA BKN006 PROB40 TEMPO 1116/1120 2000 SHRA BKN015TCU BECMG 1120/1122 2000 BR BKN002 TEMPO 1200/1206 0500 FG VV///"
     },
     {
       "station": "LFBY",
@@ -13009,6 +13001,14 @@
       "validTimeTo": "2026-12-12T09:00:00Z",
       "variant": "",
       "raw": "TAF LFTW 110800Z 1109/1209 34012KT 9999 FEW040 PROB30 TEMPO 1112/1117 34015G25KT PROB40 TEMPO 1205/1209 35015G25KT"
+    },
+    {
+      "station": "LFVP",
+      "issueTime": "2026-12-11T09:00:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
+      "validTimeTo": "2026-12-11T18:00:00Z",
+      "variant": "",
+      "raw": "TAF LFVP 110900Z 1110/1118 16005KT 9999 SCT020 OVC100 TEMPO 1110/1112 BKN020 BECMG 1110/1112 11015KT BECMG 1112/1115 09025KT 2000 -SHRA BR BKN020 BECMG 1116/1118 06025G35KT 1300 SNRA BR SCT006 BKN015"
     },
     {
       "station": "LGAD",
@@ -13964,11 +13964,11 @@
     },
     {
       "station": "LOWI",
-      "issueTime": "2026-12-11T05:15:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
+      "issueTime": "2026-12-11T09:45:00Z",
+      "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF LOWI 110515Z 1106/1206 28007KT 8000 FEW003 SCT012 BKN040 TX04/1107Z TN01/1206Z TEMPO 1106/1107 1500 -RA BR FEW003 BKN011 TEMPO 1107/1112 08008KT 1500 SNRA VV003 PROB30 TEMPO 1112/1117 0900 -SNRA BCFG BKN011 PROB40 TEMPO 1120/1206 1200 -SN BCFG BKN011"
+      "variant": "AMD",
+      "raw": "TAF AMD LOWI 110945Z 1109/1206 28007KT 8000 FEW005 SCT010 BKN020 TX04/1115Z TN02/1206Z TEMPO 1109/1113 08008KT 1200 SHRASN VV005 PROB40 TEMPO 1113/1116 2000 -SNRA BR BKN010 PROB40 TEMPO 1119/1206 1000 -SN BKN009"
     },
     {
       "station": "LOWK",
@@ -15131,70 +15131,6 @@
       "raw": "TAF MBPV 110515Z 1106/1206 12007KT 9999 FEW020 SCT035 BECMG 1115/1117 VRB02KT FM112300 04010KT 9999 SCT020 BKN040"
     },
     {
-      "station": "MDBH",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDBH 110400Z 1106/1206 00000KT 9999 FEW020 BECMG 1111/1113 27008KT"
-    },
-    {
-      "station": "MDCY",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDCY 110400Z 1106/1206 00000KT 9999 FEW017 BECMG 1107/1109 07008KT"
-    },
-    {
-      "station": "MDJB",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDJB 110400Z 1106/1206 00000KT 9999 FEW016 SCT070 BECMG 1113/1115 03005KT FM 111800 18010KT 9999 SCT020"
-    },
-    {
-      "station": "MDLR",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDLR 110400Z 1106/1206 00000KT 9999 FEW018 SCT300 BECMG 1112/1114 VRB03KT"
-    },
-    {
-      "station": "MDPC",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDPC 110400Z 1106/1206 10006KT 9999 SCT018 BECMG 1107/1109 00000KT"
-    },
-    {
-      "station": "MDPP",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDPP 110400Z 1106/1206 00000KT 9999 FEW016"
-    },
-    {
-      "station": "MDSD",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDSD 110400Z 1106/1206 04006KT 9999 FEW018 BECMG 1117/1119 14010KT"
-    },
-    {
-      "station": "MDST",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF MDST 110400Z 1106/1206 12004KT 9999 FEW014 TEMPO 1109/1113 3000 BR BKN010"
-    },
-    {
       "station": "MGGT",
       "issueTime": "2026-12-11T05:00:00Z",
       "validTimeFrom": "2026-12-11T06:00:00Z",
@@ -15708,11 +15644,11 @@
     },
     {
       "station": "MMTJ",
-      "issueTime": "2026-12-11T08:51:00Z",
+      "issueTime": "2026-12-11T09:45:00Z",
       "validTimeFrom": "2026-12-11T06:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "COR",
-      "raw": "TAF COR MMTJ 110851Z 1106/1206 00000KT P6SM SKC TX21/1120Z TN10/1112Z FM111500 12005KT P6SM SKC FM112000 24010KT P6SM SKC FM120300 22005KT P6SM SCT020 BKN050"
+      "raw": "TAF COR MMTJ 110945Z 1106/1206 12007KT P6SM SKC TX21/1120Z TN10/1112Z FM112000 24010KT P6SM SKC FM120500 22005KT P6SM SCT020 BKN050"
     },
     {
       "station": "MMTL",
@@ -16675,14 +16611,6 @@
       "raw": "TAF OKKK 110500Z 1106/1212 34010G22KT 7000 NSC"
     },
     {
-      "station": "OLBA",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF OLBA 110400Z 1106/1206 23018KT 7000 -RA BKN025 TX19/1111Z TN13/1202Z TEMPO 1106/1112 RA BECMG 1112/1115 29015KT 8000 SCT025 BECMG 1200/1203 02010KT"
-    },
-    {
       "station": "OMAA",
       "issueTime": "2026-12-11T05:00:00Z",
       "validTimeFrom": "2026-12-11T06:00:00Z",
@@ -17140,11 +17068,11 @@
     },
     {
       "station": "PAKT",
-      "issueTime": "2026-12-11T05:20:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
+      "issueTime": "2026-12-11T09:53:00Z",
+      "validTimeFrom": "2026-12-11T10:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "",
-      "raw": "TAF PAKT 110520Z 1106/1206 16004KT P6SM SCT025 BKN035 TEMPO 1106/1110 3SM -RASN OVC025 FM111200 30003KT P6SM OVC025 PROB30 1112/1118 3SM -RASN OVC015 FM111800 VRB03KT P6SM OVC020 AMD LTD TO CLD VIS AND WIND 1106/1115"
+      "raw": "TAF PAKT 110953Z 1110/1206 16004KT P6SM SCT025 BKN035 TEMPO 1110/1112 1/4SM FG VV002 FM111200 30003KT P6SM OVC025 PROB30 1112/1118 3SM -RASN OVC015 FM111800 VRB03KT P6SM OVC020 AMD LTD TO CLD VIS AND WIND 1110/1115"
     },
     {
       "station": "PAKW",
@@ -17313,14 +17241,6 @@
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "",
       "raw": "TAF PGSN 110522Z 1106/1206 07020G30KT P6SM VCSH SCT018 SCT040 FM110900 07017G25KT P6SM VCSH SCT018 SCT040 FM120000 07019G28KT P6SM VCSH SCT020 SCT040"
-    },
-    {
-      "station": "PGUA",
-      "issueTime": "2026-12-11T02:00:00Z",
-      "validTimeFrom": "2026-12-11T02:00:00Z",
-      "validTimeTo": "2026-12-12T08:00:00Z",
-      "variant": "",
-      "raw": "TAF PGUA 110200Z 1102/1208 08015G25KT 9999 BKN015 QNH2993INS TEMPO 1114/1118 8000 -SHRA BKN009 TX29/1102Z TN26/1116Z"
     },
     {
       "station": "PGUM",
@@ -19379,62 +19299,6 @@
       "raw": "TAF SUSO 110530Z 1106/1206 22005KT 9999 FEW020 TX31/1118Z TN17/1109Z BECMG 1112/1114 05010KT PROB30 TEMPO 1112/1118 5000 RA SCT030 BKN050"
     },
     {
-      "station": "SVBC",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVBC 110400Z 1106/1206 00000KT 9999 FEW010 TX36/1118Z TN25/1107Z TEMPO 1106/1110 CAVOK FM111000 00000KT 9999 FEW010"
-    },
-    {
-      "station": "SVJC",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVJC 110400Z 1106/1206 08004KT 9999 FEW013 TX37/1119Z TN25/1107Z TEMPO 1106/1110 CAVOK FM111000 07003KT 9999 FEW013"
-    },
-    {
-      "station": "SVMC",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVMC 110400Z 1106/1206 00000KT 9999 SCT013 TX36/1119Z TN25/1108Z TEMPO 1106/1110 9000 DZ SCT013 SCT040"
-    },
-    {
-      "station": "SVMG",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVMG 110400Z 1106/1206 09004KT 9999 FEW010 TX36/1118Z N24/1108Z TEMPO 1106/1110 CAVOK FM111000 08003KT 9999 FEW010"
-    },
-    {
-      "station": "SVMI",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVMI 110400Z 1106/1206 00000KT 9999 FEW016 TX34/1118Z TN24/1108Z TEMPO 1106/1110 CAVOK FM111000 00000KT 9999 FEW016"
-    },
-    {
-      "station": "SVPR",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVPR 110400Z 1106/1206 00000KT 9999 SCT013 TX35/1119Z TN24/1108Z TEMPO 1106/1110 CAVOK FM111000 00000KT 9999 FEW013"
-    },
-    {
-      "station": "SVSA",
-      "issueTime": "2026-12-11T04:00:00Z",
-      "validTimeFrom": "2026-12-11T06:00:00Z",
-      "validTimeTo": "2026-12-12T06:00:00Z",
-      "variant": "",
-      "raw": "TAF SVSA 110400Z 1106/1206 00000KT 9999 SCT013 TX30/1119Z TN17/1108Z TEMPO 1106/1110 9000 -DZ SCT010 SCT020"
-    },
-    {
       "station": "SYCJ",
       "issueTime": "2026-12-11T05:00:00Z",
       "validTimeFrom": "2026-12-11T06:00:00Z",
@@ -20212,11 +20076,11 @@
     },
     {
       "station": "UNKL",
-      "issueTime": "2026-12-11T08:08:00Z",
+      "issueTime": "2026-12-11T09:46:00Z",
       "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-12T09:00:00Z",
-      "variant": "",
-      "raw": "TAF UNKL 110808Z 1109/1209 16003MPS 6000 -SN BKN016"
+      "variant": "AMD",
+      "raw": "TAF AMD UNKL 110946Z 1109/1209 16003MPS 6000 -SN BKN016 TEMPO 1109/1115 0400 FZFG BKN003 BKN016"
     },
     {
       "station": "UNNT",
@@ -23020,11 +22884,11 @@
     },
     {
       "station": "YPTN",
-      "issueTime": "2026-12-11T08:52:00Z",
-      "validTimeFrom": "2026-12-11T08:00:00Z",
+      "issueTime": "2026-12-11T09:49:00Z",
+      "validTimeFrom": "2026-12-11T09:00:00Z",
       "validTimeTo": "2026-12-12T06:00:00Z",
       "variant": "AMD",
-      "raw": "TAF AMD YPTN 110852Z 1108/1206 25007KT CAVOK FM111300 33005KT CAVOK FM111900 30005KT 9999 SCT012 FM120000 30007KT CAVOK TEMPO 1108/1110 VRB35G50KT 0500 +TSRA BKN005 SCT050CB PROB30 TEMPO 1110/1115 VRB25G40KT 1000 TSRA BKN010 SCT050CB"
+      "raw": "TAF AMD YPTN 110949Z 1109/1206 25007KT CAVOK FM111300 33005KT CAVOK FM111900 30005KT 9999 SCT012 FM120000 30007KT CAVOK PROB30 TEMPO 1110/1115 VRB25G40KT 1000 TSRA BKN010 SCT060CB"
     },
     {
       "station": "YPWR",
