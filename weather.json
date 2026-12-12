@@ -1,22 +1,22 @@
 {
-  "metar": "METAR KMEM 122154Z 16011KT 10SM BKN044 OVC055 15/12 A2991 RMK AO2 RAE47 SLP125 P0006 T01500122 $",
+  "metar": "METAR KMEM 122254Z 16013KT 8SM -RA SCT038 BKN046 OVC055 14/12 A2992 RMK AO2 RAB2156 SLP130 P0002 T01440122 $",
   "taf": "TAF KMEM 122049Z 1221/1324 17017G24KT P6SM VCSH OVC080 \n  TEMPO 1221/1224 5SM -SHRA BKN025 OVC070 \n  FM130000 17014G23KT 5SM -SHRA SCT015 BKN025 WS020/18040KT \n  FM130300 17015G23KT 5SM -SHRA OVC015 WS020/21040KT \n  FM130800 17011G20KT 5SM -SHRA BKN008 OVC012 \n  FM131400 09008KT 4SM -SHRA BR OVC005",
   "atisText": "MEM ATIS INFO U 2254Z. 16013KT 8SM -RA SCT038 BKN046 OVC055 14/12 A2992 (TWO NINER NINER TWO). ILS APCH IN USE RY 18L, 18R. SIMUL DEPS IN USE RY 18R 18C 18L. NOTICE TO AIRMEN. RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 27 CONDITION CODES, , 5 , , 5 , , 5 , AT 2050Z, RWY 18R CONDITION CODES, , 5 , , 5 , , 5 , AT 2050Z, RWY 18C CONDITION CODES, , 5 , , 5 , , 5 , AT 2050Z, RWY 18L CONDITION CODES, , 5 , , 5 , , 5 , AT 2050Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO U",
   "atisLetter": "U",
   "atisPhonetic": "UNIFORM",
   "atisDisplay": "UNIFORM",
-  "metarFetchStatus": "WARN_SOURCE",
+  "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
-  "metarObservedZ": "2026-12-12T21:54:00Z",
-  "metarAgeMinutes": 62,
+  "metarObservedZ": "2026-12-12T22:54:00Z",
+  "metarAgeMinutes": 12,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
-  "metarLiveCandidateCount": 3,
+  "metarLiveCandidateCount": 2,
   "atisObservedZ": "2026-12-12T22:54:00Z",
-  "atisAgeMinutes": 2,
+  "atisAgeMinutes": 12,
   "atisReportIdentity": "U:2254Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-12T20:05:48Z",
+  "trendReferenceTimestampZ": "2026-12-12T20:15:47Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -60,10 +60,10 @@
     "visibility": "ATIS",
     "ceiling": "ATIS"
   },
-  "metarAltimeterRaw": 29.91,
-  "metarVisibilitySm": 10.0,
-  "metarVisibilityDisplay": "10 SM",
-  "metarCeilingFt": 4400,
+  "metarAltimeterRaw": 29.92,
+  "metarVisibilitySm": 8.0,
+  "metarVisibilityDisplay": "8 SM",
+  "metarCeilingFt": 4600,
   "atisAltimeterRaw": 29.92,
   "atisVisibilitySm": 8.0,
   "atisVisibilityDisplay": "8 SM",
@@ -123,11 +123,12 @@
   "wxAlerts": [
     {
       "code": "-RA",
-      "label": "LIGHT RAIN",
+      "label": "LIGHT RAIN / LIGHT RAIN",
       "emoji": "\ud83c\udf27\ufe0f",
       "category": "rain",
       "sources": [
-        "ATIS"
+        "ATIS",
+        "METAR"
       ],
       "severity": "info",
       "displayTone": "blue",
@@ -147,11 +148,12 @@
   "wxAlertVisible": true,
   "wxPrimaryAlert": {
     "code": "-RA",
-    "label": "LIGHT RAIN",
+    "label": "LIGHT RAIN / LIGHT RAIN",
     "emoji": "\ud83c\udf27\ufe0f",
     "category": "rain",
     "sources": [
-      "ATIS"
+      "ATIS",
+      "METAR"
     ],
     "severity": "info",
     "displayTone": "blue",
@@ -172,22 +174,22 @@
   "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f -RA ATIS",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-12 22:54:00.000",
+  "bwcUpdatedZ": "2026-12-12 23:06:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "MODERATE",
   "bwcBamRisk": "LOW",
   "bwcAhasRisk": "MODERATE",
   "bwcBasedOn": "NEXRAD",
-  "bwcHeight100FtAgl": "2666",
-  "bwcUrl": "https://www.usahas.com/print.aspx?month=12&day=12&hour=22&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
-  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=12&iDay=12&iHour=22",
+  "bwcHeight100FtAgl": "2444",
+  "bwcUrl": "https://www.usahas.com/print.aspx?month=12&day=12&hour=23&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
+  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=12&iDay=12&iHour=23",
   "bwcFetchStatus": "PARSED_DIRECT_XML",
   "bwcTransportSecurity": "CA_VERIFIED_TLS",
   "bwcRetrievalRoute": "WWW_GET",
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-12T22:55:57Z",
+  "bwcLatestAttemptZ": "2026-12-12T23:06:25Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -198,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-12 22:56:00Z",
+  "milNotamUpdatedZ": "2026-12-12 23:06:29Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -235,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-12 22:56:00Z",
+  "milNotamAttemptZ": "2026-12-12 23:06:29Z",
   "ficonNotams": [
     {
       "number": "12/182",
@@ -398,13 +400,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 3,
-  "allFeedsUpdatedZ": "2026-12-12 22:55Z",
+  "allFeedsUpdatedZ": "2026-12-12 23:05Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-12 22:55:49Z"
+    "lastWorkflowTimestampZ": "2026-12-12 23:05:55Z"
   }
 }
