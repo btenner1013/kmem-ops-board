@@ -896,7 +896,7 @@ test("raw-main ATIS catch-up is background-only, noncritical, and compares again
   const loaderSource = sourceBetween("async function loadRawAtisCatchup", "async function loadWeatherJson");
   const pageLoaderSource = sourceBetween("async function loadWeatherJson", "async function loadHostStatus");
   assert.match(loaderSource, /selectAtisCatchupSnapshot\(window\.kmemWeatherData\|\|\{\},candidate\)/);
-  assert.match(loaderSource, /applyWeatherSnapshot\(candidate,\{resetCountdown:false\}\)/);
+  assert.match(loaderSource, /applyWeatherSnapshot\(candidate,\{resetCountdown:false,delivery:"repository"\}\)/);
   assert.match(loaderSource, /catch\(_error\)\{\s*return false;/);
   assert.doesNotMatch(loaderSource, /feedHealth|updateClockOffsetFromResponse|refreshRemaining\s*=/);
   assert.ok(
