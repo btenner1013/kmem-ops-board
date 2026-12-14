@@ -219,9 +219,9 @@ def log_trend(symbol):
 def fetch_url(url, attempts=2, retry_delay_seconds=1.0, timeout_seconds=30):
     """Fetch text with a light retry so one transient HTTP 500/network hiccup does not
     immediately force the board into last-known-good weather.
-    """
-    last_error = None
 
+    Single-attempt weather callers handle failures and rate limits themselves.
+    """
     for attempt in range(1, max(1, attempts) + 1):
         try:
             request = urllib.request.Request(
@@ -239,7 +239,8 @@ def fetch_url(url, attempts=2, retry_delay_seconds=1.0, timeout_seconds=30):
                 return response.read().decode("utf-8", errors="ignore")
 
         except Exception as error:
-            last_error = error
+            if attempts == 1:
+                raise
             if attempt < max(1, attempts):
                 print(f"Fetch attempt {attempt} failed for {url}: {error}; retrying...")
                 try:

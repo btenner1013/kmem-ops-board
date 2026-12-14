@@ -302,8 +302,12 @@ class MetarRecheckTests(unittest.TestCase):
         for code, headers in [(429, {}), (503, {"Retry-After": "120"}), (403, {})]:
             with self.subTest(code=code):
                 diag = {}
-                with mock.patch.object(u, "fetch_url", side_effect=u.urllib.error.HTTPError(u.KMEM_AWC_METAR_URL, code, "test", headers, None)):
-                    self.assertEqual(u.fetch_current_metar([u.KMEM_AWC_METAR_URL], self.Now.now(), diag), "")
+                error = u.urllib.error.HTTPError(u.KMEM_AWC_METAR_URL, code, "test", headers, None)
+                with mock.patch.object(u.urllib.request, "urlopen", side_effect=error) as open_url:
+                    first = u.fetch_current_metar([u.KMEM_AWC_METAR_URL], self.Now.now(), diag)
+                    self.assertEqual(first, "")
+                    self.assertEqual(u.recheck_metar_if_behind(first, self.previous, diag), "")
+                    open_url.assert_called_once()
                 self.assertFalse(diag["awcRetryAllowed"])
 
     def test_same_time_correction_wins_no_extra_wait_after_other_fetches(self):
