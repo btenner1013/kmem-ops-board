@@ -1,23 +1,23 @@
 {
-  "metar": "METAR KMEM 140154Z 06007KT 2SM RA BR BKN005 OVC009 12/12 A2986 RMK AO2 SFC VIS 3 SLP110 P0006 T01170117 $",
+  "metar": "SPECI KMEM 140244Z 05006KT 2SM -RA BR BKN004 OVC009 12/12 A2983 RMK AO2 SFC VIS 3 CIG 002V007 P0006 T01170117 $",
   "taf": "TAF KMEM 140209Z 1402/1506 06007KT 4SM -RA BR OVC005 \n  FM140900 01009KT 4SM -RA BR OVC003 \n  FM141800 33009KT 6SM -RA BR OVC005 \n  FM150400 33007KT P6SM SCT005",
-  "atisText": "MEM ATIS INFO O 0244Z SPECIAL. 05006KT 2SM -RA BR BKN004 OVC009 12/12 A2983 (TWO NINER EIGHT THREE). ILS APCH IN USE RY 36L, 36R. SIMUL DEPS IN USE RY 36L 36C 36R. NOTICE TO AIRMEN. RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 36L CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z, RWY 36C CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z, RWY 36R CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. HAZD WX INFO FOR MEM AREA AVBL FM FSS. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO O",
-  "atisLetter": "O",
-  "atisPhonetic": "OSCAR",
-  "atisDisplay": "OSCAR",
+  "atisText": "MEM ATIS INFO P 0254Z. 05006KT 2SM -RA BR OVC003 12/12 A2983 (TWO NINER EIGHT THREE). ILS APCH IN USE RY 36L, 36R. SIMUL DEPS IN USE RY 36L 36C 36R. NOTICE TO AIRMEN. RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 36L CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z, RWY 36C CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z, RWY 36R CONDITION CODES, , 5 , , 5 , , 5 , AT 0009Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. HAZD WX INFO FOR MEM AREA AVBL FM FSS. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO P",
+  "atisLetter": "P",
+  "atisPhonetic": "PAPA",
+  "atisDisplay": "PAPA",
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
-  "metarObservedZ": "2026-12-14T01:54:00Z",
-  "metarAgeMinutes": 52,
+  "metarObservedZ": "2026-12-14T02:44:00Z",
+  "metarAgeMinutes": 12,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
-  "atisObservedZ": "2026-12-14T02:44:00Z",
+  "atisObservedZ": "2026-12-14T02:54:00Z",
   "atisAgeMinutes": 2,
-  "atisReportIdentity": "O:0244Z",
+  "atisReportIdentity": "P:0254Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
@@ -27,8 +27,8 @@
   "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
-      "identity": "O:0244Z",
-      "observedZ": "2026-12-14T02:44:00Z",
+      "identity": "P:0254Z",
+      "observedZ": "2026-12-14T02:54:00Z",
       "sources": [
         "ATIS_INFO_API",
         "ATIS_RELAY"
@@ -36,8 +36,8 @@
     }
   ],
   "atisSourceIsCurrent": true,
-  "atisReportedLetter": "O",
-  "atisReportedPhonetic": "OSCAR",
+  "atisReportedLetter": "P",
+  "atisReportedPhonetic": "PAPA",
   "atisReportedArrRunways": "36L / 36R",
   "atisReportedDepRunways": "36L / 36C / 36R",
   "atisReportedClosedRunways": "NONE",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-13T23:55:46Z",
+  "trendReferenceTimestampZ": "2026-12-14T00:05:46Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -60,14 +60,14 @@
     "visibility": "ATIS",
     "ceiling": "ATIS"
   },
-  "metarAltimeterRaw": 29.86,
+  "metarAltimeterRaw": 29.83,
   "metarVisibilitySm": 2.0,
   "metarVisibilityDisplay": "2 SM",
-  "metarCeilingFt": 500,
+  "metarCeilingFt": 400,
   "atisAltimeterRaw": 29.83,
   "atisVisibilitySm": 2.0,
   "atisVisibilityDisplay": "2 SM",
-  "atisCeilingFt": 400,
+  "atisCeilingFt": 300,
   "arrRunways": "36L / 36R",
   "depRunways": "36L / 36C / 36R",
   "closedRunways": "NONE",
@@ -88,8 +88,8 @@
   "altimeterRaw": 29.83,
   "altimeterTrend": "\u2193",
   "altimeterTrendText": "FALLING",
-  "ceilingFt": 400,
-  "ceilingDisplay": "400 FT",
+  "ceilingFt": 300,
+  "ceilingDisplay": "300 FT",
   "ceilingTrend": "\u2193",
   "ceilingTrendText": "FALLING",
   "visibilitySm": 2.0,
@@ -122,11 +122,12 @@
   "lightningLogText": "No current METAR/ATIS lightning or thunder cues. TAF thunder belongs in WX ALERT / TAF TREND.",
   "wxAlerts": [
     {
-      "code": "RA",
-      "label": "RAIN",
+      "code": "-RA",
+      "label": "LIGHT RAIN / LIGHT RAIN",
       "emoji": "\ud83c\udf27\ufe0f",
       "category": "rain",
       "sources": [
+        "ATIS",
         "METAR"
       ],
       "severity": "info",
@@ -134,23 +135,24 @@
       "flash": false,
       "pulse": false,
       "priority": 60,
-      "text": "RA METAR",
-      "displayText": "\ud83c\udf27\ufe0f RA METAR",
+      "text": "-RA ATIS",
+      "displayText": "\ud83c\udf27\ufe0f -RA ATIS",
       "tafWindow": "",
       "tafStartKey": -1,
       "tafGroupType": "",
-      "forecastTiming": ""
+      "forecastTiming": "through 15 DEC 0400Z"
     }
   ],
-  "wxAlertText": "\ud83c\udf27\ufe0f RA METAR",
-  "wxAlertLogText": "RA METAR",
+  "wxAlertText": "\ud83c\udf27\ufe0f -RA ATIS",
+  "wxAlertLogText": "-RA ATIS",
   "wxAlertVisible": true,
   "wxPrimaryAlert": {
-    "code": "RA",
-    "label": "RAIN",
+    "code": "-RA",
+    "label": "LIGHT RAIN / LIGHT RAIN",
     "emoji": "\ud83c\udf27\ufe0f",
     "category": "rain",
     "sources": [
+      "ATIS",
       "METAR"
     ],
     "severity": "info",
@@ -158,21 +160,21 @@
     "flash": false,
     "pulse": false,
     "priority": 60,
-    "text": "RA METAR",
-    "displayText": "\ud83c\udf27\ufe0f RA METAR",
+    "text": "-RA ATIS",
+    "displayText": "\ud83c\udf27\ufe0f -RA ATIS",
     "tafWindow": "",
     "tafStartKey": -1,
     "tafGroupType": "",
-    "forecastTiming": ""
+    "forecastTiming": "through 15 DEC 0400Z"
   },
   "wxSecondaryAlert": null,
   "wxAlertTone": "blue",
   "wxAlertFlash": false,
   "wxAlertPulse": false,
-  "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f RA METAR",
+  "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f -RA ATIS",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-14 02:42:00.000",
+  "bwcUpdatedZ": "2026-12-14 02:54:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -187,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-14T02:45:50Z",
+  "bwcLatestAttemptZ": "2026-12-14T02:55:52Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -198,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-14 02:45:53Z",
+  "milNotamUpdatedZ": "2026-12-14 02:55:56Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -235,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-14 02:45:53Z",
+  "milNotamAttemptZ": "2026-12-14 02:55:56Z",
   "ficonNotams": [
     {
       "number": "12/208",
@@ -409,13 +411,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 3,
-  "allFeedsUpdatedZ": "2026-12-14 02:45Z",
+  "allFeedsUpdatedZ": "2026-12-14 02:55Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-14 02:45:46Z"
+    "lastWorkflowTimestampZ": "2026-12-14 02:55:46Z"
   }
 }
