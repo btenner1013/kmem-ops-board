@@ -25,7 +25,7 @@ function setup() {
     getBoardNowMs: () => Date.parse("2026-12-03T20:16:00Z"),
     wxAlertDisplayHtml: value => context.plainBoardWxAlertText(value),
   });
-  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
+  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','observedDrizzleMistLabel','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
   return { elements, render: data => context.setTafTrend(data) };
 }
 const rain = { code: '-RA', displayText: '🌧️ -RA ATIS', sources: ['ATIS', 'METAR'], displayTone: 'blue', flash: false, pulse: false };
@@ -221,4 +221,19 @@ test('single-line fit keeps normal type, shrinks to fit, and makes exceptional o
   el=target(18,220);context.fitBoardSingleLine(el,10);assert.ok(size>11&&size<13);assert.equal(el.attrs.size,0);
   el=target(30,220);context.fitBoardSingleLine(el,10);assert.equal(size,10);assert.equal(el.attrs.get('tabindex'),'0');
   el.clientWidth=560;context.fitBoardSingleLine(el,10);assert.equal(size,18);assert.equal(el.attrs.size,0);
+});
+
+test('1332Z drizzle and mist stay together without crossing sources or reading remarks', () => {
+  const { elements, render } = setup();
+  const atis = { code:'BR', sources:['ATIS','METAR'], displayText:'🌫️ BR ATIS', displayTone:'blue' };
+  const ctx = { atisSourceIsCurrent:true, atisFetchStatus:'OK', atisObservedZ:'2026-12-03T20:06:00Z' };
+  const data = { ...payload(atis, null), ...ctx };
+  render({...data, atisText:'MEM ATIS INFO E 2006Z SPECIAL. 35007KT 2 1/2SM -DZ BR OVC005 07/07 A2967 RMK AO2.'});
+  assert.match(elements.tafTrend.innerHTML, /LT DRIZZLE \+ MIST NOW/);
+  assert.equal(elements.tafTrendLabel.children.at(-1).textContent,'ATIS');
+  for(const atisText of ['MEM ATIS INFO E 2005Z. 35007KT -DZ BR OVC005',
+    'MEM ATIS INFO E 2006Z. 35007KT BR OVC005 RMK -DZ']){
+    render({...data, atisText, metar:'SPECI KMEM 032006Z 35007KT -DZ BR OVC005'});
+    assert.doesNotMatch(elements.tafTrend.innerHTML,/DRIZZLE/);
+  }
 });

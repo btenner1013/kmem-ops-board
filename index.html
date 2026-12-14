@@ -2878,6 +2878,20 @@ function wxAlertObservationIsCurrent(source,data){
   return age>=-5&&age<(isAtis?60:75);
 }
 
+// Preserve drizzle and mist from the same selected observation, not remarks or a forecast.
+function observedDrizzleMistLabel(code, report, observedAt){
+  if(!/^(?:BR|[+-]?DZ)$/.test(code) || typeof report!=="string")return "";
+  const iso=typeof observedAt==="string"?observedAt.replace(" ","T"):"";
+  const stamp=iso.match(/^\d{4}-\d{2}-(\d{2})T(\d{2}):(\d{2})/);
+  if(!stamp)return "";
+  const body=report.toUpperCase().split(/\b(?:RMK|REMARKS|ILS|VISUAL|NOTICE|A\d{4}|Q\d{4})\b/)[0];
+  const heading=body.match(/^\s*(?:(?:METAR|SPECI)\s+)?(?:KMEM\s+|(?:K?MEM\s+)?(?:D-)?ATIS\s+INFO(?:RMATION)?\s+[A-Z]+\s+)(\d{4,6})Z\b/);
+  if(!heading||heading[1]!==stamp.slice(heading[1].length===4?2:1).join(""))return "";
+  const dz=body.match(/(?:^|\s)([+-]?DZ)(?=\s|$)/)?.[1];
+  if(!dz||!/(?:^|\s)BR(?=\s|$)/.test(body))return "";
+  return (dz==="-DZ"?"LT ":dz==="+DZ"?"HVY ":"")+"DRIZZLE + MIST";
+}
+
 function formatWxAlertRow(alert,data={}){
   const sources=Array.isArray(alert.sources)?alert.sources:[];
   const source=sources.includes("ATIS")?"ATIS":sources.some(value=>value==="METAR"||value==="SPECI")?"METAR":"";
@@ -2893,7 +2907,8 @@ function formatWxAlertRow(alert,data={}){
     if(/^(?:[+-]?[A-Z]{2,12})(?:\/[+-]?[A-Z]{2,12})*$/.test(code)){
       const decoded=tokens.map(decodeBoardWxAlertToken);
       const named=typeof alert.label==="string"?[...new Set(alert.label.toUpperCase().split(/\s+\/\s+/).map(x=>x.trim()).filter(Boolean))].join(" / "):"";
-      const label=decoded.every(Boolean)?[...new Set(decoded)].join(" / "):named?plainBoardWxAlertText(named):"UNDECODED WEATHER";
+      const mixed=observedDrizzleMistLabel(code,source==="ATIS"?data.atisText:data.metar,source==="ATIS"?data.atisObservedZ:data.metarObservedZ);
+      const label=mixed|| (decoded.every(Boolean)?[...new Set(decoded)].join(" / "):named?plainBoardWxAlertText(named):"UNDECODED WEATHER");
       const onField=tokens.every(token=>!/^[-+]?(?:VC|RE|LLWS|WS$)/.test(token));
       const now=onField&&decoded.every(Boolean)&&!sources.includes("TAF")&&!alert.tafWindow&&alert.severity!=="forecast"&&
         wxAlertObservationIsCurrent(source,data);
@@ -2908,7 +2923,8 @@ function formatWxAlertRow(alert,data={}){
   }else{
     text=plainBoardWxAlertText(text);
   }
-  if((icon==="☁️"||icon==="☔️")&&text)text=icon+" "+text.replace(/^\p{Extended_Pictographic}(?:\uFE0F)?\s*/u,"");
+  if(text.includes("DRIZZLE + MIST"))text="🌧️ "+text.replace(/^\p{Extended_Pictographic}(?:\uFE0F)?\s*/u,"");
+  else if((icon==="☁️"||icon==="☔️")&&text)text=icon+" "+text.replace(/^\p{Extended_Pictographic}(?:\uFE0F)?\s*/u,"");
   return {source,tone,text};
 }
 
