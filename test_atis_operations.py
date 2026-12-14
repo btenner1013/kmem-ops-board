@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Regression tests for KMEM D-ATIS selection and active-runway parsing."""
 
+import json
 import unittest
+from contextlib import ExitStack
 from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
 from unittest import mock
 
 import kmem_updater
@@ -212,7 +216,7 @@ class AtisOperationsTests(unittest.TestCase):
         arrival = u.extract_atis_text(atis("S", "0954Z"))
         live_candidates = []
 
-        def api_candidates(_icao, metadata=None, cache_buster=None):
+        def api_candidates(_icao, metadata=None, cache_buster=None, **kwargs):
             self.assertEqual(cache_buster, int(self.now.timestamp()))
             metadata.setdefault(arrival, set()).add("ARR")
             return [arrival]
@@ -632,6 +636,146 @@ class AtisOperationsTests(unittest.TestCase):
         self.assertEqual(len(reports), 2)
         self.assertEqual(metadata[u.extract_atis_text(arrival)], {"ARR"})
         self.assertEqual(metadata[u.extract_atis_text(departure)], {"DEP"})
+
+
+class AtisRecheckTests(unittest.TestCase):
+    RELAY = "https://atisrelay.com/datis/KMEM?_=1"
+    PROVIDERS = ["atis.info", "datis.clowd.io", "atisrelay.com"]
+
+    class CycleTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 14, 20, 55, tzinfo=timezone.utc)
+
+    def setUp(self):
+        self.now = self.CycleTime.now()
+        self.previous = atis("A", "2044Z")
+        self.current = atis("B", "2054Z", "18C")
+        self.known = {self.previous: self.now.replace(minute=44)}
+
+    def transport(self, responses):
+        self.requests = []
+        def open_url(request, timeout):
+            self.requests.append((u.urllib.parse.urlsplit(request.full_url), timeout))
+            response = responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return BytesIO(response.encode("utf-8"))
+        return open_url
+
+    def fetch(self, responses, known=None):
+        candidates = []
+        with mock.patch.object(u.urllib.request, "urlopen", side_effect=self.transport(list(responses))), \
+                mock.patch.object(u.time, "sleep") as wait:
+            selected = u.fetch_current_atis(
+                [self.RELAY], self.now, known_observed_times=self.known if known is None else known,
+                live_candidates=candidates, recheck_if_unusable=True,
+            )
+        return selected, candidates, wait
+
+    def test_unchanged_current_broadcast_does_not_retry_if_other_source_fails(self):
+        for responses in ([self.previous, "", TimeoutError()], [TimeoutError(), "", self.previous]):
+            with self.subTest(responses=responses):
+                selected, _, wait = self.fetch(responses)
+                self.assertEqual(selected, u.extract_atis_text(self.previous))
+                self.assertEqual([url.hostname for url, _ in self.requests], self.PROVIDERS)
+                wait.assert_not_called()
+
+    def test_both_providers_recover_in_one_pass_and_keep_both_variants(self):
+        arrival = json.dumps({"type": "arrival", "datis": self.current})
+        departure = self.current.replace("MEM ATIS", "MEM DEP ATIS")
+        selected, history, wait = self.fetch([TimeoutError(), "", "", arrival, departure])
+        self.assertEqual(selected, u.extract_atis_text(self.current))
+        self.assertEqual([item[0].hostname for item in self.requests], self.PROVIDERS + ["atis.info", "atisrelay.com"])
+        self.assertEqual({item["variant"] for item in history}, {"ARR", "DEP"})
+        self.assertEqual({item["observedZ"] for item in history}, {"2026-12-14T20:54:00Z"})
+        for first_index, retry_index in [(0, 3), (2, 4)]:
+            first_query = u.urllib.parse.parse_qs(self.requests[first_index][0].query)
+            retry_query = u.urllib.parse.parse_qs(self.requests[retry_index][0].query)
+            self.assertEqual(len(retry_query["_"]), 1)
+            self.assertGreater(int(retry_query["_"][0]), int(first_query["_"][0]))
+        wait.assert_called_once_with(u.ATIS_RECHECK_DELAY_SECONDS)
+
+    def test_both_stay_unavailable_or_regressed_with_a_bounded_recheck(self):
+        for stale_or_regressed in ("", atis("C", "1954Z"), atis("Z", "2044Z")):
+            with self.subTest(report=stale_or_regressed):
+                selected, _, wait = self.fetch([stale_or_regressed] * 5)
+                self.assertEqual(selected, "D-ATIS unavailable")
+                self.assertEqual(len(self.requests), 5)
+                wait.assert_called_once_with(u.ATIS_RECHECK_DELAY_SECONDS)
+
+    def test_backoff_skips_mirror_and_rechecks_only_the_independent_provider(self):
+        for status, headers in ((429, {}), (503, {"Retry-After": "120"})):
+            with self.subTest(status=status):
+                error = u.urllib.error.HTTPError("https://atis.info/api/KMEM", status, "backoff", headers, None)
+                selected, _, wait = self.fetch([error, TimeoutError(), self.current])
+                self.assertEqual(selected, u.extract_atis_text(self.current))
+                self.assertEqual([url.hostname for url, _ in self.requests], ["atis.info", "atisrelay.com", "atisrelay.com"])
+                wait.assert_called_once_with(u.ATIS_RECHECK_DELAY_SECONDS)
+
+    def test_two_throttled_families_skip_the_recheck(self):
+        errors = [u.urllib.error.HTTPError(url, 429, "backoff", {}, None)
+                  for url in ("https://atis.info/api/KMEM", self.RELAY)]
+        selected, _, wait = self.fetch(errors)
+        self.assertEqual(selected, "D-ATIS unavailable")
+        self.assertEqual([url.hostname for url, _ in self.requests], ["atis.info", "atisrelay.com"])
+        wait.assert_not_called()
+
+    def generate_weather(self, previous, responses, elapsed):
+        fixture = json.loads((Path(__file__).parent / "weather.json").read_text(encoding="utf-8"))
+        fixture.update(previous)
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(u, "datetime", self.CycleTime))
+            stack.enter_context(mock.patch.object(u.time, "monotonic", side_effect=[100, 100 + elapsed]))
+            wait = stack.enter_context(mock.patch.object(u.time, "sleep"))
+            stack.enter_context(mock.patch.object(u.urllib.request, "urlopen", side_effect=self.transport(responses)))
+            for name, value in {"load_previous_weather": fixture, "load_trend_history": [],
+                                "fetch_first_nonempty": fixture["taf"], "fetch_ahas_bwc": fixture,
+                                "fetch_mil_notams": fixture}.items():
+                stack.enter_context(mock.patch.object(u, name, return_value=value))
+            for name in ("snapshot_current_weather_before_overwrite", "maintain_bwc_history_safely",
+                         "maintain_atis_history_safely", "save_last_good_weather", "save_repo_last_good_weather",
+                         "save_trend_history"):
+                stack.enter_context(mock.patch.object(u, name))
+            stack.enter_context(mock.patch("builtins.print"))
+            writer = stack.enter_context(mock.patch.object(u, "write_weather_json"))
+            u.build_weather_json()
+        return writer.call_args.args[1], wait
+
+    def test_atis_and_metar_recover_in_the_same_generator_cycle(self):
+        old = "SPECI KMEM 142045Z 33012KT 8SM R36L/2200FT -DZ BKN012 OVC020 04/02 A2976"
+        new = "METAR KMEM 142054Z 33013KT 8SM -DZ OVC014 04/02 A2975"
+        payload, wait = self.generate_weather(
+            {"metar": old, "metarObservedZ": "2026-12-14T20:45:00Z", "atisText": self.previous,
+             "atisObservedZ": "2026-12-14T20:44:00Z"},
+            [old, old, "", "", "", "", self.current, new],
+            elapsed=30,
+        )
+        self.assertEqual(payload["atisText"], u.extract_atis_text(self.current))
+        self.assertEqual(payload["atisObservedZ"], "2026-12-14T20:54:00Z")
+        self.assertEqual(payload["atisSelectedSource"], "ATIS_RELAY")
+        self.assertEqual(payload["metar"], new)
+        self.assertEqual(payload["metarObservedZ"], "2026-12-14T20:54:00Z")
+        self.assertEqual(payload["metarCeilingFt"], 1400)
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [u.ATIS_RECHECK_DELAY_SECONDS, 30])
+        self.assertEqual([url.hostname for url, _ in self.requests], [
+            "aviationweather.gov", "tgftp.nws.noaa.gov", *self.PROVIDERS,
+            "atis.info", "atisrelay.com", "aviationweather.gov",
+        ])
+
+    def test_failed_recovery_keeps_cached_header_date_age_and_stale_display(self):
+        metar = "METAR KMEM 142054Z 33013KT 8SM -DZ OVC014 04/02 A2975"
+        payload, _ = self.generate_weather(
+            {"metar": metar, "metarObservedZ": "2026-12-14T20:54:00Z", "atisText": self.previous,
+             "atisObservedZ": "2026-12-13T20:44:00Z"},
+            [metar, metar, "", "", self.previous, self.previous, ""],
+            elapsed=30,
+        )
+        self.assertEqual(payload["atisText"], u.extract_atis_text(self.previous))
+        self.assertEqual(payload["atisObservedZ"], "2026-12-13T20:44:00Z")
+        self.assertEqual(payload["atisAgeMinutes"], 24 * 60 + 11)
+        self.assertEqual(payload["atisFetchStatus"], "STALE_LAST_GOOD")
+        self.assertEqual(payload["atisDisplay"], "--")
 
 
 if __name__ == "__main__":

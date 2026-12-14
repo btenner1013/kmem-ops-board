@@ -160,6 +160,9 @@ ATIS_JSON_API_URL_TEMPLATES = (
     "https://datis.clowd.io/api/{icao}",
 )
 ATIS_PROVIDER_NAMES = ("ATIS_INFO_API", "ATIS_RELAY")
+ATIS_WARN_AGE_MINUTES = 60
+ATIS_STALE_AGE_MINUTES = 90
+ATIS_RECHECK_DELAY_SECONDS = 10
 
 
 MEM_RUNWAY_PAIRS = [
@@ -585,20 +588,32 @@ def _atis_candidates_from_json(data, metadata=None):
 def _atis_cache_busted_url(url, cache_buster=None):
     if cache_buster is None:
         return url
-    separator = "&" if "?" in url else "?"
-    return f"{url}{separator}_={urllib.parse.quote(str(cache_buster), safe='')}"
+    parts = urllib.parse.urlsplit(url)
+    query = [(key, value) for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if key != "_"]
+    query.append(("_", str(cache_buster)))
+    return parts._replace(query=urllib.parse.urlencode(query)).geturl()
 
 
-def fetch_atis_info_api_candidates(icao="KMEM", metadata=None, cache_buster=None):
+def atis_provider_recheck_allowed(error):
+    if not isinstance(error, urllib.error.HTTPError):
+        return True
+    retry_after = error.headers and error.headers.get("Retry-After")
+    return not retry_after and error.code in {408, 500, 502, 503, 504}
+
+
+def fetch_atis_info_api_candidates(
+    icao="KMEM", metadata=None, cache_buster=None, blocked_providers=None, allow_mirror=True,
+):
     """Fetch all parseable reports from structured D-ATIS API sources.
 
     A provider can briefly return more than one report or regress to an older
     cached report.  Returning all candidates lets the caller compare the ATIS
     header timestamps instead of accepting the first parseable string.
     """
+    templates = ATIS_JSON_API_URL_TEMPLATES if allow_mirror else ATIS_JSON_API_URL_TEMPLATES[:1]
     candidates = [
         _atis_cache_busted_url(template.format(icao=icao), cache_buster)
-        for template in ATIS_JSON_API_URL_TEMPLATES
+        for template in templates
     ]
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -614,6 +629,11 @@ def fetch_atis_info_api_candidates(icao="KMEM", metadata=None, cache_buster=None
                 raw = response.read().decode("utf-8", errors="ignore")
         except Exception as err:
             print(f"D-ATIS JSON API miss {url}: {err}")
+            if not atis_provider_recheck_allowed(err):
+                if blocked_providers is not None:
+                    blocked_providers.add("ATIS_INFO_API")
+                # The mirror belongs to the same provider and shares its backoff.
+                break
             continue
         if not raw or not raw.strip():
             print(f"D-ATIS JSON API empty response from {url}; trying next.")
@@ -666,11 +686,20 @@ def fetch_current_atis(
     known_observed_times=None,
     diagnostics=None,
     live_candidates=None,
+    recheck_if_unusable=False,
 ):
-    """Fetch every configured ATIS source and return the newest valid report."""
+    """Compare both provider families, with an optional single recovery pass."""
+    now_z = now_z or datetime.now(timezone.utc)
     reports = []
     report_sources = {}
     report_variants = {}
+    blocked_providers = set()
+    relay_urls = []
+    for url in urls:
+        if urllib.parse.urlsplit(url).hostname == "atis.info":
+            print(f"D-ATIS skipping JS-rendered page {url} (use API instead).")
+        else:
+            relay_urls.append(url)
 
     if live_candidates is not None:
         live_candidates.clear()
@@ -693,50 +722,84 @@ def fetch_current_atis(
             normalized_hints = {header_variant}
         report_variants.setdefault(report, set()).update(normalized_hints or {"COMBINED"})
 
-    try:
-        api_metadata = {}
-        request_now_z = now_z or datetime.now(timezone.utc)
-        api_reports = fetch_atis_info_api_candidates(
-            "KMEM",
-            metadata=api_metadata,
-            cache_buster=int(request_now_z.timestamp()),
+    def fetch_pass(cache_buster, recheck=False):
+        if "ATIS_INFO_API" not in blocked_providers:
+            api_metadata = {}
+            try:
+                api_reports = fetch_atis_info_api_candidates(
+                    "KMEM", metadata=api_metadata, cache_buster=cache_buster,
+                    blocked_providers=blocked_providers, allow_mirror=not recheck,
+                )
+            except Exception as err:
+                print(f"D-ATIS JSON API provider failed: {err}")
+                if not atis_provider_recheck_allowed(err):
+                    blocked_providers.add("ATIS_INFO_API")
+                api_reports = []
+            for report in api_reports:
+                add_report(report, "ATIS_INFO_API", api_metadata.get(report))
+
+        if "ATIS_RELAY" in blocked_providers:
+            return
+        for url in relay_urls[:1] if recheck else relay_urls:
+            if recheck:
+                url = _atis_cache_busted_url(url, cache_buster)
+            try:
+                raw = fetch_url(url, attempts=1, timeout_seconds=10)
+            except Exception as err:
+                print(f"D-ATIS relay provider failed for {url}: {err}")
+                if not atis_provider_recheck_allowed(err):
+                    blocked_providers.add("ATIS_RELAY")
+                    break
+                continue
+            if not raw or not raw.strip():
+                continue
+            atis_text = atis_text_from_html(raw)
+            if is_good_atis(atis_text):
+                print(f"D-ATIS fetch OK from {url}")
+                add_report(atis_text, "ATIS_RELAY")
+            else:
+                print(f"D-ATIS fetch from {url} did not contain valid ATIS text.")
+
+    def choose_current_report():
+        current_reports = []
+        for report in reports:
+            observed = resolve_atis_observed_datetime(report, now_z, known_observed_times)
+            age = source_age_minutes(observed, now_z)
+            if age is not None and -10 <= age < ATIS_WARN_AGE_MINUTES:
+                current_reports.append(report)
+        selected = choose_latest_atis_report(
+            current_reports, now_z, default="", known_observed_times=known_observed_times,
         )
-    except Exception as err:
-        # Each provider family is independent. A timeout or parser failure in one
-        # must not prevent a current report from the other family from winning.
-        print(f"D-ATIS JSON API provider failed: {err}")
-        api_reports = []
-    for report in api_reports:
-        add_report(report, "ATIS_INFO_API", api_metadata.get(report))
+        preferred = choose_latest_atis_report(
+            [selected, *(known_observed_times or {})], now_z,
+            default="", known_observed_times=known_observed_times,
+        )
+        return selected if selected == preferred else ""
 
-    if not api_reports:
-        print("D-ATIS JSON API: no valid ATIS returned; trying remaining sources.")
-
-    for url in urls:
-        if "atis.info" in url:
-            print(f"D-ATIS skipping JS-rendered page {url} (use API instead).")
-            continue
-        # ATIS has multiple independent sources; one unavailable relay must not
-        # stall the entire ten-minute update cycle for repeated 30-second waits.
-        try:
-            raw = fetch_url(url, attempts=1, timeout_seconds=10)
-        except Exception as err:
-            print(f"D-ATIS relay provider failed for {url}: {err}")
-            continue
-        if not raw or not raw.strip():
-            continue
-        atis_text = atis_text_from_html(raw)
-        if is_good_atis(atis_text):
-            print(f"D-ATIS fetch OK from {url}")
-            add_report(atis_text, "ATIS_RELAY")
+    cache_buster = int(now_z.timestamp())
+    fetch_pass(cache_buster)
+    current = choose_current_report() if recheck_if_unusable else ""
+    if recheck_if_unusable and not current:
+        can_recheck = "ATIS_INFO_API" not in blocked_providers or (
+            relay_urls and "ATIS_RELAY" not in blocked_providers
+        )
+        if can_recheck:
+            print("D-ATIS first pass yielded no usable current report; rechecking eligible providers once.")
+            time.sleep(ATIS_RECHECK_DELAY_SECONDS)
+            retry_cache_buster = max(cache_buster + 1, int(time.time()))
+            fetch_pass(retry_cache_buster, recheck=True)
+            current = choose_current_report()
+            print(f"D-ATIS recheck {'recovered a current report' if current else 'yielded no usable current report'}.")
         else:
-            print(f"D-ATIS fetch from {url} did not contain valid ATIS text; trying next source.")
+            print("D-ATIS recheck skipped because all configured providers require backoff.")
 
-    selected = choose_latest_atis_report(
+    selected = current or choose_latest_atis_report(
         reports,
         now_z,
         known_observed_times=known_observed_times,
     )
+    if recheck_if_unusable and not current and known_observed_times:
+        selected = "D-ATIS unavailable"
 
     if live_candidates is not None:
         for report in reports:
@@ -6551,6 +6614,7 @@ def build_weather_json():
         known_observed_times=known_atis_observed_times,
         diagnostics=atis_live_diagnostics,
         live_candidates=atis_history_candidates,
+        recheck_if_unusable=True,
     )
 
     atis_recheck_hint = resolve_atis_observed_datetime(atis_current, now_z, known_atis_observed_times)
@@ -6618,7 +6682,9 @@ def build_weather_json():
     )
     atis_age_minutes = source_age_minutes(atis_observed_dt, now_z)
     original_atis_fetch_status = atis_fetch_status
-    atis_fetch_status = freshness_status(atis_fetch_status, atis_age_minutes, 60, 90)
+    atis_fetch_status = freshness_status(
+        atis_fetch_status, atis_age_minutes, ATIS_WARN_AGE_MINUTES, ATIS_STALE_AGE_MINUTES,
+    )
 
     if atis_fetch_status != original_atis_fetch_status:
         print(f"D-ATIS freshness warning: status {atis_fetch_status}; age {atis_age_minutes} min; observed {zulu_iso(atis_observed_dt) or 'UNKNOWN'}.")
