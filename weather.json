@@ -9,14 +9,14 @@
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-14T14:19:00Z",
-  "metarAgeMinutes": 27,
+  "metarAgeMinutes": 37,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-14T14:19:00Z",
-  "atisAgeMinutes": 27,
+  "atisAgeMinutes": 37,
   "atisReportIdentity": "G:1419Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-14T11:55:46Z",
+  "trendReferenceTimestampZ": "2026-12-14T12:05:46Z",
   "trendSampleCount": 21,
   "obsSource": "MIXED",
   "obsFieldSources": {
@@ -103,9 +103,9 @@
   "windGustKt": null,
   "windArrow": "\u2198",
   "windArrowMeaning": "ARROW SHOWS WHERE WIND IS BLOWING TOWARD",
-  "windTrend": "\u25ba",
-  "windTrendText": "STEADY",
-  "windTrendClass": "steady",
+  "windTrend": "\u25b2",
+  "windTrendText": "INCREASING",
+  "windTrendClass": "worsening",
   "tempC": 7,
   "dewpointC": 6,
   "tempDpDisplay": "07/06",
@@ -174,7 +174,7 @@
   "tafTrend": "WX ALERT | \ud83c\udf2b\ufe0f BR ATIS",
   "bwc": "LOW",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-14 14:42:00.000",
+  "bwcUpdatedZ": "2026-12-14 14:54:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-14T14:46:05Z",
+  "bwcLatestAttemptZ": "2026-12-14T14:56:28Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-14 14:46:09Z",
+  "milNotamUpdatedZ": "2026-12-14 14:56:32Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -237,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-14 14:46:09Z",
+  "milNotamAttemptZ": "2026-12-14 14:56:32Z",
   "ficonNotams": [
     {
       "number": "12/213",
@@ -321,21 +321,9 @@
       "lastUpdated": "2026-12-11T21:41:00.000Z",
       "source": "FAA_NMS_STAGING",
       "rawText": "APRON TXL C WIP ELECTRICAL REPAIRS"
-    },
-    {
-      "number": "A9267/26",
-      "classification": "CONST_AFLD_STATUS",
-      "severity": "green",
-      "text": "TWY A BTN TWY N AND TWY C WIP CONST ADJ NORTH SIDE",
-      "displayText": "TWY A BTN TWY N AND TWY C WIP CONST ADJ NORTH SIDE",
-      "effectiveStart": "202612141300",
-      "effectiveEnd": "202612142300",
-      "lastUpdated": "2026-12-11T21:40:00.000Z",
-      "source": "FAA_NMS_STAGING",
-      "rawText": "TWY A BTN TWY N AND TWY C WIP CONST ADJ NORTH SIDE"
     }
   ],
-  "constructionStatusNotamCount": 2,
+  "constructionStatusNotamCount": 1,
   "taxiRestrictionNotams": [
     {
       "number": "M0042/26",
@@ -351,13 +339,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-14 14:45Z",
+  "allFeedsUpdatedZ": "2026-12-14 14:56Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-14 14:45:55Z"
+    "lastWorkflowTimestampZ": "2026-12-14 14:56:00Z"
   }
 }
