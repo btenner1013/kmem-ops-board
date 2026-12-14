@@ -342,7 +342,7 @@ function expectedZuluTime(timestampMs) {
   return `${pad(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}Z`;
 }
 
-test("the eagle quick link keeps the approved order and accessible name", () => {
+test("the eagle quick link is in the apps menu and keeps its accessible name", () => {
   assert.match(indexHtml, /bwcHistory\.id="bwcHistoryButton"/);
   assert.match(indexHtml, /bwcHistory\.type="button"/);
   assert.match(indexHtml, /bwcHistory\.title="BWC History"/);
@@ -350,7 +350,7 @@ test("the eagle quick link keeps the approved order and accessible name", () => 
   assert.match(indexHtml, /bwcHistory\.textContent="🦅"/u);
   assert.match(
     indexHtml,
-    /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/,
+    /const appItems=\[[^\]]*\bbwcHistory\b[^\]]*\]/,
   );
 });
 

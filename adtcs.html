@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ADTCs Refresher Reports · KMEM Ops Board</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./adtcs.css">
+<script defer src="./vendor/sheetjs/xlsx.mini.min.js"></script>
+<script defer src="./adtcs-core.js"></script>
+<script defer src="./adtcs-excel.js"></script>
+<script defer src="./adtcs-report.js"></script>
+<script defer src="./adtcs.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3M6.5 8.5 12 3l5.5 5.5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 21 6v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></symbol>
+  <symbol id="unit" viewBox="0 0 24 24"><path d="M5 21V3h14v18M2 21h20M9 7h1m4 0h1M9 11h1m4 0h1M10 21v-5h4v5"/></symbol>
+  <symbol id="checklist" viewBox="0 0 24 24"><path d="m3 6 2 2 4-5M3 16l2 2 4-5M12 6h9M12 16h9"/></symbol>
+</svg>
+<header class="top">
+  <div class="wrap">
+    <a href="./" class="brand" aria-label="Return to KMEM Ops Board">
+      <svg class="runway" viewBox="0 0 38 38" aria-hidden="true">
+        <rect width="38" height="38" rx="9" fill="#7DE1C6"/>
+        <path d="M6 30 14 8h10l8 22Z" fill="#102C3D"/>
+        <path d="M19 10v3m0 3v4m0 3v5M11 27l1-3m15 3-1-3" fill="none" stroke="#7DE1C6" stroke-width="1.8"/>
+      </svg>
+      <b>KMEM</b><span>Ops Board</span>
+    </a>
+    <div class="privacy"><svg class="icon"><use href="#shield"/></svg>Local processing only</div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div><h1>ADTCs Refresher Reports</h1>
+      <p>Review airfield driving refresher dates and prepare reports for Outlook or Excel.</p></div>
+    <button type="button" class="primary" id="downloadBtn" disabled><svg class="icon"><use href="#download"/></svg>Download Excel <span class="ext">.xlsx</span></button>
+  </div>
+  <noscript>This report requires JavaScript enabled in your browser.</noscript>
+  <div class="layout">
+    <aside class="card" aria-label="Report settings">
+      <section class="sources">
+        <h2>Source reports</h2>
+        <label class="drop" id="currentDrop">
+          <input type="file" id="current" accept=".xlsx,.csv" autocomplete="off" aria-label="Choose current ADTCs report">
+          <svg class="icon"><use href="#upload"/></svg>
+          <strong id="currentLabel">Choose current report</strong>
+          <span id="currentHint">or drop an .xlsx or .csv file here</span>
+        </label>
+        <p class="problem" id="currentError" role="alert" hidden></p>
+        <label class="check"><input id="compare" type="checkbox" autocomplete="off">Compare with previous report</label>
+        <div id="previousArea" hidden>
+          <label class="drop small" id="previousDrop">
+            <input type="file" id="previous" accept=".xlsx,.csv" autocomplete="off" aria-label="Choose previous ADTCs report">
+            <strong id="previousLabel">Choose previous report</strong>
+            <span id="previousHint">or drop an .xlsx or .csv file here</span>
+          </label>
+          <p class="problem" id="previousError" role="alert" hidden></p>
+        </div>
+      </section>
+      <section>
+        <h2>Projection</h2>
+        <div class="fields">
+          <label>Reference date<input type="date" id="reference" min="1900-01-01" max="9999-12-31" autocomplete="off" required></label>
+          <label>Cutoff
+            <select id="mode" autocomplete="off">
+              <option value="expired">Expired only</option>
+              <option value="30" selected>&lt; 30 days</option>
+              <option value="60">&lt; 60 days</option>
+              <option value="90">&lt; 90 days</option>
+              <option value="custom">Custom cutoff date</option>
+            </select>
+          </label>
+          <label id="customArea" hidden>Include through<input type="date" id="custom" max="9999-12-31" autocomplete="off"></label>
+        </div>
+        <p class="note" id="rangeHint"></p>
+      </section>
+      <section>
+        <h2>Filters</h2>
+        <div id="filters">
+          <details id="unitFilter">
+            <summary>Units<span id="unitCount">All</span><svg class="icon"><use href="#chevron"/></svg></summary>
+            <div id="unitOptions"></div>
+          </details>
+          <details id="shopFilter">
+            <summary>Shops / offices<span id="shopCount">All</span><svg class="icon"><use href="#chevron"/></svg></summary>
+            <div id="shopOptions"></div>
+          </details>
+        </div>
+        <p id="filterHint" class="note">Options appear after you select a file.</p>
+      </section>
+      <section>
+        <h2>Email greeting</h2>
+        <label class="check"><input type="checkbox" id="ops" autocomplete="off">Supervisors and Chiefs</label>
+        <p class="note" id="salute"></p>
+      </section>
+    </aside>
+    <div class="results">
+      <div class="card view">
+        <div class="viewBar">
+          <h2>Report view</h2>
+          <div role="group" aria-label="Report view" class="segments">
+            <button type="button" data-view="all" aria-pressed="true"><svg class="icon"><use href="#grid"/></svg>View all</button>
+            <button type="button" data-view="unit" aria-pressed="false"><svg class="icon"><use href="#unit"/></svg>Separate by unit</button>
+          </div>
+        </div>
+        <div id="empty">
+          <div class="graphic" aria-hidden="true">
+            <svg viewBox="0 0 208 143" fill="none">
+              <g transform="rotate(-10 105 70)">
+                <rect x="50" y="12" width="92" height="117" rx="8" fill="#e5f2f1" stroke="#b8d8d1" stroke-width="1.5"/>
+              </g>
+              <rect x="60" y="12" width="100" height="120" rx="8" fill="white" stroke="#a1bccc" stroke-width="1.5"/>
+              <path d="M76 30h35" stroke="#28475C" stroke-width="5" stroke-linecap="round"/>
+              <path d="M76 40h57" stroke="#9db6c3" stroke-width="3" stroke-linecap="round"/>
+              <rect x="74" y="54" width="72" height="12" rx="2" fill="#800000"/>
+              <rect x="74" y="70" width="72" height="12" rx="2" fill="#ffc7ce"/>
+              <rect x="74" y="86" width="72" height="12" rx="2" fill="#ffeb9c"/>
+              <path d="M104 53v46m22-46v46" stroke="white" stroke-width="2.5"/>
+              <path d="M76 111h35" stroke="#d5e2e9" stroke-width="4" stroke-linecap="round"/>
+              <circle cx="154" cy="111" r="23" fill="#077360" stroke="#fff" stroke-width="4"/>
+              <path d="m145 111 6 6 12-13" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <h3 id="emptyTitle">Start with an ADTCs export</h3>
+          <p id="emptyDetail">Choose an Airfield Licenses Report or an Expired/Expiring Users report. Your scorecard and action tables will appear here.</p>
+        </div>
+        <div id="score" hidden></div>
+      </div>
+      <div id="legend" class="card">
+        <h2>Reading the report</h2>
+        <div class="key">
+          <div><i class="deep"></i><div><strong>Over 90 days</strong><span>Overdue · Priority review</span></div></div>
+          <div><i class="late"></i><div><strong>1–90 days</strong><span>Overdue</span></div></div>
+          <div><i class="upcoming"></i><div><strong>Current / Upcoming</strong><span>Due by the cutoff</span></div></div>
+        </div>
+        <p class="note">Days expired is positive when overdue. Zero means due on the reference date. Negative numbers show days remaining.</p>
+      </div>
+      <div id="groups"></div>
+    </div>
+  </div>
+  <footer><svg class="icon"><use href="#shield"/></svg><span>Files stay in this tab. Leaving or refreshing releases the report. Copied emails and downloaded workbooks remain outside the app.</span></footer>
+</main>
+<dialog id="preview" aria-labelledby="previewTitle">
+  <div class="dialogTop"><h2 id="previewTitle">Email preview</h2>
+    <button type="button" class="primary" id="copyDraft"><svg class="icon"><use href="#mail"/></svg>Copy email</button>
+    <button type="button" id="close" aria-label="Close preview">×</button>
+  </div>
+  <div class="subject"><b>Subject</b> <span id="subject"></span><button id="copySubject" type="button" class="link">Copy subject</button></div>
+  <div id="draft" tabindex="0"></div>
+  <p class="note" id="copyNote" role="status">Copy email copies the formatted body. Paste it into Outlook using Keep Source Formatting.</p>
+</dialog>
+<div id="status" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

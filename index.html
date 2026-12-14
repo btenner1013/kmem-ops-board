@@ -4582,6 +4582,7 @@ setInterval(phase45PolishOpsText,1000);
 (function(){
   const DISPLAY_CONTROL_URL="./display_control.html";
   const HAZARD_CONTROL_URL="./control.html";
+  const ADTCS_URL="./adtcs.html";
   const FLIGHT_PLAN_URL="./flight-plan.html";
   const REGULATORY_LIBRARY_URL="./regulatory-library/";
   const BOARD_URL="https://btenner1013.github.io/kmem-ops-board/";
@@ -4642,6 +4643,13 @@ setInterval(phase45PolishOpsText,1000);
     airfieldDriving.setAttribute("aria-haspopup","dialog");
     airfieldDriving.setAttribute("aria-controls","airfieldDrivingDialog");
     airfieldDriving.textContent="🚗";
+
+    const adtcs=document.createElement("a");
+    adtcs.className="board-quick-link-phase66";
+    adtcs.href=ADTCS_URL;
+    adtcs.target="_blank";
+    adtcs.title="ADTCs Refresher Reports";
+    adtcs.textContent="📋";
 
     const flightPlan=document.createElement("a");
     flightPlan.className="board-quick-link-phase66";
@@ -4729,7 +4737,7 @@ setInterval(phase45PolishOpsText,1000);
       bwcHistoryButton:"bwcHistoryOverlay",
       hostHealthButton:"hostHealthOverlay"
     };
-    const appItems=[hazard,bwcHistory,aviationWeather,airfieldDriving,flightPlan,display,hostHealth,regulatoryLibrary];
+    const appItems=[adtcs,hazard,bwcHistory,aviationWeather,airfieldDriving,flightPlan,display,hostHealth,regulatoryLibrary];
     appItems.sort((a,b)=>a.title.localeCompare(b.title,"en",{sensitivity:"base"}));
     for(const item of appItems){
       if(item.tagName==="A")item.rel="noopener";

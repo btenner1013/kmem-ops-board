@@ -1,0 +1,146 @@
+// Synthetic fixtures only. Run the browser scripts with no DOM, storage or network APIs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createContext, runInContext } from 'node:vm';
+
+const context = createContext({ TextEncoder, TextDecoder });
+context.window = context;
+for (const file of ['vendor/sheetjs/xlsx.mini.min.js', 'adtcs-core.js', 'adtcs-report.js', 'adtcs-excel.js']) {
+  runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context, { filename: file });
+}
+const { ADTC: core, ADTCReport: mail, ADTCExcel: excel, XLSX } = context;
+const reference = '2026-04-01';
+const fields = ['Last', 'First', 'Middle', 'Grade/Rank', 'Unit'];
+const due = 'Refresher Due Date';
+
+function csv(...rows) {
+  return core.parse(Buffer.from([[...fields, due].join(','), ...rows].join('\r\n')), true);
+}
+
+function licenses(...rows) {
+  const wb = XLSX.utils.book_new();
+  const header = [...fields, 'Office', 'AF 483 Number', 'Restrictions', due];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Test report'], header, ...rows]), 'Test');
+  return core.parse(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }), false);
+}
+
+function report(current, { prior = null, mode = '30', custom, view = 'all', units, shops } = {}) {
+  const all = core.options(current, prior);
+  return core.build(current, prior, core.range(reference, mode, custom), view,
+    new Set(units ?? all.units), new Set(shops ?? all.shops));
+}
+
+test('Expired/Expiring CSV handles quotes, invalid dates, strict horizons and missing offices', () => {
+  const input = csv('"Row, A",Test,,X,A,4/1/2026', 'B,Test,,X,A,3/31/2026',
+    'C,Test,,X,B,2026-05-01', 'D,Test,,X,B,2/29/2026');
+  assert.equal(input.skipped, 1);
+  assert.equal(input.hasShop, false);
+  assert.equal(input.rows[0].last, 'Row, A');
+  const expired = report(input, { view: 'unit', mode: 'expired' });
+  assert.equal(expired.view, 'unit');
+  assert.deepEqual(Array.from(expired.groups[0].rows, r => r.days), [1]);
+  assert.doesNotMatch(mail.email(expired, expired.groups[0], false).html, /Shop\/Office|Yellow rows/);
+  assert.equal(report(input).groups[0].counts.total, 2);
+  assert.equal(report(input, { mode: 'custom', custom: '2026-05-01' }).groups[0].counts.total, 3);
+  for (const n of [30, 60, 90]) {
+    const period = core.range(reference, String(n));
+    assert.equal(period.stop - period.start, n - 1);
+  }
+  assert.equal(core.range(reference, 'custom', '2026-03-31'), null);
+  assert.equal(core.dayOf(0, true), core.dayOf('1904-01-01'));
+  assert.equal(core.dayOf(60), null);
+  assert.throws(() => core.parse(Buffer.from('Wrong,Headers'), true), /headers/);
+});
+
+const full = licenses(
+  ['Soon', 'Test', '', 'X', 'A', 'Ops', '', '', 46142.5],
+  ['Now', 'Test', '', 'X', 'A', 7, '', '', 46113],
+  ['At90', 'Test', '', 'X', 'B', 'Ops', '', '', '2026-01-01'],
+  ['=1+2', 'Test', 'Hidden', 'X', 'A', ' OPS ', 'ID-HIDDEN', 'NO-OUTPUT', '12/31/2025'],
+  ['Outside', 'Test', '', 'X', 'A', 7, '', '', 46143]
+);
+
+test('Airfield Licenses XLSX sorts signed days, intersects filters and groups by normalized codes', () => {
+  const [all] = report(full).groups;
+  assert.deepEqual(Array.from(all.rows, r => r.days), [91, 90, 0, -29]);
+  assert.deepEqual({ ...all.counts }, { total: 4, deep: 1, late: 1, upcoming: 2, prior: null, cleared: null });
+  assert.deepEqual([...core.options(full).shops], ['7', 'OPS']);
+  const scoped = report(full, { view: 'unit', shops: ['OPS'], units: ['A'] });
+  assert.deepEqual(Array.from(scoped.groups[0].rows, r => r.last), ['=1+2', 'Soon']);
+  assert.equal(report(full, { shops: [] }).groups.length, 0);
+  assert.equal(report(full, { units: [] }).groups.length, 0);
+});
+
+test('Prior scope counts clearances without miscounting transfers or promotions', () => {
+  const prior = licenses(['At90', 'Test', '', 'Y', 'A', 7, '', '', '1/1/2026'],
+    ['Outside', 'Test', '', 'X', 'A', 7, '', '', '3/1/2026']);
+  const grouped = report(full, { prior, view: 'unit', units: ['A'], shops: ['7'] });
+  const [g] = grouped.groups;
+  assert.equal(g.counts.prior, 2);
+  assert.equal(g.counts.cleared, 1);
+  assert.match(mail.summary(grouped), />50.0%<\/td>/);
+  const noOffice = csv('Now,Test,,X,A,4/1/2026');
+  assert.equal(report(full, { prior: noOffice, shops: ['OPS'] }).groups[0].counts.cleared, null);
+});
+
+test('Email uses inline colors, escapes cells and excludes other groups and non-display fields', () => {
+  const input = licenses(['<img src=x>', 'Test', '', 'X', 'A', 'A&B', '', '', reference],
+    ['OtherGroup', 'Test', '', 'X', 'B', 'B', '', '', reference]);
+  const grouped = report(input, { view: 'unit' });
+  const { html } = mail.email(grouped, grouped.groups[0], true);
+  assert.match(html, /Supervisors and Chiefs,/);
+  assert.match(html, /&lt;img src=x&gt;/);
+  assert.match(html, /A&amp;B/);
+  assert.match(html, /courtesy projection/);
+  assert.doesNotMatch(html, /<img|OtherGroup/);
+  const combined = report(full);
+  const body = mail.email(combined, combined.groups[0], false).html;
+  assert.doesNotMatch(body, /Hidden|ID-HIDDEN|NO-OUTPUT|Outside/i);
+  assert.equal(body.match(/<table /g).length, 3);
+  for (const fill of ['800000', 'FFC7CE', 'FFEB9C']) assert.ok(body.includes('background-color:#' + fill));
+});
+
+test('XLSX round-trip preserves literal text, split tabs, cell fills and signed numeric values', () => {
+  const read = view => XLSX.read(excel.create(report(full, { view })), { type: 'array', cellStyles: true });
+  assert.deepEqual([...read('all').SheetNames], ['View All']);
+  const wb = read('unit');
+  assert.deepEqual([...wb.SheetNames], ['A', 'B']);
+  const find = (sheet, value) => Object.values(wb.Sheets[sheet]).find(c => c.v === value);
+  assert.equal(find('A', '=1+2').t, 's');
+  assert.equal(find('A', '=1+2').f, undefined);
+  assert.equal(find('A', '=1+2').s.fgColor.rgb, '800000');
+  assert.equal(find('A', -29).s.fgColor.rgb, 'FFEB9C');
+  assert.equal(find('A', 46113).t, 'n');
+  assert.equal(find('B', 'At90').s.fgColor.rgb, 'FFC7CE');
+  for (const value of ['At90', 'Outside', 'ID-HIDDEN', 'NO-OUTPUT']) assert.equal(find('A', value), undefined);
+});
+
+test('Comparison distinguishes license numbers and suppresses counts for skipped rows', () => {
+  const prior = licenses(['Same', 'Test', '', 'X', 'A', 'OPS', '1', '', reference]);
+  const other = licenses(['Same', 'Test', '', 'X', 'A', 'OPS', '2', '', reference]);
+  assert.equal(report(other, {prior}).groups[0].counts.cleared, 1);
+  const partial = csv('Bad,Test,,X,A,invalid','Same,Test,,X,A,4/1/2026');
+  assert.equal(report(partial, {prior}).groups[0].counts.cleared, null);
+});
+
+test('Board keeps all apps and opens ADTCs separately with only combined and unit views', () => {
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const board = read('index.html'), html = read('adtcs.html');
+  assert.match(board, /const ADTCS_URL="\.\/adtcs\.html"/);
+  assert.match(board, /adtcs\.href=ADTCS_URL/);
+  assert.match(board, /adtcs\.target="_blank"/);
+  const items = /const appItems=\[([^\]]+)\]/.exec(board)[1].split(',');
+  for (const item of ['hazard','bwcHistory','aviationWeather','airfieldDriving','flightPlan',
+    'display','hostHealth','regulatoryLibrary','adtcs']) {
+    assert.equal(items.filter(x => x.trim() === item).length, 1);
+  }
+  assert.match(board, /appItems\.sort\(/);
+  assert.deepEqual([...html.matchAll(/data-view="([^"]+)"/g)].map(m => m[1]), ['all','unit']);
+  assert.match(html, /connect-src 'none'/);
+  assert.match(html, /form-action 'none'/);
+  assert.doesNotMatch(html, /(?:src|href)="https?:/);
+  for (const file of ['adtcs.js','adtcs-core.js','adtcs-report.js','adtcs-excel.js']) {
+    assert.doesNotMatch(read(file), /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\.|\bfetch\(|XMLHttpRequest|sendBeacon|console\./);
+  }
+});

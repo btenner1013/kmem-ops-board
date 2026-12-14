@@ -58,7 +58,7 @@ test("the board creates the exact Aviation Weather Lookup quick-link button", ()
   assert.match(indexHtml, /aviationWeather\.title="Aviation Weather Lookup"/);
   assert.match(indexHtml, /setAttribute\("aria-label","Aviation Weather Lookup"\)/);
   assert.match(indexHtml, /aviationWeather\.textContent="🌤️"/u);
-  assert.match(indexHtml, /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/);
+  assert.match(indexHtml, /const appItems=\[[^\]]*\baviationWeather\b[^\]]*\]/);
 });
 
 test("the lookup panel has accessible dialog and close contracts", () => {

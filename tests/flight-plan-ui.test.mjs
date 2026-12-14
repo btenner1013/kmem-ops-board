@@ -15,7 +15,7 @@ const toolCss = readFileSync(new URL("../flight-plan.css", import.meta.url), "ut
 const appJs = readFileSync(new URL("../flight-plan-app.js", import.meta.url), "utf8");
 const uploadJs = readFileSync(new URL("../flight-plan-upload.js", import.meta.url), "utf8");
 
-test("board preserves both existing controls and adds globe between them", () => {
+test("board keeps both existing controls and includes the flight plan tool in the apps menu", () => {
   assert.match(indexHtml, /const DISPLAY_CONTROL_URL="\.\/display_control\.html"/);
   assert.match(indexHtml, /const HAZARD_CONTROL_URL="\.\/control\.html"/);
   assert.match(indexHtml, /const FLIGHT_PLAN_URL="\.\/flight-plan\.html"/);
@@ -23,7 +23,7 @@ test("board preserves both existing controls and adds globe between them", () =>
   assert.match(indexHtml, /flightPlan\.textContent="🌐"/u);
   assert.match(indexHtml, /display\.textContent="⚙️"/u);
 
-  assert.match(indexHtml, /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/);
+  assert.match(indexHtml, /const appItems=\[[^\]]*\bflightPlan\b[^\]]*\]/);
   assert.match(indexHtml, /fetch\("weather\.json\?t="/);
 });
 
