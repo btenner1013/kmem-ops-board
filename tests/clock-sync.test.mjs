@@ -271,6 +271,7 @@ function displayHarness() {
   const window = { KmemClockSync: sync };
   const context = vm.createContext({ window, Date, document: { getElementById: id => elements[id] },
     setInterval(fn) { intervals.set(++nextId, fn); return nextId; }, clearInterval(id) { intervals.delete(id); },
+    validatedAtisObservedMs() { return null; }, setAtisDisplay() {}, setClosedRunwayDisplay() {},
     fitClockPanels() {}, updateWindShear(value) { events.push(['wind-shear', value]); }, setObservationAge(value) { events.push(['observation-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
     updateSourceHealth(data, updated) { events.push(['feeds', data, updated]); }, renderHostHealth(data) { events.push(['host', data]); },
   });
@@ -295,7 +296,8 @@ test('board local time preserves Memphis DST, leap day, and h23 midnight', () =>
 });
 test('footer reports source/uncertainty separately and correction re-evaluates age without mutating data', () => {
   const h = displayHarness(); const data = Object.freeze({ metar: 'OBSERVATION', allFeedsUpdatedZ: '2026-10-16T15:55:00Z' });
-  h.window.kmemWeatherData = data; h.window.kmemHostStatus = Object.freeze({ heartbeatUtc: '2026-10-16T15:55:00Z' });
+  h.window.kmemWeatherData = data;
+  h.window.kmemHostCheck = [Object.freeze({ heartbeatUtc: '2026-10-16T15:55:00Z' }),null,false];
   h.render('2026-10-16T16:00:00Z', 28000);
   assert.match(h.elements.clockHealth.textContent, /GITHUB HTTP · EST ±0.6S/); assert.equal(h.elements.clockHealth.className, 'clock-health clock-ok');
   assert.match(h.elements.clockHealth.title, /CORR \+28.0S/);
@@ -317,7 +319,7 @@ test('missing clock module still ticks system time and page lifecycle has no dup
   h.context.stopBoardClock(); assert.equal(h.intervals.size, 0);
   h.context.startBoardClock(); assert.equal(h.intervals.size, 1); h.context.stopBoardClock();
   assert.match(page, /addEventListener\("pagehide",stopBoardClock\)/);
-  assert.match(page, /addEventListener\("pageshow",startBoardClock\)/);
+  assert.match(page, /addEventListener\("pageshow",event=>\{\s*startBoardClock\(\)/);
   assert.doesNotMatch(page, /updateClockOffsetFromResponse|clockOffsetMs|checkClockWatchdog/);
 });
 
@@ -333,7 +335,7 @@ test('clock correction preserves weather fetch failures until a successful snaps
   h.window.kmemWeatherFetchFailed = false;
   h.render('2026-10-16T16:02:00Z', 28000);
   assert.equal(h.events.filter(e => e[0] === 'feeds').length, 1);
-  const snapshotCode = page.slice(page.indexOf('function applyWeatherSnapshot('), page.indexOf('async function loadRawAtisCatchup('));
+  const snapshotCode = page.slice(page.indexOf('function applyWeatherSnapshot('), page.indexOf('async function fetchWeatherSnapshot('));
   const fetchCode = page.slice(page.indexOf('async function loadWeatherJson('), page.indexOf('async function loadHostStatus('));
   assert.match(snapshotCode, /window\.kmemWeatherFetchFailed=false/);
   assert.match(fetchCode, /catch\(e\)\{\s*window\.kmemWeatherFetchFailed=true/);

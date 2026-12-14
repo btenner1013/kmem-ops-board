@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { selectWeatherSnapshot, WEATHER_REPOSITORY_URL } from "../weather-snapshot.js";
 
 
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -197,7 +198,7 @@ test("public board verifies a stale Pages heartbeat, then clears the warning on 
   });
   vm.runInContext(
     indexHtml.match(/^const PRODUCTION_RAW_HOST_STATUS_URL=.*$/m)[0]+
-    sourceBetween("function productionRawWeatherUrl","function setAtisDisplay")+
+    sourceBetween("function isProductionBoard","function setAtisDisplay")+
     sourceBetween("function hostHeartbeatState","function updateSourceHealth")+
     sourceBetween("async function fetchBoardHeartbeat","const WEATHER_REFRESH_SECONDS")+
     "this.load=loadHostStatus;",
@@ -212,91 +213,157 @@ test("public board verifies a stale Pages heartbeat, then clears the warning on 
   assert.equal(requests.length,3);
 });
 
-const incidentNow=Date.parse("2026-12-13T20:36:00Z");
-const publishedIncident={
-  allFeedsUpdatedZ:"2026-12-13 19:55Z",
-  metarObservedZ:"2026-12-13T19:35:00Z",
-  metar:"SPECI KMEM 131935Z 06005KT 10SM -RA BKN014",
-  taf:"TAF KMEM 131721Z 1318/1424 08007KT 6SM -SHRA BR OVC007",
-  atisText:"MEM ATIS INFO E 1954Z.",
-  atisObservedZ:"2026-12-13T19:54:00Z",
-  atisSourceIsCurrent:true,
-  milNotamUpdatedZ:"2026-12-13 19:55:53Z",
-  milNotamFetchStatus:"OK",milNotamRawStatus:"Success",
-  runwayClosureNotams:[],
+const snapshotNow = Date.parse("2026-12-13T20:35:00Z");
+const pagesSnapshot = {
+  allFeedsUpdatedZ: "2026-12-13 20:25Z",
+  metar: "METAR KMEM 131954Z 09007KT 9SM R36L/1600V2200FT -RA BKN010 04/02 A2975",
+  metarObservedZ: "2026-12-13T19:54:00Z",
+  metarFetchStatus: "OK",
+  taf: "TAF KMEM 131721Z 1318/1424 08007KT 6SM -SHRA BR OVC007",
+  atisText: "MEM ATIS INFO Z 1954Z. 09007KT 9SM R36L/1000V1200FT.",
+  atisObservedZ: "2026-12-13T19:54:00Z",
+  atisReportIdentity: "Z:1954Z",
+  atisSourceIsCurrent: true,
+  atisFetchStatus: "OK",
+  obsSource: "METAR",
+  obsFieldSources: {wind:"METAR",tempDp:"METAR",altimeter:"METAR",visibility:"METAR",ceiling:"METAR"},
+  windDisplay: "09007KT", windDirDeg: 90, windSpeedKt: 7, windGustKt: null,
+  tempDpDisplay: "04/02", tempC: 4, dewpointC: 2,
+  altimeter: "29.75", altimeterRaw: 29.75,
+  visibilityDisplay: "9 SM", visibilitySm: 9,
+  ceilingDisplay: "1000 FT", ceilingFt: 1000,
+  wxAlerts: [{code:"-RA"}], wxAlertText: "-RA METAR", wxAlertVisible: true,
 };
-const repoIncident={
-  ...publishedIncident,
-  allFeedsUpdatedZ:"2026-12-13 20:25Z",
-  metarObservedZ:"2026-12-13T19:54:00Z",
-  metar:"METAR KMEM 131954Z 09007KT 9SM -RA BKN010",
-  milNotamUpdatedZ:"2026-12-13 20:26:16Z",
-  runwayClosureNotams:[{number:"12/171",effectiveStart:"202612141400",effectiveEnd:"202612142030"}],
+const repoSnapshot = {
+  ...pagesSnapshot,
+  allFeedsUpdatedZ: "2026-12-13 20:30Z",
+  metar: "SPECI KMEM 132029Z 09007KT 3SM R36L/0800V1500FT BR BKN006 04/02 A2975",
+  metarObservedZ: "2026-12-13T20:29:00Z",
+  visibilityDisplay: "3 SM", visibilitySm: 3,
+  ceilingDisplay: "600 FT", ceilingFt: 600,
+  wxAlerts: [{code:"BR"}], wxAlertText:"BR METAR",
 };
-const parseSnapshotTime=value=>{
-  const d=new Date(value);
-  return Number.isNaN(d.getTime())?null:d;
-};
-const repositorySelection=sourceBetween("function weatherSnapshotTimeMs","function validatedAtisObservedMs")+
-  sourceBetween("const PAGES_SNAPSHOT_DELAY_MS","function productionRawWeatherUrl");
-function createRepositoryContext(){
-  const c=vm.createContext({
-    getBoardNowMs:()=>incidentNow, parseUpdatedZ:parseSnapshotTime,
-    validatedAtisObservedMs:d=>{
-      const timestamp=parseSnapshotTime(d?.atisObservedZ);
-      return timestamp&&d.atisText?.includes(timestamp.toISOString().slice(11,16).replace(":","")+"Z")?timestamp.getTime():null;
-    },
-  });
-  vm.runInContext(repositorySelection+"this.select=selectRepositoryWeatherSnapshot;this.delayed=pagesWeatherNeedsFallback;",c);
-  return c;
-}
 
-test("a stale Pages snapshot yields to fresh METAR and NOTAMs with unchanged ATIS", ()=>{
-  const c=createRepositoryContext();
-  assert.equal(c.delayed(publishedIncident),true);
-  assert.equal(c.delayed(repoIncident),false);
-  assert.equal(c.select(publishedIncident,repoIncident),repoIncident);
-  assert.equal(c.select({},repoIncident),repoIncident);
-  assert.equal(c.select(repoIncident,publishedIncident),repoIncident);
+test("a newer complete repository snapshot wins even when Pages is only one cycle behind and ATIS is unchanged", () => {
+  assert.equal(selectWeatherSnapshot(pagesSnapshot,repoSnapshot,snapshotNow),repoSnapshot);
+  assert.equal(selectWeatherSnapshot(repoSnapshot,pagesSnapshot,snapshotNow),repoSnapshot);
+  assert.equal(selectWeatherSnapshot(repoSnapshot,{...repoSnapshot},snapshotNow),repoSnapshot);
+  assert.equal(selectWeatherSnapshot(null,repoSnapshot,snapshotNow),repoSnapshot);
 });
 
-test("fresh-looking but incomplete, invalid, future, or regressing snapshots never replace Pages",()=>{
-  const c=createRepositoryContext();
-  for (const patch of [
-    {allFeedsUpdatedZ:"2026-12-13 20:19Z"},
+test("METAR order uses full UTC time, COR, then SPECI and accepts a correction that omits RVR", () => {
+  const atSameTime = {
+    ...repoSnapshot,
+    metar: repoSnapshot.metar.replace("SPECI","METAR"),
+  };
+  assert.equal(selectWeatherSnapshot(atSameTime,repoSnapshot,snapshotNow),repoSnapshot);
+  const corrected = {
+    ...atSameTime,
+    metar: atSameTime.metar.replace("09007KT","COR 09007KT").replace("R36L/0800V1500FT ",""),
+  };
+  assert.equal(selectWeatherSnapshot(repoSnapshot,corrected,snapshotNow),corrected);
+  const delayedOriginal = {...repoSnapshot,allFeedsUpdatedZ:"2026-12-13 20:34Z"};
+  assert.equal(selectWeatherSnapshot(corrected,delayedOriginal,snapshotNow),corrected);
+  const lateHourly = {...pagesSnapshot,allFeedsUpdatedZ:"2026-12-13 20:35Z"};
+  assert.equal(selectWeatherSnapshot(corrected,lateHourly,snapshotNow),corrected);
+});
+
+test("ATIS wrap and older reports cannot roll back weather, including after an outage", () => {
+  const alpha = {
+    ...repoSnapshot,
+    atisReportIdentity: "A:1954Z",
+    atisText: repoSnapshot.atisText.replace("INFO Z","INFO A"),
+  };
+  assert.equal(selectWeatherSnapshot(repoSnapshot,alpha,snapshotNow),alpha);
+  const regressed = {...repoSnapshot,allFeedsUpdatedZ:"2026-12-13 20:35Z"};
+  assert.equal(selectWeatherSnapshot(alpha,regressed,snapshotNow),alpha);
+  const retained = {...alpha,allFeedsUpdatedZ:"2026-12-13 20:35Z",atisFetchStatus:"USED_LAST_GOOD",atisSourceIsCurrent:false};
+  assert.equal(selectWeatherSnapshot(alpha,retained,snapshotNow),retained);
+  assert.equal(selectWeatherSnapshot(null,retained,snapshotNow + 3600_000).atisObservedZ,alpha.atisObservedZ);
+});
+
+test("foreign, partial, future, and internally inconsistent snapshots lose to Pages", () => {
+  for(const patch of [
     {allFeedsUpdatedZ:"2026-12-13 20:39Z"},
-    {metar:"METAR KJFK 131954Z 09007KT 9SM -RA"},
-    {metar:"METAR KMEM 131754Z 09007KT 9SM -RA",metarObservedZ:"2026-12-13T17:54:00Z"},
-    {taf:"TAF KMEM 131600Z 1316/1418 08007KT 6SM -SHRA BR OVC007"},
-    {taf:"TAF KMEM 131721Z 1318/1320 08007KT 6SM -SHRA BR OVC007"},
-    {milNotamUpdatedZ:"2026-12-13 19:25:16Z"},
-    {milNotamFetchStatus:"FAILED"}, {runwayClosureNotams:null},
-    {atisText:"MEM ATIS INFO E 1954Z.",atisObservedZ:"2026-12-13T19:53:00Z"},
-  ]) assert.equal(c.select(publishedIncident,{...repoIncident,...patch}),publishedIncident,JSON.stringify(patch));
+    {allFeedsUpdatedZ:"2026-02-31 20:30Z"},
+    {metar:repoSnapshot.metar.replace("KMEM","KJFK")},
+    {metarObservedZ:"2026-12-13T20:28:00Z"},
+    {metar:"SPECI KMEM 132029Z NIL"},
+    {atisReportIdentity:"C:1954Z"},
+    {atisObservedZ:"2026-12-13T19:53:00Z"},
+    {windSpeedKt:undefined},
+    {obsFieldSources:{}},
+    {wxAlerts:null},
+  ]) assert.equal(selectWeatherSnapshot(pagesSnapshot,{...repoSnapshot,...patch},snapshotNow),pagesSnapshot);
+  assert.equal(selectWeatherSnapshot(pagesSnapshot,{metar:repoSnapshot.metar},snapshotNow),pagesSnapshot);
 });
 
-test("board refresh picks the repository and will not flash older Pages on the next refresh",async ()=>{
-  const c=createRepositoryContext();
+function boardWeatherHarness(storage=new Map()){
   const applications=[];
-  let servedPages=publishedIncident;
-  Object.assign(c,{
-    AbortController,setTimeout,clearTimeout,Date,
+  const weatherSignalUpdates=[];
+  const serving={pages:pagesSnapshot,repository:repoSnapshot};
+  const requests=[];
+  const c=vm.createContext({
+    AbortController,setTimeout,clearTimeout,Date,JSON,console:{warn(){},debug(){},error(){}},Event,
     window:{location:{hostname:"btenner1013.github.io",pathname:"/kmem-ops-board/"}},
-    productionRawWeatherUrl:()=>"https://raw.githubusercontent.com/test/weather.json",
-    fetch:async url=>({ok:true,json:async()=>url.startsWith("weather.json")?servedPages:repoIncident}),
-    applyWeatherSnapshot(data,opts){applications.push([data,opts.delivery||"pages"]);c.window.kmemWeatherData=data;},
-    queueMicrotask(fn){ c.pending=fn; },
-    selectAtisCatchupSnapshot:d=>d,
+    document:{dispatchEvent(){},getElementById:()=>({})},
+    localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+    weatherSnapshotModule:Promise.resolve({selectWeatherSnapshot,WEATHER_REPOSITORY_URL}),
+    getBoardNowMs:()=>snapshotNow,
+    fetch:async url=>{
+      const delivery=url.startsWith("weather.json")?"pages":"repository";
+      requests.push(delivery);
+      return {ok:serving[delivery]!==null,status:503,json:async()=>serving[delivery]};
+    },
+    applyWeatherSnapshot(data,{delivery}){
+      applications.push({data,delivery});
+      c.window.kmemWeatherData=data;
+      c.window.kmemWeatherFetchFailed=false;
+    },
+    updateStaleWarning(){},updateSourceHealth(){},
+    updateWindShear(data){weatherSignalUpdates.push([data.metarObservedZ,c.window.kmemWeatherFetchFailed]);},
   });
   vm.runInContext(
-    sourceBetween("async function loadRawAtisCatchup","async function fetchBoardHeartbeat")+
-    "let weatherFetchInFlight=false,weatherFetchResetsCountdown=false,rawAtisFetchInFlight=false,fullRefreshPending=false,refreshRemaining=300;const WEATHER_REFRESH_SECONDS=300,WEATHER_FETCH_TIMEOUT_MS=100,RAW_ATIS_FETCH_TIMEOUT_MS=100;this.refresh=loadWeatherJson;",c,
+    sourceBetween("function isProductionBoard","function setAtisDisplay")+
+    sourceBetween("async function fetchWeatherSnapshot","async function fetchBoardHeartbeat")+
+    `let weatherFetchInFlight=false,weatherFetchResetsCountdown=false,fullRefreshPending=false,refreshRemaining=300;
+    const WEATHER_REFRESH_SECONDS=300,WEATHER_FETCH_TIMEOUT_MS=100,REPOSITORY_WEATHER_FETCH_TIMEOUT_MS=100,WEATHER_SNAPSHOT_STORAGE_KEY="weather";
+    this.refresh=loadWeatherJson;`,c,
   );
-  await c.refresh(); await c.pending();
-  assert.deepEqual(applications.map(([d,source])=>[d.allFeedsUpdatedZ,source]),[["2026-12-13 19:55Z","pages"],["2026-12-13 20:25Z","repository"]]);
-  await c.refresh(); await c.pending();
-  assert.equal(applications.length,2);
-  servedPages=repoIncident;
-  await c.refresh(); await c.pending();
-  assert.equal(applications.at(-1)[1],"pages");
+  return {c,storage,applications,weatherSignalUpdates,serving,requests};
+}
+
+test("Board applies the complete winning snapshot once, and slower Pages cannot roll it back on reload or reconnect", async () => {
+  const first=boardWeatherHarness();
+  assert.equal(await first.c.refresh(),true);
+  assert.deepEqual(first.requests,["pages","repository"]);
+  assert.deepEqual(first.applications,[{data:repoSnapshot,delivery:"repository"}]);
+  assert.equal(first.applications[0].data.visibilitySm,3);
+  assert.equal(first.applications[0].data.wxAlertText,"BR METAR");
+  await first.c.refresh({resetCountdown:false});
+  assert.equal(first.applications.length,1);
+
+  const reload=boardWeatherHarness(first.storage);
+  reload.serving.repository=null;
+  assert.equal(await reload.c.refresh(),true);
+  assert.deepEqual(reload.applications,[{data:repoSnapshot,delivery:"repository"}]);
+  reload.serving.pages=null;
+  assert.equal(await reload.c.refresh({resetCountdown:false}),false);
+  assert.equal(reload.c.window.kmemWeatherData.metarObservedZ,repoSnapshot.metarObservedZ);
+  reload.serving.pages=pagesSnapshot;
+  assert.equal(await reload.c.refresh({resetCountdown:false}),true);
+  assert.equal(reload.applications.length,1);
+  assert.deepEqual(reload.weatherSignalUpdates,[[repoSnapshot.metarObservedZ,true],[repoSnapshot.metarObservedZ,false]]);
+  assert.match(indexHtml,/addEventListener\("online",\(\)=>\{ loadWeatherJson/);
+  assert.match(indexHtml,/if\(event.persisted\)loadWeatherJson/);
+});
+
+test("Board can start with valid Pages and only applies a later valid whole snapshot", async () => {
+  const h=boardWeatherHarness();
+  h.serving.repository={metar:repoSnapshot.metar};
+  assert.equal(await h.c.refresh(),true);
+  assert.deepEqual(h.applications,[{data:pagesSnapshot,delivery:"pages"}]);
+  h.serving.repository=repoSnapshot;
+  assert.equal(await h.c.refresh({resetCountdown:false}),true);
+  assert.deepEqual(h.applications.at(-1),{data:repoSnapshot,delivery:"repository"});
 });

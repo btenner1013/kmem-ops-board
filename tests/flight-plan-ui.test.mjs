@@ -24,7 +24,7 @@ test("board keeps both existing controls and includes the flight plan tool in th
   assert.match(indexHtml, /display\.textContent="⚙️"/u);
 
   assert.match(indexHtml, /const appItems=\[[^\]]*\bflightPlan\b[^\]]*\]/);
-  assert.match(indexHtml, /fetch\("weather\.json\?t="/);
+  assert.match(indexHtml, /fetchWeatherSnapshot\("weather\.json\?t="/);
 });
 
 test("landing page initially chooses neither workflow", () => {

@@ -18,6 +18,14 @@ test('requires current KMEM observations and exact valid report dates',()=>{
  for(const opts of [{metarObservedZ:'2026-12-04T11:54:00Z'},{metarObservedZ:'2026-12-04T23:54:00Z'},{metarFetchStatus:'STALE'},{metar:present.metar.replace('KMEM','KBNA')},{metar:present.metar.replace('METAR','TAF')},{metar:present.metar.replace('R36L/1200V1400FT','')}])assert.deepEqual(selectBoardRvr({...present,...opts},now),[]);
  assert.deepEqual(selectBoardRvr(present,now,true),[]);
 });
+test('a corrected observation retains its full RVR regardless of COR placement',()=>{
+ const baseline=selectBoardRvr(present,now);
+ for(const metar of [
+  present.metar.replace('METAR KMEM','METAR COR KMEM'),
+  present.metar.replace('KMEM ','KMEM COR '),
+  present.metar.replace('1154Z ','1154Z COR '),
+ ])assert.deepEqual(selectBoardRvr({...present,metar},now),baseline);
+});
 test('can use current explicit D-ATIS RVR but not stale or contradictory text',()=>{
  const atis={atisText:'MEM ATIS INFO N 1155Z. 00000KT 1/8SM R36R/0800FT FG VV001 A3008. ADVS YOU HAVE INFO N.',atisObservedZ:'2026-12-05T11:55Z',atisReportIdentity:'N:1155Z',atisFetchStatus:'OK',atisSourceIsCurrent:true};
  assert.equal(selectBoardRvr({...present,...atis},now)[0].range,'800 FT');
