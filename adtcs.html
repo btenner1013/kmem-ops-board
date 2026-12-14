@@ -7,12 +7,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ADTCs Refresher Reports · KMEM Ops Board</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./adtcs.css">
+<link rel="stylesheet" href="./adtcs.css?v=individual1">
 <script defer src="./vendor/sheetjs/xlsx.mini.min.js"></script>
 <script defer src="./adtcs-core.js"></script>
 <script defer src="./adtcs-excel.js"></script>
-<script defer src="./adtcs-report.js"></script>
-<script defer src="./adtcs.js"></script>
+<script defer src="./adtcs-report.js?v=individual1"></script>
+<script defer src="./adtcs.js?v=individual1"></script>
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -20,6 +20,7 @@
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></symbol>
   <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 21 6v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6"/></symbol>
   <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
   <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></symbol>
@@ -41,10 +42,17 @@
 </header>
 <main class="wrap">
   <div class="intro">
-    <div><h1>ADTCs Refresher Reports</h1>
-      <p>Review airfield driving refresher dates and prepare reports for Outlook or Excel.</p></div>
+    <h1>ADTCs Refresher Reports</h1>
     <button type="button" class="primary" id="downloadBtn" disabled><svg class="icon"><use href="#download"/></svg>Download Excel <span class="ext">.xlsx</span></button>
   </div>
+  <section class="card instructions" aria-label="How to get your ADTCS report">
+    <ol>
+      <li><span>In <strong>ADTCS</strong>, open <strong>Reports</strong>. Under <strong>Report Type</strong>, select <strong>Airfield Licenses</strong>.</span></li>
+      <li><span>Leave all settings unchanged and click <strong>Run Report</strong>.</span></li>
+      <li><span>Save the <strong>Excel</strong> file, then select <strong>Choose current report</strong> below to open it here.</span></li>
+    </ol>
+    <p><svg class="icon" aria-hidden="true"><use href="#shield"/></svg><span><strong>Your file stays on this device.</strong> The app reads it in your browser and never saves or uploads your file or personnel information.</span></p>
+  </section>
   <noscript>This report requires JavaScript enabled in your browser.</noscript>
   <div class="layout">
     <aside class="card" aria-label="Report settings">
@@ -99,7 +107,7 @@
         <p id="filterHint" class="note">Options appear after you select a file.</p>
       </section>
       <section>
-        <h2>Email greeting</h2>
+        <h2>Group email greeting</h2>
         <label class="check"><input type="checkbox" id="ops" autocomplete="off">Supervisors and Chiefs</label>
         <p class="note" id="salute"></p>
       </section>

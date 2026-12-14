@@ -37,13 +37,29 @@
     });
     return `<table aria-label="Summary scorecard" cellpadding="0" cellspacing="0" style="${table}">${header(labels)}<tbody>${rows.join('')}</tbody></table>`;
   }
-  function actions(report, group, deep) {
+  // Only screen tables receive a group index. Copied reports never get buttons.
+  function memberButtons(r,groupIndex,rowIndex) {
+    const name = escape(r.first+' '+r.last);
+    return `<td class="memberActions"><div>
+      <button type="button" data-group="${groupIndex}" data-member-preview="${rowIndex}"
+        aria-label="Preview individual email for ${name}" title="Preview individual email"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></button>
+      <button type="button" data-group="${groupIndex}" data-member-copy="${rowIndex}"
+        aria-label="Copy individual email for ${name}" title="Copy individual email"><svg class="icon" aria-hidden="true"><use href="#mail"/></svg>Copy</button>
+    </div></td>`;
+  }
+  function actions(report, group, deep, groupIndex) {
+    const onScreen = Number.isInteger(groupIndex);
     const labels = ['Last','First','Grade/Rank','Squadron',...(report.hasShop?['Shop/Office']:[]),
       'Expiration Date','Days Expired'];
-    const rows = group.rows.filter(r => (r.days>90)===deep).map(r => {
+    if (onScreen) labels.splice(2,0,'Individual email');
+    const rows = [];
+    group.rows.forEach((r,index) => {
+      if ((r.days>90)!==deep) return;
       const band = r.days > 90 ? 'deep' : r.days > 0 ? 'late' : 'upcoming';
       const values = [r.last,r.first,r.rank,r.unit,...(report.hasShop?[r.shop || 'Unassigned']:[]),fmt(r.due),r.days];
-      return '<tr>'+values.map((v,i)=>td(v,band,i>=values.length-2)).join('')+'</tr>';
+      const cells = values.map((v,i)=>td(v,band,i>=values.length-2));
+      if (onScreen) cells.splice(2,0,memberButtons(r,groupIndex,index));
+      rows.push('<tr>'+cells.join('')+'</tr>');
     });
     const empty = `<tr><td colspan="${labels.length}" style="${cell}color:#53697b;">No members in this category.</td></tr>`;
     return `<table aria-label="${heading(report,deep)}" cellpadding="0" cellspacing="0" style="${table}">${header(labels)}<tbody>${rows.join('')||empty}</tbody></table>`;
@@ -56,11 +72,35 @@
       ? `Of ${group.counts.prior} previously in scope, ${group.counts.cleared} no longer appear on the action list. Please verify removals and completions in ADTCs.`
       : 'Comparing a shop selection requires an Office column in both reports.';
   }
+  const p = text => '<p style="margin:0 0 11pt 0;">'+escape(text)+'</p>';
+  const signature = '<p style="margin:0;">Respectfully,<br>Airfield Management</p>';
+  const body = html => '<div style="font:11pt Calibri,Arial,sans-serif;color:#102638;">'+html+signature+'</div>';
+
+  // Only the selected member and reference date enter a personal draft.
+  function individual(reference, {rank, first, last, days, due}) {
+    const date = fmt(due);
+    const current = reference===window.ADTC.today();
+    const amount = Math.abs(days)+(Math.abs(days)===1?' day':' days');
+    const band = days>90 ? 'deep' : days>0 ? 'late' : 'upcoming';
+    const status = days>0 ? amount+' overdue' : days<0 ? amount+' remaining' :
+      current ? 'Due today' : 'Due on '+date;
+    const subject = 'Airfield driving refresher – '+(current && days>0 ? 'Action required' : 'Due '+date);
+    const greeting = [rank,first,last].filter(Boolean).join(' ')+',';
+    const intro = !current ? 'ADTCs lists '+date+' as your annual airfield driving refresher due date. The status below uses '+fmt(reference)+' as the reference date.' :
+      days>0 ? 'ADTCs lists your annual airfield driving refresher as overdue.' :
+      'This is a courtesy reminder to complete your annual airfield driving refresher in ADTCs by '+date+'.';
+    const action = days>0 ?
+      'Please contact your unit Airfield Driving Program Manager '+(days>90?'immediately ':'')+
+        'to verify your AF Form 483 status and arrange any required training before driving on the airfield.' :
+      'Please contact your unit Airfield Driving Program Manager if you need help completing the refresher.';
+    const detail = `<table cellpadding="0" cellspacing="0" style="${table}">${header(['Refresher due date','Status as of '+fmt(reference)])}<tbody><tr>${td(date,band)}${td(status,band)}</tr></tbody></table>`;
+    return {subject, html:body(p(greeting)+p(intro)+detail+'<br>'+p(action)+
+      p('If you have already completed the refresher, please verify that ADTCs reflects the completion.'))};
+  }
   function email(report, group, ops) {
     const ref = fmt(report.reference), end = fmt(report.cutoff);
     const label = report.view==='all' ? 'Selected personnel' : group.label;
     const subject = 'Airfield driver refresher status – '+label+' – '+ref;
-    const p = text => '<p style="margin:0 0 11pt 0;">'+escape(text)+'</p>';
     const h = text => '<p style="margin:14pt 0 5pt 0;color:#17384D;font-size:11pt;"><b>'+escape(text)+'</b></p>';
     const intro = report.view==='all' ? 'the selected personnel' :
       group.label;
@@ -74,9 +114,8 @@
     html += h('Summary') + summary(report,[group]);
     if (report.compare) html += '<br>'+p(comparison(report,group));
     for (const deep of [true,false]) html += h(heading(report,deep)) + actions(report,group,deep);
-    html += '<br>' + p('Please ensure ADTCs reflects completed training and advise Airfield Management of any discrepancies.') +
-      '<p style="margin:0;">Respectfully,<br>Airfield Management</p>';
-    return {subject,html:'<div style="font:11pt Calibri,Arial,sans-serif;color:#102638;">'+html+'</div>'};
+    html += '<br>' + p('Please ensure ADTCs reflects completed training and advise Airfield Management of any discrepancies.');
+    return {subject,html:body(html)};
   }
-  window.ADTCReport = Object.freeze({escape,summary,actions,heading,email});
+  window.ADTCReport = Object.freeze({escape,summary,actions,heading,email,individual});
 })();

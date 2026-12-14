@@ -5,7 +5,7 @@
   const modes = document.querySelectorAll('[data-view]');
   const readers = new Map(), urls = new Set();
   const sources = {current:null,previous:null};
-  let report = null, view = 'all', groups = [], draftIndex = -1, statusTimer;
+  let report = null, view = 'all', groups = [], openDraft = null, statusTimer;
   let lists = {units:[], shops:[]}, units = new Set(), shops = new Set();
 
   function message(text) {
@@ -189,7 +189,9 @@
   for (const button of modes) button.onclick=()=>{view=button.dataset.view;render();};
   function dismiss() {
     if ($('preview').open) $('preview').close();
-    draftIndex=-1;
+    openDraft=null;
+    $('preview').classList.remove('personal');
+    $('previewTitle').textContent='Email preview';
     $('draft').replaceChildren(); $('subject').textContent=''; $('copyNote').textContent='';
   }
   function empty(title,detail) {
@@ -247,13 +249,13 @@
       box.innerHTML=`<div class="groupHead"><div><h3>${tables.escape(group.label)}</h3>
         <p class="meta">${count} in scope · As of ${core.fmt(report.reference)}</p></div>
         <div class="actions"><button type="button" data-preview="${i}">Preview</button>
-        <button type="button" class="primary" data-copy="${i}"><svg class="icon"><use href="#mail"/></svg>Copy email</button></div></div>`;
+        <button type="button" class="primary" data-copy="${i}"><svg class="icon"><use href="#mail"/></svg>${view==='unit'?'Copy unit email':'Copy report email'}</button></div></div>`;
       const body=document.createElement('div');
       body.className='tables';
       for (const deep of [true,false]) {
         const marks=deep?'<i class="deep"></i>':'<i class="late"></i>'+(report.expiredOnly?'':'<i class="upcoming"></i>');
         body.insertAdjacentHTML('beforeend','<h4>'+marks+tables.heading(report,deep)+'</h4>'+
-          '<div tabindex="0" class="scroll">'+tables.actions(report,group,deep)+'</div>');
+          '<div tabindex="0" class="scroll">'+tables.actions(report,group,deep,i)+'</div>');
       }
       box.append(body);
       fragment.append(box);
@@ -266,13 +268,16 @@
     const section=$('groups').children[Number(b.dataset.jump)];
     section.focus({preventScroll:true});section.scrollIntoView({block:'start'});
   };
-  function draft(i) { return tables.email(report,groups[i],$('ops').checked); }
-  function preview(i) {
-    if (!groups[i]) return;
-    const {subject,html}=draft(i);
-    draftIndex=i;
+  function preview(draft) {
+    message('');
+    const {subject,html,personal}=draft;
+    openDraft=draft;
+    $('preview').classList.toggle('personal',personal);
+    $('previewTitle').textContent=personal?'Individual email':'Email preview';
     $('subject').textContent=subject; $('draft').innerHTML=html;
-    $('copyNote').textContent='Copy email copies the formatted body. Paste into Outlook using Keep Source Formatting.';
+    $('copyNote').textContent=personal ?
+      'Choose this member in Outlook and paste the copied body using Keep Source Formatting.' :
+      'Copy email copies the formatted body. Paste into Outlook using Keep Source Formatting.';
     $('preview').showModal();
     $('draft').scrollTop=0;
   }
@@ -292,10 +297,11 @@
     for (const el of body.querySelectorAll('p,tr,br')) el.after('\n');
     return body.textContent.replace(/\t\n/g,'\n');
   }
-  async function copy(i,subjectOnly=false) {
-    if (!groups[i]) return;
-    const original=report;
-    const {html,subject}=draft(i), plain=subjectOnly ? subject : plainText(html);
+  async function copy(draft,subjectOnly=false) {
+    if (!draft) return;
+    const original=report, originalDialog=openDraft;
+    const {html,subject,personal}=draft, plain=subjectOnly ? subject : plainText(html);
+    const stillActive=()=>original===report && originalDialog===openDraft;
     let copied=false;
     try {
       if (subjectOnly) await navigator.clipboard.writeText(plain);
@@ -305,7 +311,7 @@
       })]);
       copied=true;
     } catch {
-      if (original!==report) return;
+      if (!stillActive()) return;
       const transfer=e=>{
         if (!e.clipboardData) return;
         e.preventDefault();
@@ -319,25 +325,39 @@
       } catch { copied=false; }
       finally { document.removeEventListener('copy',transfer); }
     }
-    if (original!==report) return;
+    if (!stillActive()) return;
     if (!copied) {
-      if (!$('preview').open) preview(i);
+      if (!$('preview').open) preview(draft);
       select(subjectOnly ? $('subject') : $('draft'));
       $('copyNote').textContent='The browser blocked automatic copy. Use Copy on the selected text, then paste into Outlook.';
       return;
     }
-    const text=subjectOnly?'Subject copied.':'Email body copied. Paste into Outlook using Keep Source Formatting.';
+    const text=subjectOnly?'Subject copied.':personal ?
+      'Individual email copied. Choose the member in Outlook and paste the message.' :
+      'Email body copied. Paste into Outlook using Keep Source Formatting.';
     if ($('preview').open) $('copyNote').textContent=text;
     else message(text);
   }
   $('groups').onclick=e=>{
     const b=e.target.closest('button');
     if (!b) return;
-    if (b.hasAttribute('data-copy')) copy(Number(b.dataset.copy));
-    if (b.hasAttribute('data-preview')) preview(Number(b.dataset.preview));
+    const d=b.dataset;
+    if (d.group!==undefined) {
+      const member=groups[Number(d.group)]?.rows[Number(d.memberCopy ?? d.memberPreview)];
+      if (!member) return;
+      const draft={...tables.individual(report.reference,member),personal:true};
+      if (d.memberCopy!==undefined) copy(draft);
+      else preview(draft);
+      return;
+    }
+    const group=groups[Number(d.copy ?? d.preview)];
+    if (!group) return;
+    const draft={...tables.email(report,group,$('ops').checked),personal:false};
+    if (d.copy!==undefined) copy(draft);
+    else preview(draft);
   };
-  $('copyDraft').onclick=()=>copy(draftIndex);
-  $('copySubject').onclick=()=>copy(draftIndex,true);
+  $('copyDraft').onclick=()=>copy(openDraft);
+  $('copySubject').onclick=()=>copy(openDraft,true);
 
   function revoke(url) {
     if (urls.delete(url)) URL.revokeObjectURL(url);

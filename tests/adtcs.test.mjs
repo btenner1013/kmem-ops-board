@@ -101,6 +101,51 @@ test('Email uses inline colors, escapes cells and excludes other groups and non-
   for (const fill of ['800000', 'FFC7CE', 'FFEB9C']) assert.ok(body.includes('background-color:#' + fill));
 });
 
+test('Individual drafts address one driver and distinguish overdue, due today and upcoming', () => {
+  const input = csv('AlphaTest,Sample,,X,A,2025-12-31', 'BravoTest,Sample,,X,A,2026-03-27',
+    'CharlieTest,Sample,,X,A,2026-04-01', 'DeltaTest,Sample,,X,A,2026-04-08');
+  const [group] = report(input).groups;
+  for (const row of group.rows) {
+    const {html, subject} = mail.individual(reference, {
+      ...row, middle:'MiddleHidden', id:'IdHidden', restrictions:'RestrictionsHidden'
+    });
+    assert.ok(subject.trim());
+    assert.ok(html.includes(row.last));
+    assert.ok(html.includes(core.fmt(row.due)));
+    for (const other of group.rows) {
+      if (row !== other) assert.ok(!(subject + html).includes(other.last));
+    }
+    assert.doesNotMatch(subject + html, /Hidden|scorecard|total in scope|% cleared|<button|Supervisors and Chiefs/i);
+    const text = html.replace(/<[^>]+>/g, ' ');
+    if (row.days !== 0) assert.match(text, new RegExp('\\b' + Math.abs(row.days) + '\\s+days?\\b', 'i'));
+    if (row.days > 0) assert.match(text, /overdue|past due|expired/i);
+    else if (row.days === 0) assert.match(text, /due\s+(today|on|01 Apr)/i);
+    else assert.match(text, /remaining|upcoming|courtesy|due in|days? left/i);
+  }
+  const html = mail.individual(reference, {...group.rows[0], last:'<img src=x>&'}).html;
+  assert.match(html, /&lt;img src=x&gt;&amp;/);
+  assert.doesNotMatch(html, /<img/i);
+});
+
+test('Only screen tables have individual copy controls, indexed across both urgency bands', () => {
+  for (const view of ['all', 'unit']) {
+    const current = report(full, {view});
+    current.groups.forEach((group, groupIndex) => {
+      const indexes = [];
+      for (const deep of [true, false]) {
+        const screen = mail.actions(current, group, deep, groupIndex);
+        for (const [, index] of screen.matchAll(/data-member-copy="(\d+)"/g)) {
+          assert.equal(group.rows[index].days > 90, deep);
+          indexes.push(Number(index));
+        }
+        assert.doesNotMatch(mail.actions(current, group, deep), /data-member-copy|<button/);
+      }
+      assert.deepEqual(indexes, Array.from(group.rows.keys()));
+      assert.doesNotMatch(mail.email(current, group, true).html, /data-member-copy|<button/);
+    });
+  }
+});
+
 test('XLSX round-trip preserves literal text, split tabs, cell fills and signed numeric values', () => {
   const read = view => XLSX.read(excel.create(report(full, { view })), { type: 'array', cellStyles: true });
   assert.deepEqual([...read('all').SheetNames], ['View All']);

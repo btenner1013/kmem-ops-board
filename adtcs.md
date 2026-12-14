@@ -8,6 +8,12 @@ Office is an optional column and filter. Select a unit in the scorecard to
 jump to its tables. Copy email puts the body on the clipboard. Preview also
 offers a subject line. In Outlook use Keep Source Formatting.
 
+For a personal reminder, use **Copy** in that member's **Individual email**
+column. The eye button previews the message and lets you copy the subject.
+In Outlook select the intended member and paste the body. Personal messages
+use the selected reference date and include only that member's details.
+The app never addresses or sends email.
+
 The reference date defaults to the device's local date. The initial projection
 is fewer than 30 days. The 30/60/90 presets include up to 29/59/89 days ahead.
 Custom includes its cutoff date. Expired only excludes the reference date.

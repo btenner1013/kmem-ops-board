@@ -14,11 +14,16 @@ svg.symbols{position:absolute;width:0;height:0;overflow:hidden}
 .brand span{padding-left:13px;border-left:1px solid #537180;font-weight:500;color:#d2e0e8}
 .runway{width:34px;height:34px}
 .privacy{font-size:13px;font-weight:600;color:#a7ead9;margin-left:auto}
-.intro{margin:30px 0 24px;gap:20px}
+.intro{margin:22px 0 17px;gap:20px}
 h1{font-size:clamp(25px,2.3vw,34px);line-height:1.2;letter-spacing:-.033em}
 h2{font-size:16px;letter-spacing:-.015em;line-height:1.4}
 h3{font-size:19px;line-height:1.4;letter-spacing:-.02em}
-.intro p{color:var(--sub);margin-top:7px;font-size:15px}
+.instructions{overflow:hidden;margin-bottom:20px;font-size:14px}
+.instructions ol{display:grid;grid-template-columns:1.1fr .9fr 1.1fr;counter-reset:step;gap:22px;list-style:none;padding:17px 21px;margin:0}
+.instructions li,.instructions p{display:flex;gap:11px;align-items:flex-start}
+.instructions li strong{white-space:nowrap}
+.instructions li::before{counter-increment:step;content:counter(step);flex:none;text-align:center;color:#fff;background:var(--teal);font-weight:700;border-radius:50%;width:25px;line-height:25px}
+.instructions p{padding:11px 21px;color:#17594d;background:var(--pale);font-size:13px}
 input,select,button{font:inherit;color:inherit}
 button{cursor:pointer;justify-content:center;font-size:14px;font-weight:600;background:white;border:1px solid #bcced7;padding:9px 13px;border-radius:7px;line-height:1.35;min-height:39px}
 button:hover:not(:disabled){background:#f0f6f8}
@@ -108,7 +113,13 @@ footer{color:#526b78;align-items:flex-start;justify-content:center;font-size:12.
 .tables h4{font-size:14px;margin:0 0 10px;gap:7px}
 .group h4 i{width:10px;height:15px;border-radius:3px}
 .tables .scroll+h4{margin-top:22px}
-.tables .scroll td:nth-child(4){white-space:normal;min-width:115px}
+.tables .scroll td:nth-child(5){white-space:normal;min-width:115px}
+.tables .scroll th:nth-child(3){text-align:center!important}
+.memberActions{border:1px solid #c5d1d9;background:#f6f9fa;padding:4px 7px;width:1%}
+.memberActions div{display:flex;justify-content:center;gap:5px}
+.memberActions button{min-height:30px;color:var(--teal);padding:4px 7px;gap:5px;font-size:12px;border-color:#bbd6d2;border-radius:5px}
+.memberActions button:hover:not(:disabled){background:#dcf6ed}
+.memberActions .icon{width:16px;height:16px}
 #status{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:4;box-shadow:0 5px 20px #142d4350;background:var(--ink);border-radius:8px;color:#fff;padding:13px 18px;font-size:14px;text-align:center;width:max-content;max-width:90vw}
 dialog{width:min(1060px,94vw);max-height:92dvh;border:none;padding:0;color:var(--ink);border-radius:13px}
 dialog[open]{display:flex;flex-direction:column}
@@ -121,6 +132,8 @@ dialog::backdrop{background:#0c243ab0}
 #subject{overflow-wrap:anywhere;flex:1}
 #draft{padding:20px 22px;overflow:auto;overscroll-behavior:contain}
 #draft table{min-width:650px}
+dialog.personal{width:min(630px,94vw)}
+dialog.personal #draft table{min-width:0;width:100%}
 #copyNote{margin:0;border-top:1px solid var(--line)}
 @media(min-width:1550px){aside{position:sticky;top:16px;max-height:calc(100vh - 34px);overflow:auto}}
 @media(max-width:1100px){
@@ -132,7 +145,10 @@ dialog::backdrop{background:#0c243ab0}
 }
 @media(max-width:850px){
   .wrap{width:93%}.layout{display:block}.results{margin-top:16px}
-  .intro{margin:21px 0 17px}.intro p{font-size:14px}
+  .intro{margin:21px 0 17px}
+  .instructions ol{grid-template-columns:1fr;gap:12px;padding:15px}
+  .instructions p{padding:12px 15px}
+  .memberActions button{min-width:38px;min-height:38px}
   aside.card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   aside section:nth-child(2){border-top:0}
   aside section:nth-child(even){border-left:1px solid var(--line)}
@@ -141,7 +157,7 @@ dialog::backdrop{background:#0c243ab0}
 @media(max-width:600px){
   .brand{font-size:14px;gap:7px}.runway{width:27px;height:27px}
   .brand span{padding-left:7px}.top .wrap{min-height:54px}.privacy{font-size:11px;gap:4px}.privacy .icon{width:15px}
-  .intro{display:block}.intro p{font-size:13.5px}#downloadBtn{width:100%;margin-top:14px}
+  .intro{display:block}#downloadBtn{width:100%;margin-top:14px}
   #downloadBtn:disabled{display:none}aside.card{display:block}
   aside section:nth-child(2){border-top:1px solid var(--line)}aside section:nth-child(even){border-left:none}
   aside section{padding:14px 16px}aside h2{margin-bottom:10px;font-size:15px}
