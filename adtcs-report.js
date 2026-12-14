@@ -6,7 +6,7 @@
   const cc = '164.aw.airfield.management@us.af.mil';
   // Never pass names, unit labels, dates or the report through a URI.
   function composeUrl(personal) {
-    const subject = personal ? 'Airfield driving refresher reminder' : 'Airfield driving refresher report';
+    const subject = personal ? 'Airfield Driving Refresher Reminder' : 'Airfield Driving Refresher Report';
     return 'mailto:?cc='+encodeURIComponent(cc)+'&subject='+encodeURIComponent(subject);
   }
   const escape = text => String(text ?? '').replace(/[&<>"']/g, c =>
@@ -87,31 +87,21 @@
   const introParagraph = text => p(text).replace('ADTCS',portal);
   const body = html => '<div style="'+prose+'">'+html+'</div>';
 
-  // Only the selected member and reference date enter a personal draft.
-  function individual(reference, {rank, first, last, days, due}) {
-    const date = fmt(due);
-    const current = reference===window.ADTC.today();
-    const amount = Math.abs(days)+(Math.abs(days)===1?' day':' days');
-    const band = days>90 ? 'deep' : days>0 ? 'late' : 'upcoming';
-    const status = days>0 ? amount+' overdue' : days<0 ? amount+' remaining' :
-      current ? 'Due today' : 'Due on '+date;
-    const subject = 'Airfield driving refresher – '+(current && days>0 ? 'Action required' : 'Due '+date);
-    const greeting = [rank,first,last].filter(Boolean).join(' ')+',';
-    const intro = !current ? 'ADTCS lists '+date+' as your annual airfield driving refresher due date. The table shows your status as of '+fmt(reference)+'.' :
-      days>0 ? 'ADTCS lists your annual airfield driving refresher as overdue.' :
-      'This is a courtesy reminder to complete your annual airfield driving refresher in ADTCS by '+date+'.';
-    const action = days>0 ?
-      'Please contact your unit Airfield Driving Program Manager '+(days>90?'immediately ':'')+
-        'to verify your AF Form 483 status and arrange any required training before driving on the airfield.' :
-      'Please contact your unit Airfield Driving Program Manager if you need help completing the refresher.';
-    const detail = `<table cellpadding="0" cellspacing="0" style="${table}">${header(['Refresher due date','Status as of '+fmt(reference)])}<tbody><tr>${td(date,band)}${td(status,band)}</tr></tbody></table>`;
-    return {subject, html:body(p(greeting)+introParagraph(intro)+detail+p(action,10)+
-      p('If you have already completed the refresher, please verify that ADTCS shows your completion date.'))};
+  // Use the same overdue boundary as the report. A member is current on the due date.
+  function individual(_reference, {rank, last, days, due}) {
+    const pastDue = days > 0;
+    const subject = 'Airfield Driving Recertification – '+(pastDue ? 'Past Due' : 'Due '+fmt(due));
+    const greeting = [rank,last].filter(Boolean).join(' ')+',';
+    const reminder = pastDue
+      ? 'Your annual airfield driving certification is past due. Please complete your recertification in ADTCS.'
+      : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+fmt(due)+'.';
+    const help = 'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.';
+    return {subject, html:body(p(greeting)+introParagraph(reminder)+p(help))};
   }
   function email(report, group, ops) {
     const ref = fmt(report.reference), end = fmt(report.cutoff);
-    const label = report.view==='all' ? 'Selected personnel' : group.label;
-    const subject = 'Airfield driver refresher status – '+label+' – '+ref;
+    const label = report.view==='all' ? 'Selected Personnel' : group.label;
+    const subject = 'Airfield Driver Refresher Status – '+label+' – '+ref;
     const h = text => '<p style="'+prose+'margin:12pt 0 4pt 0;">'+escape(text)+'</p>';
     const intro = report.view==='all' ? 'the selected personnel' :
       group.label;
@@ -122,6 +112,7 @@
       html += p('Red rows identify overdue refreshers. Please check AF Form 483 suspension or expiration status and coordinate required training under DAFI 13-213 and applicable local guidance. Give priority to members in dark red, who are more than 90 days overdue.');
     }
     if (!report.expiredOnly) html += p('Yellow rows are a courtesy projection. These members are current on refresher training as of '+ref+' and are legal to drive if otherwise authorized under their AF Form 483 and local restrictions. Zero means due on the reference date. Negative numbers show days remaining.');
+    html += p('Please let us know if any member listed below has separated, PCS’d, or no longer needs to drive on the airfield.');
     html += h('Summary') + summary(report,[group]);
     if (report.compare) html += p(comparison(report,group),10);
     for (const deep of [true,false]) html += h(heading(report,deep)) + actions(report,group,deep);

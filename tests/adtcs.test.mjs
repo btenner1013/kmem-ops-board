@@ -101,30 +101,77 @@ test('Email uses inline colors, escapes cells and excludes other groups and non-
   for (const fill of ['800000', 'FFC7CE', 'FFEB9C']) assert.ok(body.includes('background-color:#' + fill));
 });
 
-test('Individual drafts address one driver and distinguish overdue, due today and upcoming', () => {
-  const input = csv('AlphaTest,Sample,,X,A,2025-12-31', 'BravoTest,Sample,,X,A,2026-03-27',
-    'CharlieTest,Sample,,X,A,2026-04-01', 'DeltaTest,Sample,,X,A,2026-04-08');
+test('ADPM and supervisor emails request member status updates in combined and unit reports', () => {
+  const request = 'Please let us know if any member listed below has separated, PCS’d, or no longer needs to drive on the airfield.';
+  for (const view of ['all', 'unit']) {
+    for (const mode of ['expired', '30']) {
+      const current = report(full, {view, mode});
+      for (const group of current.groups) {
+        for (const ops of [false, true]) {
+          const {html} = mail.email(current, group, ops);
+          assert.match(html, ops ? /Supervisors and Chiefs,/ : /Unit Airfield Driving Program Managers,/);
+          assert.equal(html.split(request).length, 2);
+          assert.ok(html.indexOf(request) < html.indexOf('<table'));
+        }
+        for (const row of group.rows) {
+          assert.doesNotMatch(mail.individual(reference, row).html, /separated|PCS’d|no longer needs/);
+        }
+      }
+    }
+  }
+});
+
+test('Two individual templates use rank and surname with no status table or countdown', () => {
+  const input = csv('AlphaTest,FirstHidden,,TSgt,A,2025-12-31', 'BravoTest,FirstHidden,,TSgt,A,2026-03-31',
+    'CharlieTest,FirstHidden,,TSgt,A,2026-04-01', 'DeltaTest,FirstHidden,,TSgt,A,2026-04-08');
   const [group] = report(input).groups;
+  assert.deepEqual(Array.from(group.rows,r=>r.days),[91,1,0,-7]);
   for (const row of group.rows) {
-    const {html, subject} = mail.individual(reference, {
+    const {html,subject} = mail.individual(reference, {
       ...row, middle:'MiddleHidden', id:'IdHidden', restrictions:'RestrictionsHidden'
     });
-    assert.ok(subject.trim());
-    assert.ok(html.includes(row.last));
-    assert.ok(html.includes(core.fmt(row.due)));
-    for (const other of group.rows) {
-      if (row !== other) assert.ok(!(subject + html).includes(other.last));
-    }
-    assert.doesNotMatch(subject + html, /Hidden|scorecard|total in scope|% cleared|<button|Supervisors and Chiefs/i);
-    const text = html.replace(/<[^>]+>/g, ' ');
-    if (row.days !== 0) assert.match(text, new RegExp('\\b' + Math.abs(row.days) + '\\s+days?\\b', 'i'));
-    if (row.days > 0) assert.match(text, /overdue|past due|expired/i);
-    else if (row.days === 0) assert.match(text, /due\s+(today|on|01 Apr)/i);
-    else assert.match(text, /remaining|upcoming|courtesy|due in|days? left/i);
+    const due = core.fmt(row.due);
+    const overdue = row.days>0;
+    assert.equal(subject,'Airfield Driving Recertification – '+(overdue?'Past Due':'Due '+due));
+    const paragraphs = [...html.matchAll(/<p\b[^>]*>(.*?)<\/p>/g)].map(m=>m[1].replace(/<[^>]+>/g,''));
+    assert.deepEqual(paragraphs,[
+      'TSgt '+row.last+',',
+      overdue ? 'Your annual airfield driving certification is past due. Please complete your recertification in ADTCS.'
+        : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+due+'.',
+      'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.'
+    ]);
+    assert.doesNotMatch(html+subject, /Hidden|<table|<button|days? (overdue|remaining)|ADPM|program manager|contact|respectfully/i);
+    if (overdue) assert.ok(!(html+subject).includes(due));
+    for (const other of group.rows) if (row!==other) assert.ok(!html.includes(other.last));
   }
-  const html = mail.individual(reference, {...group.rows[0], last:'<img src=x>&'}).html;
-  assert.match(html, /&lt;img src=x&gt;&amp;/);
-  assert.doesNotMatch(html, /<img/i);
+  const missing = mail.individual(reference, {...group.rows[0],rank:'',last:'Test-Name'});
+  assert.ok(missing.html.replace(/<[^>]+>/g,'').startsWith('Test-Name,'));
+  assert.doesNotMatch(missing.html,/FirstHidden/);
+  const html = mail.individual(reference, {...group.rows[0],last:'<img src=x>&'}).html;
+  assert.match(html,/&lt;img src=x&gt;&amp;/);
+  assert.doesNotMatch(html,/<img/i);
+});
+
+test('The selected reference date controls the boundary without adding a projection to the member email', () => {
+  const member = csv('Example,Test,,TSgt,A,2026-04-01');
+  const opts = core.options(member);
+  for (const [date,status] of [['2026-03-31','Due 01 Apr 2026'],['2026-04-01','Due 01 Apr 2026'],['2026-04-02','Past Due']]) {
+    const current = core.build(member,null,core.range(date,'30'),'all',new Set(opts.units),new Set(opts.shops));
+    const {subject,html} = mail.individual(date,current.groups[0].rows[0]);
+    assert.equal(subject,'Airfield Driving Recertification – '+status);
+    assert.doesNotMatch(html,/as of|through|<table|projection/i);
+  }
+});
+
+test('Detailed report subjects use title case and keep the unit label intact', () => {
+  for (const view of ['all','unit']) {
+    const current=report(full,{view});
+    const [group]=current.groups;
+    const {subject,html}=mail.email(current,group,false);
+    const label=view==='all'?'Selected Personnel':group.label;
+    assert.equal(subject,'Airfield Driver Refresher Status – '+label+' – '+core.fmt(reference));
+    assert.doesNotMatch(html,/726-7505|901-291-7505/);
+  }
 });
 
 test('Every email has one ADTCS link, regular prose and no built-in signature', () => {
@@ -168,7 +215,7 @@ test('Draft links leave To blank, with only the fixed 164 AM CC and a generic su
     assert.equal(url.hash, '');
     assert.deepEqual([...url.searchParams.keys()], ['cc','subject']);
     assert.equal(url.searchParams.get('cc'), '164.aw.airfield.management@us.af.mil');
-    assert.ok(url.searchParams.get('subject').trim());
+    assert.equal(url.searchParams.get('subject'), personal?'Airfield Driving Refresher Reminder':'Airfield Driving Refresher Report');
     const current = report(full, {view: 'unit'});
     const group = current.groups[0];
     if (personal) mail.individual(reference, group.rows[0]);
