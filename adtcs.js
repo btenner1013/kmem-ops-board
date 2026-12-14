@@ -2,6 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const core = window.ADTC, tables = window.ADTCReport;
+  $('cc').textContent=tables.cc;
   const modes = document.querySelectorAll('[data-view]');
   const readers = new Map(), urls = new Set();
   const sources = {current:null,previous:null};
@@ -205,6 +206,7 @@
     $('score').replaceChildren(); $('score').hidden=true;
     $('groups').replaceChildren();
     groups=[];report=null;
+    $('draftHelp').hidden=true;
     $('downloadBtn').disabled=true;
     $('legend').hidden=false;
     for (const b of modes) b.setAttribute('aria-pressed',String(view===b.dataset.view));
@@ -221,6 +223,7 @@
     $('score').hidden=false;
     $('legend').hidden=true;
     $('downloadBtn').disabled=false;
+    $('draftHelp').hidden=false;
     const total=groups.reduce((n,g)=>n+g.counts.total,0);
     const scope=report.expiredOnly ? 'Expired only' : 'Through '+core.fmt(report.cutoff);
     const div=document.createElement('div');
@@ -249,7 +252,8 @@
       box.innerHTML=`<div class="groupHead"><div><h3>${tables.escape(group.label)}</h3>
         <p class="meta">${count} in scope · As of ${core.fmt(report.reference)}</p></div>
         <div class="actions"><button type="button" data-preview="${i}">Preview</button>
-        <button type="button" class="primary" data-copy="${i}"><svg class="icon"><use href="#mail"/></svg>${view==='unit'?'Copy unit email':'Copy report email'}</button></div></div>`;
+        <button type="button" data-copy="${i}">Copy email</button>
+        <button type="button" class="primary" data-compose="${i}" title="Copy the formatted message and open a draft with 164 AM on CC"><svg class="icon" aria-hidden="true"><use href="#mail"/></svg>Draft email</button></div></div>`;
       const body=document.createElement('div');
       body.className='tables';
       for (const deep of [true,false]) {
@@ -275,9 +279,7 @@
     $('preview').classList.toggle('personal',personal);
     $('previewTitle').textContent=personal?'Individual email':'Email preview';
     $('subject').textContent=subject; $('draft').innerHTML=html;
-    $('copyNote').textContent=personal ?
-      'Choose this member in Outlook and paste the copied body using Keep Source Formatting.' :
-      'Copy email copies the formatted body. Paste into Outlook using Keep Source Formatting.';
+    $('copyNote').textContent='Draft email opens your mail app with 164 AM on CC and a general subject. Paste the copied body above your signature. You can copy the detailed subject separately.';
     $('preview').showModal();
     $('draft').scrollTop=0;
   }
@@ -293,18 +295,29 @@
   function plainText(html) {
     const body=document.createElement('div');
     body.innerHTML=html;
-    for (const cell of body.querySelectorAll('td,th')) cell.append('\t');
-    for (const el of body.querySelectorAll('p,tr,br')) el.after('\n');
-    return body.textContent.replace(/\t\n/g,'\n');
+    for (const link of body.querySelectorAll('a')) link.replaceWith(link.textContent+' ('+link.href+')');
+    // Keep one blank line between paragraphs and no blank rows inside tables.
+    return Array.from(body.firstElementChild.children,block=>{
+      if (block.tagName!=='TABLE') return block.textContent.trim();
+      return Array.from(block.rows,row=>Array.from(row.cells,c=>c.textContent.trim()).join('\t')).join('\n');
+    }).join('\n\n');
   }
-  async function copy(draft,subjectOnly=false) {
+  function openMail(personal) {
+    const link=document.createElement('a');
+    link.href=tables.composeUrl(personal);
+    link.rel='noreferrer noopener';
+    link.click();
+  }
+  async function copy(draft,action='body') {
     if (!draft) return;
     const original=report, originalDialog=openDraft;
-    const {html,subject,personal}=draft, plain=subjectOnly ? subject : plainText(html);
+    const {html,subject,personal}=draft;
+    const field=action==='subject'||action==='cc';
+    const plain=action==='cc' ? tables.cc : action==='subject' ? subject : plainText(html);
     const stillActive=()=>original===report && originalDialog===openDraft;
     let copied=false;
     try {
-      if (subjectOnly) await navigator.clipboard.writeText(plain);
+      if (field) await navigator.clipboard.writeText(plain);
       else await navigator.clipboard.write([new ClipboardItem({
         'text/html':new Blob([html],{type:'text/html'}),
         'text/plain':new Blob([plain],{type:'text/plain'})
@@ -316,7 +329,7 @@
         if (!e.clipboardData) return;
         e.preventDefault();
         e.clipboardData.setData('text/plain',plain);
-        if (!subjectOnly) e.clipboardData.setData('text/html',html);
+        if (!field) e.clipboardData.setData('text/html',html);
         copied=true;
       };
       try {
@@ -328,36 +341,42 @@
     if (!stillActive()) return;
     if (!copied) {
       if (!$('preview').open) preview(draft);
-      select(subjectOnly ? $('subject') : $('draft'));
-      $('copyNote').textContent='The browser blocked automatic copy. Use Copy on the selected text, then paste into Outlook.';
+      select(field ? $(action) : $('draft'));
+      $('copyNote').textContent='The browser blocked automatic copy. Copy the selected text manually, then paste it into Outlook.';
       return;
     }
-    const text=subjectOnly?'Subject copied.':personal ?
+    const text=action==='compose'?'Body copied. Paste it in your mail app and check that 164 AM is on CC. If no draft opens, use Preview for the subject and CC.' :
+      action==='cc'?'CC address copied.':action==='subject'?'Subject copied.':personal ?
       'Individual email copied. Choose the member in Outlook and paste the message.' :
       'Email body copied. Paste into Outlook using Keep Source Formatting.';
     if ($('preview').open) $('copyNote').textContent=text;
     else message(text);
+    if (action==='compose') openMail(personal);
   }
   $('groups').onclick=e=>{
     const b=e.target.closest('button');
     if (!b) return;
     const d=b.dataset;
     if (d.group!==undefined) {
-      const member=groups[Number(d.group)]?.rows[Number(d.memberCopy ?? d.memberPreview)];
+      const member=groups[Number(d.group)]?.rows[Number(d.memberCopy ?? d.memberPreview ?? d.memberCompose)];
       if (!member) return;
       const draft={...tables.individual(report.reference,member),personal:true};
-      if (d.memberCopy!==undefined) copy(draft);
+      if (d.memberCompose!==undefined) copy(draft,'compose');
+      else if (d.memberCopy!==undefined) copy(draft);
       else preview(draft);
       return;
     }
-    const group=groups[Number(d.copy ?? d.preview)];
+    const group=groups[Number(d.copy ?? d.preview ?? d.compose)];
     if (!group) return;
     const draft={...tables.email(report,group,$('ops').checked),personal:false};
-    if (d.copy!==undefined) copy(draft);
+    if (d.compose!==undefined) copy(draft,'compose');
+    else if (d.copy!==undefined) copy(draft);
     else preview(draft);
   };
   $('copyDraft').onclick=()=>copy(openDraft);
-  $('copySubject').onclick=()=>copy(openDraft,true);
+  $('composeDraft').onclick=()=>copy(openDraft,'compose');
+  $('copySubject').onclick=()=>copy(openDraft,'subject');
+  $('copyCc').onclick=()=>copy(openDraft,'cc');
 
   function revoke(url) {
     if (urls.delete(url)) URL.revokeObjectURL(url);

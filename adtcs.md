@@ -5,14 +5,17 @@ Choose an Airfield Licenses Report or Expired/Expiring Users export in XLSX
 or CSV format. View all combines the selection. Separate by unit gives each
 unit a scorecard row, its own Outlook draft and its own Excel worksheet.
 Office is an optional column and filter. Select a unit in the scorecard to
-jump to its tables. Copy email puts the body on the clipboard. Preview also
-offers a subject line. In Outlook use Keep Source Formatting.
+jump to its tables. The app checks columns and dates. It cannot authenticate
+the export or verify that the source records are genuine.
 
-For a personal reminder, use **Copy** in that member's **Individual email**
-column. The eye button previews the message and lets you copy the subject.
-In Outlook select the intended member and paste the body. Personal messages
-use the selected reference date and include only that member's details.
-The app never addresses or sends email.
+**Draft email** on a report, **Draft** in a member's row, and **Draft email**
+in Preview copy the formatted message and open your default mail app.
+The mail link contains only a general subject and the public 164 AM group
+address on CC. Add your recipient, paste the body using Keep Source Formatting
+and confirm CC before sending. No signature is included. Nothing sends
+automatically. If the mail app does not open, use **Preview** or the eye icon
+to copy the detailed subject, CC and body separately. Personal messages use
+the selected reference date and include only that member's details.
 
 The reference date defaults to the device's local date. The initial projection
 is fewer than 30 days. The 30/60/90 presets include up to 29/59/89 days ahead.

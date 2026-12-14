@@ -7,12 +7,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ADTCs Refresher Reports · KMEM Ops Board</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./adtcs.css?v=individual1">
+<link rel="stylesheet" href="./adtcs.css?v=compose1">
 <script defer src="./vendor/sheetjs/xlsx.mini.min.js"></script>
 <script defer src="./adtcs-core.js"></script>
 <script defer src="./adtcs-excel.js"></script>
-<script defer src="./adtcs-report.js?v=individual1"></script>
-<script defer src="./adtcs.js?v=individual1"></script>
+<script defer src="./adtcs-report.js?v=compose1"></script>
+<script defer src="./adtcs.js?v=compose1"></script>
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -110,6 +110,10 @@
         <h2>Group email greeting</h2>
         <label class="check"><input type="checkbox" id="ops" autocomplete="off">Supervisors and Chiefs</label>
         <p class="note" id="salute"></p>
+        <div class="draftHelp" hidden id="draftHelp">
+          <h2>Draft email</h2>
+          <p class="note">Draft opens your mail app with 164 AM on CC and copies the formatted message. Add the recipient, paste the message, then review before sending.</p>
+        </div>
       </section>
     </aside>
     <div class="results">
@@ -160,10 +164,12 @@
 </main>
 <dialog id="preview" aria-labelledby="previewTitle">
   <div class="dialogTop"><h2 id="previewTitle">Email preview</h2>
-    <button type="button" class="primary" id="copyDraft"><svg class="icon"><use href="#mail"/></svg>Copy email</button>
+    <button type="button" id="copyDraft">Copy</button>
+    <button type="button" class="primary" id="composeDraft"><svg class="icon" aria-hidden="true"><use href="#mail"/></svg>Draft email</button>
     <button type="button" id="close" aria-label="Close preview">×</button>
   </div>
-  <div class="subject"><b>Subject</b> <span id="subject"></span><button id="copySubject" type="button" class="link">Copy subject</button></div>
+  <div class="subject"><span>CC</span> <span id="cc"></span><button id="copyCc" type="button" class="link">Copy CC</button></div>
+  <div class="subject"><span>Subject</span> <span id="subject"></span><button id="copySubject" type="button" class="link">Copy subject</button></div>
   <div id="draft" tabindex="0"></div>
   <p class="note" id="copyNote" role="status">Copy email copies the formatted body. Paste it into Outlook using Keep Source Formatting.</p>
 </dialog>

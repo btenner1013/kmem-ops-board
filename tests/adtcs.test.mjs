@@ -127,6 +127,56 @@ test('Individual drafts address one driver and distinguish overdue, due today an
   assert.doesNotMatch(html, /<img/i);
 });
 
+test('Every email has one ADTCS link, regular prose and no built-in signature', () => {
+  const input = csv('ADTCS <Test>,Example,,X,ADTCS & OPS,2025-12-31',
+    'Upcoming,Example,,X,SECOND UNIT,2026-04-05');
+  function check({html}) {
+    const links = [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
+    assert.deepEqual(links.map(m => m[1]), ['https://aodms.af.mil/AirfieldDriving']);
+    assert.match(links[0][2], /ADTCS/i);
+    assert.doesNotMatch(html, /Respectfully|<(?:b|strong)\b|(?:<br\s*\/?>|<p\b[^>]*>)\s*Airfield Management\s*</i);
+    assert.match(html, /<(?:div|p)\b[^>]*font(?:-weight)?\s*:\s*(?:normal|400)\b/i);
+    assert.doesNotMatch(html, /<p\b[^>]*font(?:-weight)?\s*:\s*(?:bold|[6-9]00)\b/i);
+    assert.doesNotMatch(html, /<br\s*\/?>\s*<br\s*\/?>/i);
+  }
+  for (const view of ['all', 'unit']) {
+    for (const mode of ['30', 'expired']) {
+      const current = report(input, {view, mode, prior: input});
+      for (const group of current.groups) {
+        const draft = mail.email(current, group, view === 'unit');
+        check(draft);
+        if (group.label === 'ADTCS & OPS') assert.match(draft.html, /ADTCS &amp; OPS/);
+        for (const row of group.rows) {
+          const personal = mail.individual(reference, row);
+          check(personal);
+          if (row.last === 'ADTCS <Test>') {
+            assert.match(draft.html, /ADTCS &lt;Test&gt;/);
+            assert.match(personal.html, /ADTCS &lt;Test&gt;/);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('Draft links leave To blank, with only the fixed 164 AM CC and a generic subject', () => {
+  for (const personal of [false, true]) {
+    const href = mail.composeUrl(personal);
+    const url = new URL(href);
+    assert.equal(url.protocol, 'mailto:');
+    assert.equal(url.pathname, '');
+    assert.equal(url.hash, '');
+    assert.deepEqual([...url.searchParams.keys()], ['cc','subject']);
+    assert.equal(url.searchParams.get('cc'), '164.aw.airfield.management@us.af.mil');
+    assert.ok(url.searchParams.get('subject').trim());
+    const current = report(full, {view: 'unit'});
+    const group = current.groups[0];
+    if (personal) mail.individual(reference, group.rows[0]);
+    else mail.email(current, group, false);
+    assert.equal(mail.composeUrl(personal), href);
+  }
+});
+
 test('Only screen tables have individual copy controls, indexed across both urgency bands', () => {
   for (const view of ['all', 'unit']) {
     const current = report(full, {view});
@@ -134,6 +184,8 @@ test('Only screen tables have individual copy controls, indexed across both urge
       const indexes = [];
       for (const deep of [true, false]) {
         const screen = mail.actions(current, group, deep, groupIndex);
+        assert.deepEqual([...screen.matchAll(/data-member-compose="(\d+)"/g)].map(m=>m[1]),
+          [...screen.matchAll(/data-member-copy="(\d+)"/g)].map(m=>m[1]));
         for (const [, index] of screen.matchAll(/data-member-copy="(\d+)"/g)) {
           assert.equal(group.rows[index].days > 90, deep);
           indexes.push(Number(index));
