@@ -311,19 +311,30 @@ def choose_latest_metar_report(raw_text, now_z=None, previous_data=None):
     return max(candidates)[-1] if candidates else ""
 
 
+KMEM_AWC_METAR_URL = "https://aviationweather.gov/api/data/metar?ids=KMEM&hours=2"
+KMEM_NOAA_METAR_URL = "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KMEM.TXT"
+METAR_AWC_RECHECK_SECONDS = 60
+
+
 def fetch_current_metar(urls, now_z=None, diagnostics=None, previous_data=None):
     """Compare all endpoints, with one 10s socket timeout per endpoint.
 
-    The five configured endpoints have a nominal 50s socket-wait budget, not a
-    hard wall-clock deadline (DNS and a response arriving in chunks may differ).
+    Socket timeouts are per endpoint, not a hard wall-clock deadline. The
+    coordinated updater also bounds the entire generator process.
     """
     now_z = now_z or datetime.now(timezone.utc)
     candidates = []
+    awc_attempt_at = None
+    awc_retry_allowed = True
     for order, url in enumerate(urls):
         source = "NWS_NOAA" if urllib.parse.urlparse(url).hostname == "tgftp.nws.noaa.gov" else "AWC"
+        if source == "AWC":
+            awc_attempt_at = time.monotonic()
         try:
             raw = fetch_url(url, attempts=1, timeout_seconds=10)
         except Exception as error:
+            if source == "AWC" and isinstance(error, urllib.error.HTTPError):
+                awc_retry_allowed = error.code in {408, 500, 502, 503, 504} and not (error.headers and error.headers.get("Retry-After"))
             print(f"METAR endpoint failed {url}: {error}")
             continue
         report = choose_latest_metar_report(raw, now_z, previous_data)
@@ -335,6 +346,8 @@ def fetch_current_metar(urls, now_z=None, diagnostics=None, previous_data=None):
         diagnostics.update({
             "selectedSource": selected[4] if selected else "NONE",
             "candidateCount": len(candidates),
+            "awcAttemptAt": awc_attempt_at,
+            "awcRetryAllowed": awc_retry_allowed,
         })
     return selected[3] if selected else ""
 
@@ -381,6 +394,52 @@ def select_metar_observation(live_report, previous_data, now_z=None, live_source
         "originalSource": original_source if use_cache else (live_source if live_report else "NONE"),
         "reason": ("LIVE_REGRESSION" if live_observed else "FETCH_FAILED") if use_cache else ("LIVE" if live_report else "FETCH_FAILED"),
     }
+
+
+def recheck_metar_if_behind(report, previous_data, diagnostics, newer_atis_observed=None):
+    """One late read by the current generator, never a second publisher cycle."""
+    attempt_at = diagnostics.get("awcAttemptAt")
+    if attempt_at is None or not diagnostics.get("awcRetryAllowed"):
+        return report
+    now_z = datetime.now(timezone.utc)
+    first = select_metar_observation(report, previous_data, now_z, diagnostics.get("selectedSource", "UNKNOWN"))
+    observed = first["observed"]
+    # A fresh newer ATIS is a hint to recheck, never a reason to replace METAR.
+    # It also catches a routine update behind a recent off-hour SPECI.
+    atis_ahead = bool(observed and newer_atis_observed and
+                      timedelta(0) <= now_z - newer_atis_observed <= timedelta(minutes=15) and
+                      newer_atis_observed - observed >= timedelta(minutes=5))
+    if observed and not first["usedLastGood"] and not atis_ahead and (now_z - observed).total_seconds() < 3600:
+        return report
+
+    # TAF/ATIS fetching already elapsed between the first request and this step.
+    # Respect the station endpoint's minute cadence even on intermittent errors.
+    remaining = METAR_AWC_RECHECK_SECONDS - (time.monotonic() - attempt_at)
+    if remaining > 0:
+        time.sleep(min(remaining, METAR_AWC_RECHECK_SECONDS))
+    try:
+        raw = fetch_url(KMEM_AWC_METAR_URL, attempts=1, timeout_seconds=10)
+    except Exception as error:
+        print(f"METAR recheck failed; retaining first-pass inputs: {error}")
+        return report
+
+    now_z = datetime.now(timezone.utc)
+    retained = previous_data if not observed else {
+        "metar": first["report"],
+        "metarObservedZ": zulu_iso(observed),
+        "metarOriginalSource": first["originalSource"],
+    }
+    better = select_metar_observation(raw, retained, now_z, "AWC")
+    new_time = better["observed"]
+    if (not new_time or better["usedLastGood"] or
+        (observed and (new_time, metar_revision_rank(better["report"])) <=
+         (observed, metar_revision_rank(first["report"]))) or
+        new_time > now_z + timedelta(minutes=5)):
+        return report
+    diagnostics["selectedSource"] = "AWC"
+    diagnostics["candidateCount"] += 1
+    print("METAR recheck found a newer valid report or higher-ranked revision.")
+    return better["report"]
 
 
 def relaxed_text_unescape(text):
@@ -6459,13 +6518,7 @@ def build_weather_json():
 
     metar_live_diagnostics = {}
     metar_current = fetch_current_metar(
-        [
-            f"https://aviationweather.gov/api/data/metar?ids=KMEM&format=raw&hours=6&taf=false&_={cache_buster}",
-            f"https://aviationweather.gov/api/data/metar?ids=KMEM&format=raw&taf=false&_={cache_buster}",
-            "https://aviationweather.gov/api/data/metar?ids=KMEM&format=raw&hours=6&taf=false",
-            "https://aviationweather.gov/api/data/metar?ids=KMEM&format=raw&taf=false",
-            "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KMEM.TXT"
-        ],
+        [KMEM_AWC_METAR_URL, KMEM_NOAA_METAR_URL],
         now_z=now_z,
         diagnostics=metar_live_diagnostics,
         previous_data=previous_data,
@@ -6499,6 +6552,8 @@ def build_weather_json():
         live_candidates=atis_history_candidates,
     )
 
+    atis_recheck_hint = resolve_atis_observed_datetime(atis_current, now_z, known_atis_observed_times)
+    metar_current = recheck_metar_if_behind(metar_current, previous_data, metar_live_diagnostics, atis_recheck_hint)
     metar_selection = select_metar_observation(
         metar_current, previous_data, now_z,
         live_source=metar_live_diagnostics.get("selectedSource", "UNKNOWN"),
