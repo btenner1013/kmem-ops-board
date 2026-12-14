@@ -17,10 +17,12 @@
     deep:['#800000','#FFFFFF','bold'], late:['#FFC7CE','#9C0006','normal'],
     upcoming:['#FFEB9C','#805200','normal'], plain:['#FFFFFF','#19374c','normal']
   };
+  const expirationBand = days => days > 90 ? 'deep' : days > 0 ? 'late' : 'upcoming';
+  function th(label, scope) {
+    return `<th scope="${scope}" bgcolor="#17384D" style="${cell}background-color:#17384D;color:#FFFFFF;text-align:left;font-weight:normal;">${escape(label)}</th>`;
+  }
   function header(labels) {
-    return '<thead><tr>' + labels.map(label =>
-      `<th scope="col" bgcolor="#17384D" style="${cell}background-color:#17384D;color:#FFFFFF;text-align:left;font-weight:normal;">${escape(label)}</th>`
-    ).join('') + '</tr></thead>';
+    return '<thead><tr>' + labels.map(label => th(label,'col')).join('') + '</tr></thead>';
   }
   function td(value, type='plain', center=false) {
     const [bg,fg,weight] = bands[type];
@@ -63,7 +65,7 @@
     const rows = [];
     group.rows.forEach((r,index) => {
       if ((r.days>90)!==deep) return;
-      const band = r.days > 90 ? 'deep' : r.days > 0 ? 'late' : 'upcoming';
+      const band = expirationBand(r.days);
       const values = [r.last,r.first,r.rank,r.unit,...(report.hasShop?[r.shop || 'Unassigned']:[]),fmt(r.due),r.days];
       const cells = values.map((v,i)=>td(v,band,i>=values.length-2));
       if (onScreen) cells.splice(2,0,memberButtons(r,groupIndex,index));
@@ -90,13 +92,16 @@
   // Use the same overdue boundary as the report. A member is current on the due date.
   function individual(_reference, {rank, last, days, due}) {
     const pastDue = days > 0;
-    const subject = 'Airfield Driving Recertification – '+(pastDue ? 'Past Due' : 'Due '+fmt(due));
+    const date = fmt(due);
+    const subject = 'Airfield Driving Recertification – '+(pastDue ? 'Past Due' : 'Due '+date);
     const greeting = [rank,last].filter(Boolean).join(' ')+',';
     const reminder = pastDue
       ? 'Your annual airfield driving certification is past due. Please complete your recertification in ADTCS.'
-      : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+fmt(due)+'.';
+      : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+date+'.';
+    const expiration = `<table cellpadding="0" cellspacing="0" width="250" style="${table};width:250px;max-width:100%"><tbody><tr>` +
+      th('Expiration Date','row') + td(date,expirationBand(days),true) + '</tr></tbody></table>';
     const help = 'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.';
-    return {subject, html:body(p(greeting)+introParagraph(reminder)+p(help))};
+    return {subject, html:body(p(greeting)+introParagraph(reminder)+expiration+p(help,10))};
   }
   function email(report, group, ops) {
     const ref = fmt(report.reference), end = fmt(report.cutoff);

@@ -121,7 +121,7 @@ test('ADPM and supervisor emails request member status updates in combined and u
   }
 });
 
-test('Two individual templates use rank and surname with no status table or countdown', () => {
+test('Both individual templates use rank and surname with a single expiration row and no countdown', () => {
   const input = csv('AlphaTest,FirstHidden,,TSgt,A,2025-12-31', 'BravoTest,FirstHidden,,TSgt,A,2026-03-31',
     'CharlieTest,FirstHidden,,TSgt,A,2026-04-01', 'DeltaTest,FirstHidden,,TSgt,A,2026-04-08');
   const [group] = report(input).groups;
@@ -140,8 +140,13 @@ test('Two individual templates use rank and surname with no status table or coun
         : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+due+'.',
       'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.'
     ]);
-    assert.doesNotMatch(html+subject, /Hidden|<table|<button|days? (overdue|remaining)|ADPM|program manager|contact|respectfully/i);
-    if (overdue) assert.ok(!(html+subject).includes(due));
+    assert.doesNotMatch(html+subject, /Hidden|<button|days? (overdue|remaining|expired)|ADPM|program manager|contact|respectfully/i);
+    assert.equal(html.match(/<table\b/g)?.length, 1);
+    const [table] = html.match(/<table\b.*?<\/table>/g);
+    assert.equal(table.replace(/<[^>]+>/g,''), 'Expiration Date'+due);
+    assert.match(table, /<tr><th scope="row"[^>]*>Expiration Date<\/th><td [^>]*>[^<]+<\/td><\/tr>/);
+    assert.ok(html.indexOf('</a>') < html.indexOf(table) && html.indexOf(table) < html.indexOf('If you need assistance'));
+    if (overdue) assert.ok(!(html.replace(table,'')+subject).includes(due));
     for (const other of group.rows) if (row!==other) assert.ok(!html.includes(other.last));
   }
   const missing = mail.individual(reference, {...group.rows[0],rank:'',last:'Test-Name'});
@@ -152,6 +157,27 @@ test('Two individual templates use rank and surname with no status table or coun
   assert.doesNotMatch(html,/<img/i);
 });
 
+test('The individual date cell uses Outlook fills and text styles at each overdue boundary', () => {
+  const sample = csv('Example,Test,,TSgt,A,2026-04-01');
+  const opts = core.options(sample);
+  for (const [date, days, fill, text, weight] of [
+    ['2026-03-31', -1, '#FFEB9C', '#805200', 'normal'],
+    ['2026-04-01',  0, '#FFEB9C', '#805200', 'normal'],
+    ['2026-04-02',  1, '#FFC7CE', '#9C0006', 'normal'],
+    ['2026-06-30', 90, '#FFC7CE', '#9C0006', 'normal'],
+    ['2026-07-01', 91, '#800000', '#FFFFFF', 'bold']
+  ]) {
+    const current = core.build(sample,null,core.range(date,'30'),'all',new Set(opts.units),new Set(opts.shops));
+    const row = current.groups[0].rows[0];
+    assert.equal(row.days, days);
+    const {html} = mail.individual(date, row);
+    const cell = html.match(/<td [^>]*>01 Apr 2026<\/td>/)?.[0];
+    assert.ok(cell?.includes('bgcolor="'+fill+'"'));
+    assert.ok(cell.includes('background-color:'+fill+';color:'+text+';font-weight:'+weight+';'));
+    assert.ok(mail.actions(current, current.groups[0], days>90).includes(cell));
+  }
+});
+
 test('The selected reference date controls the boundary without adding a projection to the member email', () => {
   const member = csv('Example,Test,,TSgt,A,2026-04-01');
   const opts = core.options(member);
@@ -159,7 +185,7 @@ test('The selected reference date controls the boundary without adding a project
     const current = core.build(member,null,core.range(date,'30'),'all',new Set(opts.units),new Set(opts.shops));
     const {subject,html} = mail.individual(date,current.groups[0].rows[0]);
     assert.equal(subject,'Airfield Driving Recertification – '+status);
-    assert.doesNotMatch(html,/as of|through|<table|projection/i);
+    assert.doesNotMatch(html,/as of|through|projection/i);
   }
 });
 
