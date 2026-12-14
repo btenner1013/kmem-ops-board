@@ -18,11 +18,10 @@
     upcoming:['#FFEB9C','#805200','normal'], plain:['#FFFFFF','#19374c','normal']
   };
   const expirationBand = days => days > 90 ? 'deep' : days > 0 ? 'late' : 'upcoming';
-  function th(label, scope) {
-    return `<th scope="${scope}" bgcolor="#17384D" style="${cell}background-color:#17384D;color:#FFFFFF;text-align:left;font-weight:normal;">${escape(label)}</th>`;
-  }
   function header(labels) {
-    return '<thead><tr>' + labels.map(label => th(label,'col')).join('') + '</tr></thead>';
+    return '<thead><tr>' + labels.map(label =>
+      `<th scope="col" bgcolor="#17384D" style="${cell}background-color:#17384D;color:#FFFFFF;text-align:left;font-weight:normal;">${escape(label)}</th>`
+    ).join('') + '</tr></thead>';
   }
   function td(value, type='plain', center=false) {
     const [bg,fg,weight] = bands[type];
@@ -57,22 +56,25 @@
         aria-label="Draft individual email for ${name}" title="Copy this message and open a draft with 164 AM on CC">Draft</button>
     </div></td>`;
   }
-  function actions(report, group, deep, groupIndex) {
+  function memberTable(hasShop, members, label, {deep, groupIndex} = {}) {
     const onScreen = Number.isInteger(groupIndex);
-    const labels = ['Last','First','Grade/Rank','Squadron',...(report.hasShop?['Shop/Office']:[]),
+    const labels = ['Last','First','Grade/Rank','Squadron',...(hasShop?['Shop/Office']:[]),
       'Expiration Date','Days Expired'];
     if (onScreen) labels.splice(2,0,'Individual email');
     const rows = [];
-    group.rows.forEach((r,index) => {
-      if ((r.days>90)!==deep) return;
+    members.forEach((r,index) => {
+      if (deep!==undefined && (r.days>90)!==deep) return;
       const band = expirationBand(r.days);
-      const values = [r.last,r.first,r.rank,r.unit,...(report.hasShop?[r.shop || 'Unassigned']:[]),fmt(r.due),r.days];
+      const values = [r.last,r.first,r.rank,r.unit,...(hasShop?[r.shop || 'Unassigned']:[]),fmt(r.due),r.days];
       const cells = values.map((v,i)=>td(v,band,i>=values.length-2));
       if (onScreen) cells.splice(2,0,memberButtons(r,groupIndex,index));
       rows.push('<tr>'+cells.join('')+'</tr>');
     });
     const empty = `<tr><td colspan="${labels.length}" style="${cell}color:#53697b;">No members in this category.</td></tr>`;
-    return `<table aria-label="${heading(report,deep)}" cellpadding="0" cellspacing="0" style="${table}">${header(labels)}<tbody>${rows.join('')||empty}</tbody></table>`;
+    return `<table aria-label="${escape(label)}" cellpadding="0" cellspacing="0" style="${table}">${header(labels)}<tbody>${rows.join('')||empty}</tbody></table>`;
+  }
+  function actions(report, group, deep, groupIndex) {
+    return memberTable(report.hasShop, group.rows, heading(report,deep), {deep,groupIndex});
   }
   const heading = (report, deep) => deep ? 'Expired over 90 days' :
     report.expiredOnly ? 'Expired 1–90 days' : 'Expired 1–90 days and current / upcoming';
@@ -90,7 +92,8 @@
   const body = html => '<div style="'+prose+'">'+html+'</div>';
 
   // Use the same overdue boundary as the report. A member is current on the due date.
-  function individual(_reference, {rank, last, days, due}) {
+  function individual(member, hasShop) {
+    const {rank, last, days, due} = member;
     const pastDue = days > 0;
     const date = fmt(due);
     const subject = 'Airfield Driving Recertification – '+(pastDue ? 'Past Due' : 'Due '+date);
@@ -98,10 +101,9 @@
     const reminder = pastDue
       ? 'Your annual airfield driving certification is past due. Please complete your recertification in ADTCS.'
       : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+date+'.';
-    const expiration = `<table cellpadding="0" cellspacing="0" width="250" style="${table};width:250px;max-width:100%"><tbody><tr>` +
-      th('Expiration Date','row') + td(date,expirationBand(days),true) + '</tr></tbody></table>';
+    const details = memberTable(hasShop, [member], 'Airfield driving refresher status');
     const help = 'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.';
-    return {subject, html:body(p(greeting)+introParagraph(reminder)+expiration+p(help,10))};
+    return {subject, html:body(p(greeting)+introParagraph(reminder)+details+p(help,10))};
   }
   function email(report, group, ops) {
     const ref = fmt(report.reference), end = fmt(report.cutoff);

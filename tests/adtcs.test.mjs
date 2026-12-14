@@ -114,22 +114,22 @@ test('ADPM and supervisor emails request member status updates in combined and u
           assert.ok(html.indexOf(request) < html.indexOf('<table'));
         }
         for (const row of group.rows) {
-          assert.doesNotMatch(mail.individual(reference, row).html, /separated|PCS’d|no longer needs/);
+          assert.doesNotMatch(mail.individual(row, current.hasShop).html, /separated|PCS’d|no longer needs/);
         }
       }
     }
   }
 });
 
-test('Both individual templates use rank and surname with a single expiration row and no countdown', () => {
-  const input = csv('AlphaTest,FirstHidden,,TSgt,A,2025-12-31', 'BravoTest,FirstHidden,,TSgt,A,2026-03-31',
-    'CharlieTest,FirstHidden,,TSgt,A,2026-04-01', 'DeltaTest,FirstHidden,,TSgt,A,2026-04-08');
+test('Individual emails greet by rank and surname and show exactly one complete report row', () => {
+  const input = csv('AlphaTest,FirstA,,TSgt,A,2025-12-31', 'BravoTest,FirstB,,TSgt,A,2026-03-31',
+    'CharlieTest,FirstC,,TSgt,A,2026-04-01', 'DeltaTest,FirstD,,TSgt,A,2026-04-08');
   const [group] = report(input).groups;
   assert.deepEqual(Array.from(group.rows,r=>r.days),[91,1,0,-7]);
   for (const row of group.rows) {
-    const {html,subject} = mail.individual(reference, {
+    const {html,subject} = mail.individual({
       ...row, middle:'MiddleHidden', id:'IdHidden', restrictions:'RestrictionsHidden'
-    });
+    }, input.hasShop);
     const due = core.fmt(row.due);
     const overdue = row.days>0;
     assert.equal(subject,'Airfield Driving Recertification – '+(overdue?'Past Due':'Due '+due));
@@ -140,25 +140,31 @@ test('Both individual templates use rank and surname with a single expiration ro
         : 'Please complete your annual airfield driving recertification in ADTCS by or before your expiration date of '+due+'.',
       'If you need assistance, please call the Airfield Management office at 726-7505 / 901-291-7505.'
     ]);
-    assert.doesNotMatch(html+subject, /Hidden|<button|days? (overdue|remaining|expired)|ADPM|program manager|contact|respectfully/i);
+    assert.doesNotMatch(html+subject, /Hidden|<button|days? (overdue|remaining)|ADPM|program manager|contact|respectfully/i);
     assert.equal(html.match(/<table\b/g)?.length, 1);
     const [table] = html.match(/<table\b.*?<\/table>/g);
-    assert.equal(table.replace(/<[^>]+>/g,''), 'Expiration Date'+due);
-    assert.match(table, /<tr><th scope="row"[^>]*>Expiration Date<\/th><td [^>]*>[^<]+<\/td><\/tr>/);
+    assert.deepEqual([...table.matchAll(/<th [^>]*>(.*?)<\/th>/g)].map(m=>m[1]),
+      ['Last','First','Grade/Rank','Squadron','Expiration Date','Days Expired']);
+    assert.deepEqual([...table.matchAll(/<td [^>]*>(.*?)<\/td>/g)].map(m=>m[1]),
+      [row.last,row.first,row.rank,row.unit,due,String(row.days)]);
     assert.ok(html.indexOf('</a>') < html.indexOf(table) && html.indexOf(table) < html.indexOf('If you need assistance'));
-    if (overdue) assert.ok(!(html.replace(table,'')+subject).includes(due));
-    for (const other of group.rows) if (row!==other) assert.ok(!html.includes(other.last));
+    const outside = html.replace(table,'')+subject;
+    assert.ok(!outside.includes(row.first));
+    if (overdue) assert.ok(!outside.includes(due));
+    for (const other of group.rows) if (row!==other) {
+      assert.ok(!html.includes(other.last) && !html.includes(other.first));
+    }
   }
-  const missing = mail.individual(reference, {...group.rows[0],rank:'',last:'Test-Name'});
+  const missing = mail.individual({...group.rows[0],rank:'',last:'Test-Name'}, input.hasShop);
   assert.ok(missing.html.replace(/<[^>]+>/g,'').startsWith('Test-Name,'));
-  assert.doesNotMatch(missing.html,/FirstHidden/);
-  const html = mail.individual(reference, {...group.rows[0],last:'<img src=x>&'}).html;
+  const html = mail.individual({...group.rows[0],last:'<img src=x>&',first:'<test>'}, input.hasShop).html;
   assert.match(html,/&lt;img src=x&gt;&amp;/);
-  assert.doesNotMatch(html,/<img/i);
+  assert.match(html,/&lt;test&gt;/);
+  assert.doesNotMatch(html,/<img|<test>/i);
 });
 
-test('The individual date cell uses Outlook fills and text styles at each overdue boundary', () => {
-  const sample = csv('Example,Test,,TSgt,A,2026-04-01');
+test('Individual, ADPM and supervisor emails share the same colored cells at each overdue boundary', () => {
+  const sample = licenses(['Example','Test','Hidden','TSgt','A','OPS','Hidden','Hidden',reference]);
   const opts = core.options(sample);
   for (const [date, days, fill, text, weight] of [
     ['2026-03-31', -1, '#FFEB9C', '#805200', 'normal'],
@@ -170,11 +176,36 @@ test('The individual date cell uses Outlook fills and text styles at each overdu
     const current = core.build(sample,null,core.range(date,'30'),'all',new Set(opts.units),new Set(opts.shops));
     const row = current.groups[0].rows[0];
     assert.equal(row.days, days);
-    const {html} = mail.individual(date, row);
-    const cell = html.match(/<td [^>]*>01 Apr 2026<\/td>/)?.[0];
-    assert.ok(cell?.includes('bgcolor="'+fill+'"'));
-    assert.ok(cell.includes('background-color:'+fill+';color:'+text+';font-weight:'+weight+';'));
-    assert.ok(mail.actions(current, current.groups[0], days>90).includes(cell));
+    const {html} = mail.individual(row, current.hasShop);
+    const [body] = html.match(/<tbody>.*?<\/tbody>/g);
+    const cells = [...body.matchAll(/<td ([^>]*)>(.*?)<\/td>/g)];
+    assert.deepEqual(cells.map(m=>m[2]), ['Example','Test','TSgt','A','OPS','01 Apr 2026',String(days)]);
+    for (const [,style] of cells) {
+      assert.ok(style.includes('bgcolor="'+fill+'"'));
+      assert.ok(style.includes('background-color:'+fill+';color:'+text+';font-weight:'+weight+';'));
+    }
+    assert.match(html, />Shop\/Office<\/th>/);
+    assert.doesNotMatch(html, /Hidden|Individual email|<button|data-member-/i);
+    for (const ops of [false,true]) {
+      assert.ok(mail.email(current, current.groups[0], ops).html.includes(body));
+    }
+  }
+});
+
+test('Unit and combined drafts include the correct office even with missing values and shared surnames', () => {
+  const input = licenses(['Example','Alpha','','TSgt','A','','','',reference],
+    ['Example','Beta','','TSgt','B','XYZ','','',reference]);
+  for (const view of ['all','unit']) {
+    const current = report(input, {view});
+    for (const group of current.groups) {
+      for (const row of group.rows) {
+        const {html} = mail.individual(row, current.hasShop);
+        assert.equal(html.match(/<td /g)?.length, 7);
+        assert.ok(html.includes('>'+row.first+'</td>'));
+        assert.ok(html.includes('>'+(row.shop || 'Unassigned')+'</td>'));
+        assert.doesNotMatch(html, row.first==='Alpha' ? /Beta|XYZ/ : /Alpha|Unassigned/);
+      }
+    }
   }
 });
 
@@ -183,7 +214,7 @@ test('The selected reference date controls the boundary without adding a project
   const opts = core.options(member);
   for (const [date,status] of [['2026-03-31','Due 01 Apr 2026'],['2026-04-01','Due 01 Apr 2026'],['2026-04-02','Past Due']]) {
     const current = core.build(member,null,core.range(date,'30'),'all',new Set(opts.units),new Set(opts.shops));
-    const {subject,html} = mail.individual(date,current.groups[0].rows[0]);
+    const {subject,html} = mail.individual(current.groups[0].rows[0],current.hasShop);
     assert.equal(subject,'Airfield Driving Recertification – '+status);
     assert.doesNotMatch(html,/as of|through|projection/i);
   }
@@ -220,7 +251,7 @@ test('Every email has one ADTCS link, regular prose and no built-in signature', 
         check(draft);
         if (group.label === 'ADTCS & OPS') assert.match(draft.html, /ADTCS &amp; OPS/);
         for (const row of group.rows) {
-          const personal = mail.individual(reference, row);
+          const personal = mail.individual(row, current.hasShop);
           check(personal);
           if (row.last === 'ADTCS <Test>') {
             assert.match(draft.html, /ADTCS &lt;Test&gt;/);
@@ -244,7 +275,7 @@ test('Draft links leave To blank, with only the fixed 164 AM CC and a generic su
     assert.equal(url.searchParams.get('subject'), personal?'Airfield Driving Refresher Reminder':'Airfield Driving Refresher Report');
     const current = report(full, {view: 'unit'});
     const group = current.groups[0];
-    if (personal) mail.individual(reference, group.rows[0]);
+    if (personal) mail.individual(group.rows[0], current.hasShop);
     else mail.email(current, group, false);
     assert.equal(mail.composeUrl(personal), href);
   }

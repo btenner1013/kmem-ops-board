@@ -279,6 +279,15 @@
     $('preview').classList.toggle('personal',personal);
     $('previewTitle').textContent=personal?'Individual email':'Email preview';
     $('subject').textContent=subject; $('draft').innerHTML=html;
+    // Keep the message in place when scrolling a wide row on a phone.
+    if (personal) {
+      const table=$('draft').querySelector('table');
+      const scroll=document.createElement('div');
+      scroll.className='memberTableScroll';
+      scroll.tabIndex=0;
+      table.replaceWith(scroll);
+      scroll.append(table);
+    }
     $('copyNote').textContent='Draft email opens your mail app with 164 AM on CC and a general subject. Paste the copied body above your signature. You can copy the detailed subject separately.';
     $('preview').showModal();
     $('draft').scrollTop=0;
@@ -360,7 +369,7 @@
     if (d.group!==undefined) {
       const member=groups[Number(d.group)]?.rows[Number(d.memberCopy ?? d.memberPreview ?? d.memberCompose)];
       if (!member) return;
-      const draft={...tables.individual(report.reference,member),personal:true};
+      const draft={...tables.individual(member,report.hasShop),personal:true};
       if (d.memberCompose!==undefined) copy(draft,'compose');
       else if (d.memberCopy!==undefined) copy(draft);
       else preview(draft);
