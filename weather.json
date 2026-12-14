@@ -9,14 +9,14 @@
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-14T11:01:00Z",
-  "metarAgeMinutes": 5,
+  "metarAgeMinutes": 15,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
-  "metarLiveCandidateCount": 2,
+  "metarLiveCandidateCount": 3,
   "atisObservedZ": "2026-12-14T10:54:00Z",
-  "atisAgeMinutes": 12,
+  "atisAgeMinutes": 22,
   "atisReportIdentity": "Y:1054Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -50,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-14T08:15:45Z",
+  "trendReferenceTimestampZ": "2026-12-14T08:25:45Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -174,7 +174,7 @@
   "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f -RA ATIS",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-14 11:06:00.000",
+  "bwcUpdatedZ": "2026-12-14 11:12:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-14T11:06:03Z",
+  "bwcLatestAttemptZ": "2026-12-14T11:15:52Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-14 11:06:07Z",
+  "milNotamUpdatedZ": "2026-12-14 11:15:56Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -237,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-14 11:06:07Z",
+  "milNotamAttemptZ": "2026-12-14 11:15:56Z",
   "ficonNotams": [
     {
       "number": "12/213",
@@ -247,7 +247,7 @@
       "displayText": "APRON ALL FICON WET OBS AT 2612141104.",
       "effectiveStart": "202612141105",
       "effectiveEnd": "202612151105",
-      "lastUpdated": "2026-12-14T11:04:00.000Z",
+      "lastUpdated": "2026-12-14T11:09:00.000Z",
       "source": "FAA_NMS_STAGING"
     },
     {
@@ -258,7 +258,7 @@
       "displayText": "TWY ALL FICON WET OBS AT 2612141103.",
       "effectiveStart": "202612141103",
       "effectiveEnd": "202612151103",
-      "lastUpdated": "2026-12-14T11:03:00.000Z",
+      "lastUpdated": "2026-12-14T11:08:00.000Z",
       "source": "FAA_NMS_STAGING"
     },
     {
@@ -411,13 +411,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 3,
-  "allFeedsUpdatedZ": "2026-12-14 11:05Z",
+  "allFeedsUpdatedZ": "2026-12-14 11:15Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-14 11:05:46Z"
+    "lastWorkflowTimestampZ": "2026-12-14 11:15:45Z"
   }
 }
