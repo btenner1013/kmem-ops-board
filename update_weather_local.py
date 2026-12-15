@@ -3148,7 +3148,9 @@ def parse_atis_temp_dewpoint(atis_text):
     return None, None
 
 
-def parse_best_observation_values(metar, atis_text, atis_fetch_status):
+def parse_best_observation_values(
+    metar, atis_text, atis_fetch_status, *, metar_fetch_status="OK", metar_observed=None, atis_observed=None,
+):
     """
     Select the operational current observation values for the board.
 
@@ -3160,7 +3162,9 @@ def parse_best_observation_values(metar, atis_text, atis_fetch_status):
       - Visibility: use the lower/more restrictive ATIS/METAR prevailing value.
         If effectively equal, ATIS wins. Preserve the selected source's fraction
         style for display, such as 1 1/2 SM or 1/4 SM.
-      - Ceiling: use the lower/more restrictive value; if within 500 FT, ATIS wins.
+      - Ceiling: use the lower value; if within 500 FT, ATIS wins. A current ATIS
+        that explicitly reports no ceiling supersedes a degraded METAR ceiling
+        unless the METAR observation is newer.
       - Temp/dewpoint: prefer ATIS when valid; METAR is backup.
 
     The selected values feed both the display and the trend history, so trends follow
@@ -3218,7 +3222,14 @@ def parse_best_observation_values(metar, atis_text, atis_fetch_status):
         return metar_value
 
     def choose_ceiling(atis_value, metar_value):
-        # A missing ceiling means unlimited/no reported ceiling and is less restrictive.
+        metar_is_newer = metar_observed is not None and atis_observed is not None and metar_observed > atis_observed
+        if (
+            atis_value is None and atis_available and atis_fetch_status == "OK"
+            and metar_fetch_status != "OK" and not metar_is_newer and atis_reports_no_ceiling(atis_obs_text)
+        ):
+            field_sources["ceiling"] = "ATIS"
+            return None
+
         if atis_value is not None and metar_value is not None:
             if abs(int(atis_value) - int(metar_value)) <= 500:
                 field_sources["ceiling"] = "ATIS"
@@ -3343,6 +3354,28 @@ def parse_ceiling_ft(metar):
         return None
 
     return min(ceilings)
+
+
+def atis_reports_no_ceiling(observation):
+    # Keep only the observation weather group. Relay notices, runway text and
+    # appended METARs cannot establish unlimited ceiling.
+    weather = re.split(
+        r"\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM"
+        r"|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b", observation, maxsplit=1,
+    )[0]
+    clear_text = r"\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b"
+    sky = re.sub(clear_text, "", weather)
+    sky = re.sub(r"\b(FEW|SCT)\s+(\d{3}(?:CB|TCU)?)(?![\w/])", r"\1\2", sky)
+    if re.search(
+        r"\b(?:BKN|OVC|VV)[A-Z0-9/]*\b|\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b", sky,
+    ):
+        return False
+    sky_tokens = re.split(r"[\s.,;=]+", sky)
+    known = re.compile(r"(?:(?:FEW|SCT)\d{3}(?:CB|TCU)?|CLR|SKC|NSC|NCD|CAVOK)")
+    if any(re.match(r"^(?:FEW|SCT|CLR|SKC|NSC|NCD|CAVOK)|^/{3,}$", token) and not known.fullmatch(token)
+           for token in sky_tokens):
+        return False
+    return bool(re.search(clear_text, weather) or any(known.fullmatch(token) for token in sky_tokens))
 
 
 def format_altimeter(value):
@@ -6700,7 +6733,10 @@ def build_weather_json():
     current_atis_text = atis_text if atis_ops["sourceIsCurrent"] else ""
     rcr_data = default_rcr_rcc("NOTAM_FICON_PENDING")
 
-    best_obs = parse_best_observation_values(metar, atis_text, atis_fetch_status)
+    best_obs = parse_best_observation_values(
+        metar, atis_text, atis_fetch_status, metar_fetch_status=metar_fetch_status,
+        metar_observed=metar_observed_dt, atis_observed=atis_observed_dt,
+    )
 
     altimeter = best_obs["altimeter"]
     visibility_sm = best_obs["visibilitySm"]

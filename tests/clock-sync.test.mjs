@@ -424,3 +424,15 @@ test('board shows one colored age for the limiting observed source', () => {
   state({...snapshot,metarObservedZ:null},"SPECI AGE","36 MIN","age-warn");
   state(null,"OBS AGE","--");
 });
+
+test('board uses published ATIS unlimited ceiling for the row and flight category', () => {
+  const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
+  const c=vm.createContext({});
+  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("ceilingConditionClass","updateDetails")].join("\n"),c);
+  const oldMetar="METAR KMEM 150954Z 29004KT 10SM BKN004 01/M01 A2996 RMK AO2";
+  const report={ceilingFt:null,ceilingDisplay:"UNL",obsFieldSources:{ceiling:"ATIS"},visibilitySm:10};
+  assert.equal(c.ceilingConditionClass(report,400),"cat-vfr");
+  assert.equal(c.determineFlightCategoryFromData(report,oldMetar),"VFR");
+  assert.equal(c.determineFlightCategoryFromData({...report,visibilitySm:2},oldMetar),"IFR");
+  assert.equal(c.determineFlightCategoryFromData({visibilitySm:10},oldMetar),"LIFR");
+});

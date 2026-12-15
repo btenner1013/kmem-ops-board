@@ -1629,22 +1629,21 @@ function parseCeilingFeet(metar){
   return ceiling;
 }
 
+function selectedCeilingFeet(data, fallbackCeiling){
+  if(data?.ceilingFt===null&&data.ceilingDisplay==="UNL"&&data.obsFieldSources?.ceiling==="ATIS")return null;
+  if(data?.ceilingFt!=null&&!isNaN(Number(data.ceilingFt)))return Number(data.ceilingFt);
+  return fallbackCeiling!=null&&!isNaN(Number(fallbackCeiling))?Number(fallbackCeiling):null;
+}
+
 function determineFlightCategoryFromData(data, metar){
   const fallbackVis=parseVisibilitySM(metar||"");
-  const fallbackCeiling=parseCeilingFeet(metar||"");
+  const ceiling=selectedCeilingFeet(data,parseCeilingFeet(metar||""));
   let vis=null;
-  let ceiling=null;
 
   if(data&&data.visibilitySm!==undefined&&data.visibilitySm!==null&&!isNaN(Number(data.visibilitySm))){
     vis=Number(data.visibilitySm);
   }else if(fallbackVis!==null&&fallbackVis!==undefined&&!isNaN(Number(fallbackVis))){
     vis=Number(fallbackVis);
-  }
-
-  if(data&&data.ceilingFt!==undefined&&data.ceilingFt!==null&&!isNaN(Number(data.ceilingFt))){
-    ceiling=Number(data.ceilingFt);
-  }else if(fallbackCeiling!==null&&fallbackCeiling!==undefined&&!isNaN(Number(fallbackCeiling))){
-    ceiling=Number(fallbackCeiling);
   }
 
   if((ceiling!==null&&ceiling<500)||(vis!==null&&vis<1))return"LIFR";
@@ -3824,9 +3823,7 @@ function setDetailValue(id,html,conditionClass){
 }
 
 function ceilingConditionClass(data,fallbackCeiling){
-  let ceiling=null;
-  if(data.ceilingFt!==undefined&&data.ceilingFt!==null&&!isNaN(Number(data.ceilingFt))){ ceiling=Number(data.ceilingFt); }
-  else if(fallbackCeiling!==null&&fallbackCeiling!==undefined&&!isNaN(Number(fallbackCeiling))){ ceiling=Number(fallbackCeiling); }
+  const ceiling=selectedCeilingFeet(data,fallbackCeiling);
 
   if(ceiling===null)return "cat-vfr";
   if(ceiling<500)return "cat-lifr";

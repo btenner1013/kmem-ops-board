@@ -41,6 +41,12 @@ INCIDENT_DELTA_ATIS = (
     "ADVS YOU HAVE INFO D."
 )
 
+INCIDENT_PAPA_ATIS = (
+    "MEM ATIS INFO P 1054Z. 24003KT 10SM FEW047 FEW200 00/M01 A2997. "
+    "ILS APCH IN USE RY 36L. DEPG RWYS 36L. ADVS YOU HAVE INFO P."
+)
+INCIDENT_0954_METAR = "METAR KMEM 150954Z 29004KT 10SM FEW015 BKN200 01/M01 A2996 RMK AO2"
+
 
 def atis(letter, time_z, runway="27"):
     return (
@@ -67,6 +73,75 @@ class AtisOperationsTests(unittest.TestCase):
         selected = u.parse_best_observation_values(metar, "", "WARN_SOURCE")
         self.assertEqual(selected["obsFieldSources"]["wind"], "METAR")
         self.assertEqual(selected["windData"]["windDisplay"], "18004KT")
+
+    def test_papa_few_layers_supersede_warned_0954_metar_ceiling_only(self):
+        healthy = u.parse_best_observation_values(INCIDENT_0954_METAR, INCIDENT_PAPA_ATIS, "OK")
+        self.assertEqual(healthy["ceilingFt"], 20000)
+        self.assertEqual(healthy["obsFieldSources"]["ceiling"], "METAR")
+        for status in ("WARN_SOURCE", "USED_LAST_GOOD", "STALE_LAST_GOOD"):
+            with self.subTest(status=status):
+                selected = u.parse_best_observation_values(
+                    INCIDENT_0954_METAR, INCIDENT_PAPA_ATIS, "OK", metar_fetch_status=status,
+                )
+                self.assertEqual(selected["obsFieldSources"], {**healthy["obsFieldSources"], "ceiling": "ATIS"})
+                self.assertEqual(selected["obsSource"], "ATIS")
+                self.assertIsNone(selected["ceilingFt"])
+                self.assertEqual(u.format_ceiling(selected["ceilingFt"]), "UNL")
+                self.assertEqual(selected["metarCeilingFt"], 20000)
+                for field in ("windData", "visibilitySm", "altimeter", "tempC", "dewpointC"):
+                    self.assertEqual(selected[field], healthy[field])
+
+    def test_fresh_broadcast_requires_explicit_complete_sky_to_supersede_metar(self):
+        for layers in ("", "FEW047 BKN///", "FEW047 VV///", "FEW047 //////", "FEW047 SCT///",
+                       "FEW047 CEILING UNKNOWN", "FEW047 CEILING 1200 FEET", "NO CEILING DATA",
+                       "VISUAL APPROACH FEW047"):
+            with self.subTest(layers=layers):
+                report = INCIDENT_PAPA_ATIS.replace("FEW047 FEW200", layers) + " NOTICE TO AIRMEN. FEW020."
+                selected = u.parse_best_observation_values(
+                    INCIDENT_0954_METAR, report, "OK", metar_fetch_status="WARN_SOURCE",
+                )
+                self.assertEqual(selected["ceilingFt"], 20000)
+                self.assertEqual(selected["obsFieldSources"]["ceiling"], "METAR")
+
+    def test_atis_clear_and_spaced_sky_groups_can_establish_unlimited_ceiling(self):
+        for layers in ("FEW 047 SCT 200", "CLR", "SKY CLEAR", "CEILING IS UNLIMITED"):
+            with self.subTest(layers=layers):
+                report = INCIDENT_PAPA_ATIS.replace("FEW047 FEW200", layers)
+                selected = u.parse_best_observation_values(
+                    INCIDENT_0954_METAR, report, "OK", metar_fetch_status="WARN_SOURCE",
+                )
+                self.assertIsNone(selected["ceilingFt"])
+                self.assertEqual(selected["obsFieldSources"]["ceiling"], "ATIS")
+
+    def test_an_older_atis_does_not_clear_a_newer_retained_metar_ceiling(self):
+        newer = INCIDENT_0954_METAR.replace("150954Z", "151104Z")
+        selected = u.parse_best_observation_values(
+            newer, INCIDENT_PAPA_ATIS, "OK", metar_fetch_status="USED_LAST_GOOD",
+            metar_observed=datetime(2026, 12, 15, 11, 4, tzinfo=timezone.utc),
+            atis_observed=datetime(2026, 12, 15, 10, 54, tzinfo=timezone.utc),
+        )
+        self.assertEqual(selected["ceilingFt"], 20000)
+        self.assertEqual(selected["obsFieldSources"]["ceiling"], "METAR")
+
+    def test_fresh_valid_metar_keeps_its_lower_ceiling_against_papa_few_layers(self):
+        metar = "METAR KMEM 151054Z 24003KT 10SM BKN004 FEW200 00/M01 A2997 RMK AO2"
+        observed = datetime(2026, 12, 15, 10, 54, tzinfo=timezone.utc)
+        selected = u.parse_best_observation_values(
+            metar, INCIDENT_PAPA_ATIS, "OK", metar_fetch_status="OK", metar_observed=observed, atis_observed=observed,
+        )
+        self.assertEqual(selected["ceilingFt"], 400)
+        self.assertEqual(u.format_ceiling(selected["ceilingFt"]), "400 FT")
+        self.assertEqual(selected["obsFieldSources"]["ceiling"], "METAR")
+        self.assertIsNone(selected["atisCeilingFt"])
+
+    def test_noncurrent_papa_does_not_clear_a_retained_ceiling(self):
+        for status in ("WARN_SOURCE", "USED_LAST_GOOD", "STALE_SOURCE"):
+            with self.subTest(status=status):
+                selected = u.parse_best_observation_values(
+                    INCIDENT_0954_METAR, INCIDENT_PAPA_ATIS, status, metar_fetch_status="WARN_SOURCE",
+                )
+                self.assertEqual(selected["ceilingFt"], 20000)
+                self.assertEqual(selected["obsFieldSources"]["ceiling"], "METAR")
 
     def test_exact_zulu_broadcast_parses_all_active_runways(self):
         self.assertEqual(u.parse_atis_letter(FULL_ZULU_ATIS), "Z")
@@ -762,6 +837,32 @@ class AtisRecheckTests(unittest.TestCase):
             "aviationweather.gov", "tgftp.nws.noaa.gov", *self.PROVIDERS,
             "atis.info", "atisrelay.com", "aviationweather.gov",
         ])
+
+    def test_full_generator_publishes_papa_unlimited_while_the_metar_recheck_is_behind(self):
+        class IncidentTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 15, 10, 56, tzinfo=timezone.utc)
+
+        metar = INCIDENT_0954_METAR
+        previous_taf = "TAF KMEM 151037Z 1511/1612 24004KT P6SM FEW040"
+        with mock.patch.object(self, "CycleTime", IncidentTime):
+            payload, wait = self.generate_weather(
+                {"metar": metar, "metarObservedZ": "2026-12-15T09:54:00Z", "taf": previous_taf},
+                [metar, metar, INCIDENT_PAPA_ATIS, "", INCIDENT_PAPA_ATIS, metar],
+                elapsed=30,
+            )
+
+        wait.assert_called_once_with(30)
+        self.assertEqual(payload["metarFetchStatus"], "WARN_SOURCE")
+        self.assertEqual(payload["metarObservedZ"], "2026-12-15T09:54:00Z")
+        self.assertEqual(payload["atisObservedZ"], "2026-12-15T10:54:00Z")
+        self.assertEqual(payload["metarCeilingFt"], 20000)
+        self.assertIsNone(payload["ceilingFt"])
+        self.assertEqual(payload["ceilingDisplay"], "UNL")
+        self.assertEqual(payload["obsFieldSources"]["ceiling"], "ATIS")
+        self.assertEqual(payload["windDisplay"], "24003KT")
+        self.assertEqual(payload["taf"], previous_taf)
 
     def test_failed_recovery_keeps_cached_header_date_age_and_stale_display(self):
         metar = "METAR KMEM 142054Z 33013KT 8SM -DZ OVC014 04/02 A2975"
