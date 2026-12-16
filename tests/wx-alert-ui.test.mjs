@@ -25,7 +25,7 @@ function setup() {
     getBoardNowMs: () => Date.parse("2026-12-03T20:16:00Z"),
     wxAlertDisplayHtml: value => context.plainBoardWxAlertText(value),
   });
-  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','observedDrizzleMistLabel','formatWxAlertRow','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
+  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','observedDrizzleMistLabel','formatWxAlertRow','boardWindIcon','wxAlertTextHtml','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
   return { elements, render: data => context.setTafTrend(data) };
 }
 const rain = { code: '-RA', displayText: '🌧️ -RA ATIS', sources: ['ATIS', 'METAR'], displayTone: 'blue', flash: false, pulse: false };
@@ -193,6 +193,18 @@ test('approved mist and fog emojis override retained feed icons without changing
   assert.match(elements.tafTrend.innerHTML,/☁️<\/span> PSBL FOG/);
 });
 
+
+test('squall and wind shear alerts use the board wind symbol without changing the smoke icon',()=>{
+  const { elements, render }=setup();
+  render(payload({...rain,code:'SQ',emoji:'💨'}, {...forecast,code:'LLWS',emoji:'💨'}));
+  const html=elements.tafTrend.innerHTML;
+  assert.equal((html.match(/class="board-wind-icon"/g)||[]).length,2);
+  assert.match(html,/SQUALLS/);
+  assert.match(html,/PSBL LWR LVL WINDSHEAR 04 DEC 00–04Z/);
+  assert.doesNotMatch(html,/💨/);
+  render(payload({...rain,code:'FU',emoji:'💨'},null));
+  assert.match(elements.tafTrend.innerHTML,/💨<\/span> SMOKE/);
+});
 
 test('compound and intense weather expands without changing Zulu time windows',()=>{
   const { elements, render }=setup();

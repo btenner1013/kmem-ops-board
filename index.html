@@ -610,6 +610,7 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 }
 
 /* WX Alert Formatting */
+.board-wind-icon{ width:1.1em; height:1.1em; vertical-align:-.18em; }
 .wx-alert-emoji{
   font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif !important;
   color:initial !important;
@@ -1930,10 +1931,28 @@ function compactWxAlertDisplay(value,data={}){
   return text || "NONE";
 }
 
-function wxAlertDisplayHtml(value,data={}){
-  const display=plainBoardWxAlertText(compactWxAlertDisplay(value,data));
+function boardWindIcon(){
+  return `<svg class="board-wind-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <g stroke="#72DDFF" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 11.25H15A3.8 3.8 0 1 0 11.2 7.45"/>
+      <path d="M2.25 16.3H25A4.1 4.1 0 1 0 20.9 12.2"/>
+      <path d="M7.5 21.35H19.2A3.6 3.6 0 1 1 15.6 24.95"/>
+    </g>
+  </svg>`;
+}
+
+function wxAlertTextHtml(display){
   const escaped=String(display).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  // The feed also uses the puff for smoke. Only replace wind symbols.
+  const words=escaped.replace(/^(?:💨|🌬)\uFE0F?\s*/u,"");
+  if(/^(?:PSBL )?(?:(?:LWR LVL |LOW[- ]LEVEL )?WIND\s*SHEAR|SQUALLS?)\b/i.test(words)){
+    return boardWindIcon()+" "+words;
+  }
   return escaped.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
+}
+
+function wxAlertDisplayHtml(value,data={}){
+  return wxAlertTextHtml(plainBoardWxAlertText(compactWxAlertDisplay(value,data)));
 }
 
 function wxAlertSegmentHtml(alert,displayText){
@@ -1943,8 +1962,7 @@ function wxAlertSegmentHtml(alert,displayText){
   const classes=["wx-alert-segment",`alert-${tone}`];
   if(alert.flash===true)classes.push("alert-flash");
   if(alert.pulse===true)classes.push("alert-pulse");
-  const escaped=String(displayText).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-  const html=escaped.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
+  const html=wxAlertTextHtml(displayText);
   return `<span class="${classes.join(" ")}">${html}</span>`;
 }
 
@@ -2073,7 +2091,7 @@ function setWindDisplay(data){
 
   if(label){
     label.className="ops-label wind-label-trend";
-    label.innerHTML=`<span class="wind-title-base">WIND</span> <span class="${trendClass}">${trendText}</span>`;
+    label.innerHTML=`<span class="wind-title-base">${boardWindIcon()} WIND</span> <span class="${trendClass}">${trendText}</span>`;
   }
 
   el.className="ops-value wind-compact-final wind-spaced-final";
