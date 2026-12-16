@@ -23,9 +23,9 @@ function setup() {
   const context = vm.createContext({
     document: { getElementById: id => elements[id], createElement: () => makeElement() },
     getBoardNowMs: () => Date.parse("2026-12-03T20:16:00Z"),
-    wxAlertDisplayHtml: value => context.plainBoardWxAlertText(value),
+    observedWxSourceLabel: () => '',
   });
-  vm.runInContext(['decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','observedDrizzleMistLabel','formatWxAlertRow','boardWindIcon','wxAlertTextHtml','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
+  vm.runInContext(['safeValue','observedWxSourceLabelFromText','compactWxAlertDisplay','decodeBoardWxAlertToken','plainBoardWxAlertText','wxAlertObservationIsCurrent','observedDrizzleMistLabel','formatWxAlertRow','boardWindIcon','boardWindDetailPattern','wxAlertTextHtml','wxAlertDisplayHtml','wxAlertSegmentHtml','forecastWxAlertWithinHorizon','fitBoardSingleLine','setTafTrend'].map(functionSource).join('\n'), context);
   return { elements, render: data => context.setTafTrend(data) };
 }
 const rain = { code: '-RA', displayText: '🌧️ -RA ATIS', sources: ['ATIS', 'METAR'], displayTone: 'blue', flash: false, pulse: false };
@@ -105,8 +105,8 @@ test('structured source text is escaped and tone classes are allowlisted', () =>
 
 test('legacy unstructured payload keeps its existing fallback', () => {
   const { elements, render } = setup();
-  render({ wxAlertVisible: true, wxAlertText: '-RA OBS', wxAlertTone: 'blue' });
-  assert.equal(elements.tafTrend.innerHTML, 'LT RAIN OBS');
+  render({ wxAlertVisible: true, wxAlertText: '-RA IN METAR', wxAlertTone: 'blue' });
+  assert.match(elements.tafTrend.innerHTML, /🌧️<\/span> LT RAIN OBS/);
   assert.match(elements.tafTrend.className, /alert-blue/);
 });
 
@@ -214,7 +214,7 @@ test('gust and shear wording use one wind symbol per alert, retaining the tone a
   assert.equal((html.match(/class="board-wind-icon"/g)||[]).length,2);
   assert.match(html,/alert-blue.*GUSTY WINDS.*alert-yellow.*PSBL WINDSHEAR 03 DEC 23–04Z/s);
   assert.doesNotMatch(html,/💨|🌬/);
-  const format=vm.runInNewContext(['boardWindIcon','wxAlertTextHtml'].map(functionSource).join('\n')+'\nwxAlertTextHtml');
+  const format=vm.runInNewContext(['boardWindIcon','boardWindDetailPattern','wxAlertTextHtml'].map(functionSource).join('\n')+'\nwxAlertTextHtml');
   for(const label of ['WIND GUSTS 28 KT','GUSTS 32 KT','PSBL GUSTY WINDS','HIGH WINDS','LLWS','LOW-LEVEL WIND SHEAR','WIND-SHEAR']){
     assert.match(format(label),/class="board-wind-icon"/,label);
   }
@@ -222,6 +222,40 @@ test('gust and shear wording use one wind symbol per alert, retaining the tone a
   assert.match(format('⛈️ TSTORMS + WIND GUSTS'),/⛈️.*TSTORMS.*board-wind-icon.*WIND GUSTS/s);
   assert.match(format('🌧️ RAIN / LLWS'),/🌧️.*RAIN.*board-wind-icon.*LLWS/s);
   assert.doesNotMatch(format('🌧️ RAIN + MIST'),/board-wind-icon/);
+});
+
+test('mixed legacy rows keep rain, wind words, and a single wind symbol',()=>{
+  const { elements, render }=setup();
+  for(const [input,expected] of [
+    ['💨 RAIN / LLWS', /RAIN.*board-wind-icon.*WIND\s*SHEAR/is],
+    ['🌧️ RAIN / 💨 LLWS', /🌧️.*RAIN.*board-wind-icon.*WIND\s*SHEAR/is],
+    ['🌧️ RAIN AND LLWS', /🌧️.*RAIN AND.*board-wind-icon.*WIND\s*SHEAR/is],
+    ['TSRA PLUS HIGH WINDS', /⛈️.*TSTORMS.*board-wind-icon.*HIGH WINDS/is],
+    ['WX ALERT | 🌧️ LIGHT RAIN / 💨 GUSTY WINDS / 🌬️ HIGH WINDS', /🌧️.*RAIN.*board-wind-icon.*GUSTY WINDS.*HIGH WINDS/is],
+    ['⚠️ LLWS', /^<svg .*board-wind-icon.*WIND\s*SHEAR/is],
+  ]){
+    render({wxAlertVisible:true,wxAlertText:input,wxAlertTone:'yellow',wxAlertPulse:true});
+    assert.match(elements.tafTrend.innerHTML,expected,input);
+    assert.equal((elements.tafTrend.innerHTML.match(/class="board-wind-icon"/g)||[]).length,1,input);
+    assert.doesNotMatch(elements.tafTrend.innerHTML,/💨|🌬|⚠️/,input);
+    assert.match(elements.tafTrend.className,/alert-yellow.*alert-pulse/);
+  }
+  render({wxAlertVisible:true,wxAlertText:'🌬️ SMOKE / 💨 HIGH WINDS',wxAlertTone:'red'});
+  assert.match(elements.tafTrend.innerHTML,/🌬️<\/span> SMOKE.*board-wind-icon.*HIGH WINDS/s);
+  render({wxAlertVisible:true,wxAlertText:'💨 MICROBURST ALERT',wxAlertTone:'red'});
+  assert.doesNotMatch(elements.tafTrend.innerHTML,/board-wind-icon/);
+});
+
+test('mixed forecast shear and squalls preserve storm and rain icons with timing',()=>{
+  const { elements, render }=setup();
+  for(const [code,emoji,weather,wind] of [
+    ['-TSRA/LLWS','⛈️','TSTORMS \\+ LT RAIN','LWR LVL WINDSHEAR'],
+    ['-RA/SQ','🌧️','LT RAIN','SQUALLS'],
+  ]){
+    render(payload({...forecast,code,emoji},null));
+    assert.match(elements.tafTrend.innerHTML,new RegExp(`alert-yellow alert-pulse.*${emoji}.*${weather}.*board-wind-icon.*${wind} 04 DEC 00–04Z`,'s'));
+    assert.equal((elements.tafTrend.innerHTML.match(/class="board-wind-icon"/g)||[]).length,1);
+  }
 });
 
 test('ATIS shear card retains advisory, stale and microburst distinctions',()=>{

@@ -1941,20 +1941,37 @@ function boardWindIcon(){
   </svg>`;
 }
 
+function boardWindDetailPattern(){
+  return /\b(?:(?:PSBL|POSSIBLE)\s+)?(?:(?:LWR LVL |LOW[- ]LEVEL )?WIND[-\s]*SHEAR|LLWS|WS|SQUALLS?|(?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?)\b/i;
+}
+
 function wxAlertTextHtml(display){
-  const escaped=String(display).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-  // The feed also uses the puff for smoke. Only replace wind symbols.
-  const words=escaped.replace(/^(?:💨|🌬)\uFE0F?\s*/u,"");
-  const hazard=/(^|\s+[+/·]\s+)(?:(?:PSBL|POSSIBLE)\s+)?(?:(?:LWR LVL |LOW[- ]LEVEL )?WIND[- ]?SHEAR|LLWS|WS|SQUALLS?|(?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?)\b/i.exec(words);
-  if(hazard?.index===0)return boardWindIcon()+" "+words;
-  // On mixed alerts keep the original weather icon at the front.
-  const at=hazard ? hazard.index+hazard[1].length+(escaped.length-words.length) : -1;
-  const html=at>0 ? escaped.slice(0,at)+boardWindIcon()+" "+escaped.slice(at) : escaped;
-  return html.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
+  const windDetail=boardWindDetailPattern();
+  const text=String(display);
+  // Keep the weather emoji on a mixed alert and the existing puff for smoke.
+  let words=windDetail.test(text)
+    ? text.replace(/(?:💨|🌬)(?![\uFE0E\uFE0F]?\s*(?:PSBL\s+)?SMOKE\b)[\uFE0E\uFE0F]?\s*/giu,"")
+    : text;
+  const warning=words.match(/^⚠\uFE0F?\s*/u);
+  if(warning && windDetail.exec(words.slice(warning[0].length))?.index===0){
+    words=words.slice(warning[0].length);
+  }
+  return words.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>')
+    .replace(windDetail,detail=>boardWindIcon()+" "+detail);
 }
 
 function wxAlertDisplayHtml(value,data={}){
-  return wxAlertTextHtml(plainBoardWxAlertText(compactWxAlertDisplay(value,data)));
+  const text=plainBoardWxAlertText(value);
+  const compact=plainBoardWxAlertText(compactWxAlertDisplay(value,data));
+  const windDetail=boardWindDetailPattern();
+  // Single-hazard compaction can otherwise erase the wind from a mixed alert.
+  if(windDetail.test(text)&&!windDetail.test(compact)){
+    const mixed=text.replace(/^WX\s+ALERT\s*\|\s*/i,"").replace(/\bSPECI\b/ig,"METAR").trim();
+    const weatherIcon=compact.match(/^[🌧⛈]\uFE0F?/u)?.[0];
+    return wxAlertTextHtml(weatherIcon&&!/[🌧⛈]/u.test(mixed) ? weatherIcon+" "+mixed : mixed);
+  }
+  return wxAlertTextHtml(compact);
 }
 
 function wxAlertSegmentHtml(alert,displayText){

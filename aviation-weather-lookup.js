@@ -120,13 +120,42 @@ export function formatReportIdentity(report) {
   return `${product}${variant} ${station}${letter}`.trim();
 }
 
+function renderWindMarkedText(element, value, detail, replaceDetail = false) {
+  const windIcon = globalThis.boardWindIcon;
+  if (typeof windIcon !== "function" || !detail) {
+    element.textContent = value;
+    return;
+  }
+  const icon = document.createElement("span");
+  icon.innerHTML = windIcon();
+  element.append(value.slice(0, detail.index), icon, " " + value.slice(detail.index + (replaceDetail ? detail[0].length : 0)));
+}
+
 function appendDecodedReport(container, decoded) {
   if (decoded?.product === "TAF") {
     const text = document.createElement("pre");
     text.className = "aviation-lookup-message-text";
-    text.textContent = formatDecodedTafText(decoded);
+    const message = formatDecodedTafText(decoded);
+    if (typeof globalThis.boardWindIcon === "function") {
+      for (const [index, line] of message.split("\n").entries()) {
+        if (index) text.append("\n");
+        const shear = line.match(/^⚠️\s+(?=Low-level wind shear:)/u);
+        const gust = line.startsWith("Surface wind:") ? line.match(/\bgusting\b/i) : null;
+        const squall = /^(?:\p{Extended_Pictographic}\uFE0F?\s+)?Weather:/u.test(line) ? line.match(/\bsqualls?\b/i) : null;
+        const windDetail = shear || gust || squall;
+        if (windDetail) {
+          const detail = document.createElement("span");
+          renderWindMarkedText(detail, line, windDetail, Boolean(shear));
+          text.append(detail);
+        } else {
+          text.append(line);
+        }
+      }
+    } else {
+      text.textContent = message;
+    }
     container.appendChild(text);
-    return text.textContent;
+    return message;
   }
   const heading = document.createElement("div");
   heading.className = "aviation-lookup-decoded-heading";
@@ -147,7 +176,10 @@ function appendDecodedReport(container, decoded) {
       const term = document.createElement("dt");
       term.textContent = String(line?.label || "DETAIL");
       const detail = document.createElement("dd");
-      detail.textContent = String(line?.value || "UNKNOWN");
+      const value = String(line?.value || "UNKNOWN");
+      const windDetail = term.textContent === "Wind" ? value.match(/\bgusting\b/i)
+        : term.textContent === "Present Weather" ? value.match(/\bsqualls?\b/i) : null;
+      renderWindMarkedText(detail, value, windDetail);
       list.append(term, detail);
     }
     block.append(title, list);

@@ -62,21 +62,22 @@ test('eight bearings show wind-from direction without airflow arrows', () => {
 });
 
 import { renderResultCards } from '../aviation-weather-lookup.js';
+const element = (tag) => ({
+  tagName: tag, children: [], handlers: {}, attributes: {},
+  append(...children) { this.children.push(...children); },
+  appendChild(child) { this.children.push(child); },
+  replaceChildren(...children) { this.children = children; },
+  setAttribute(name, value) { this.attributes[name] = value; },
+  getAttribute(name) { return this.attributes[name] ?? null; },
+  addEventListener(name, fn) { this.handlers[name] = fn; },
+  focus() { this.focused = true; }, select() { this.selected = true; },
+  setSelectionRange(start, end) { this.selection = [start, end]; },
+});
+
 test('COPY TEXT preserves every displayed line and offers selectable fallback', async () => {
   const savedDoc = globalThis.document;
   const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const savedItem = Object.getOwnPropertyDescriptor(globalThis, 'ClipboardItem');
-  const element = (tag) => ({
-    tagName: tag, children: [], handlers: {}, attributes: {},
-    append(...children) { this.children.push(...children); },
-    appendChild(child) { this.children.push(child); },
-    replaceChildren(...children) { this.children = children; },
-    setAttribute(name, value) { this.attributes[name] = value; },
-    getAttribute(name) { return this.attributes[name] ?? null; },
-    addEventListener(name, fn) { this.handlers[name] = fn; },
-    focus() { this.focused = true; }, select() { this.selected = true; },
-    setSelectionRange(start, end) { this.selection = [start, end]; },
-  });
   try {
     globalThis.document = { createElement: element };
     const container = element('div');
@@ -131,6 +132,52 @@ test('COPY TEXT preserves every displayed line and offers selectable fallback', 
     globalThis.document = savedDoc;
     if (savedItem) Object.defineProperty(globalThis, 'ClipboardItem', savedItem);
     else delete globalThis.ClipboardItem;
+    if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+    else delete globalThis.navigator;
+  }
+});
+
+test('decoded TAF and METAR mark gusts, squalls and LLWS without changing raw or copy text', async () => {
+  const savedDoc = globalThis.document;
+  const savedIcon = Object.getOwnPropertyDescriptor(globalThis, 'boardWindIcon');
+  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const icon = '<svg class="board-wind-icon"></svg>';
+  const timestamp = '2026-11-18T09:00:00Z';
+  const taf = 'TAF KMEM 180900Z 1809/1912 18008G18KT P6SM SKC WS020/18040KT TEMPO 1810/1812 2SM -RASQ BKN020 PROB30 1812/1814 23020G28KT 1SM TSRA SQ OVC010 WS010/23030KT';
+  const metar = 'METAR KMEM 180900Z 18009G21KT 8SM -RA SQ CLR 10/03 A3001';
+  const markup = node => typeof node === 'string' ? node : node.innerHTML || node.textContent || node.children.map(markup).join('');
+  const flatten = node => [node, ...node.children.filter(child => typeof child !== 'string').flatMap(flatten)];
+  try {
+    globalThis.document = { createElement: element };
+    globalThis.boardWindIcon = () => icon;
+    let copied;
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+      clipboard: { writeText: async text => { copied = text; } },
+    } });
+    const container = element('div');
+    renderResultCards(container, [
+      { product: 'TAF', station: 'KMEM', timestamp, raw: taf },
+      { product: 'METAR', station: 'KMEM', timestamp, raw: metar },
+    ]);
+    const nodes = flatten(container);
+    assert.deepEqual(nodes.filter(n => n.className === 'aviation-lookup-raw').map(n => n.textContent), [taf, metar]);
+    const forecast = markup(nodes.find(n => n.className === 'aviation-lookup-message-text'));
+    assert.equal(forecast.split(icon).length - 1, 6);
+    assert.match(forecast, /Initially.*board-wind-icon.*gusting 18 kt.*board-wind-icon.*Low-level wind shear:/s);
+    assert.match(forecast, /Temporary \(TEMPO\).*🌧️ Weather: Light rain .*board-wind-icon.*squalls/s);
+    assert.match(forecast, /30% chance.*board-wind-icon.*gusting 28 kt.*board-wind-icon.*Low-level wind shear:.*⛈️ Weather: thunderstorm rain.*Weather: .*board-wind-icon.*squalls/s);
+    assert.doesNotMatch(forecast, /⚠️|💨|🌬/);
+    const surface = nodes.find(n => n.tagName === 'dd' && markup(n).includes('gusting 21 kt'));
+    const squalls = nodes.find(n => n.tagName === 'dd' && markup(n).includes('squalls'));
+    assert.ok(markup(surface).includes(`${icon} gusting 21 kt`));
+    assert.ok(markup(squalls).includes(`${icon} squalls`));
+    await nodes.find(n => n.textContent === 'DECODE').handlers.click();
+    await nodes.find(n => n.textContent === 'COPY TEXT').handlers.click();
+    assert.equal(copied, formatDecodedTafText(decode(taf)));
+  } finally {
+    globalThis.document = savedDoc;
+    if (savedIcon) Object.defineProperty(globalThis, 'boardWindIcon', savedIcon);
+    else delete globalThis.boardWindIcon;
     if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
     else delete globalThis.navigator;
   }
