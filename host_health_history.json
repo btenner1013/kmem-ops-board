@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "retentionDays": 365,
   "exactHistoryDays": 2,
-  "exactHistoryStartUtc": "2026-12-13T00:00:00Z",
-  "summarizedThroughUtc": "2026-12-13T00:00:00Z",
+  "exactHistoryStartUtc": "2026-12-14T00:00:00Z",
+  "summarizedThroughUtc": "2026-12-14T00:00:00Z",
   "summaryCoverageStartUtc": "2026-09-09T00:00:00Z",
   "retentionBoundaryGap": null,
   "archiveStartedUtc": "2026-09-09T05:35:56Z",
   "coverageStartUtc": "2026-09-09T05:35:56Z",
-  "updatedUtc": "2026-12-15T23:56:59Z",
+  "updatedUtc": "2026-12-16T00:06:15Z",
   "partialHistory": true,
   "thresholds": {
     "healthyMinutes": 15,
@@ -21,22 +21,22 @@
       "healthState": "HEALTHY",
       "roleState": "ACTIVE_PUBLISHER",
       "reason": "HEARTBEAT_CURRENT",
-      "heartbeatAgeMinutes": 0.016,
+      "heartbeatAgeMinutes": 0.007,
       "lastObservedHealthState": "HEALTHY",
-      "lastHeartbeatUtc": "2026-12-15T23:56:59Z",
-      "lastSuccessfulUpdaterRunUtc": "2026-12-15T23:56:59Z",
-      "lastSuccessfulPushUtc": "2026-12-15T23:56:59Z",
-      "lastKnownSourceSha": "bc4eea1837106bf57a33a32ec8d5cbcfd54fe252",
+      "lastHeartbeatUtc": "2026-12-16T00:06:15Z",
+      "lastSuccessfulUpdaterRunUtc": "2026-12-16T00:06:15Z",
+      "lastSuccessfulPushUtc": "2026-12-16T00:06:15Z",
+      "lastKnownSourceSha": "9a0942df7cb50ae7b6d8aa92ef9a87845dbeba58",
       "lastError": null,
       "taskState": "UNKNOWN",
-      "evidenceUpdatedUtc": "2026-12-15T23:56:59Z"
+      "evidenceUpdatedUtc": "2026-12-16T00:06:15Z"
     },
     "BACKUP": {
       "role": "BACKUP",
       "healthState": "UNKNOWN",
       "roleState": "STANDBY_NOT_OBSERVED",
       "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
-      "heartbeatAgeMinutes": 7893.75,
+      "heartbeatAgeMinutes": 7903.007,
       "lastObservedHealthState": "HEALTHY",
       "lastHeartbeatUtc": "2026-12-10T12:23:15Z",
       "lastSuccessfulUpdaterRunUtc": "2026-12-10T12:23:15Z",
@@ -52,26 +52,26 @@
       "role": "PRIMARY",
       "sinceUtc": "2026-12-13T00:00:00Z",
       "sinceTimestampBasis": "EXACT_HISTORY_WINDOW_BOUNDARY",
-      "lastSuccessfulPublishUtc": "2026-12-15T23:56:59Z",
-      "lastSuccessfulPushUtc": "2026-12-15T23:56:59Z",
+      "lastSuccessfulPublishUtc": "2026-12-16T00:06:15Z",
+      "lastSuccessfulPushUtc": "2026-12-16T00:06:15Z",
       "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "rootCauseKnown": false
     },
     "boardDelivery": {
       "state": "CONTINUOUS",
-      "lastSuccessfulPublishUtc": "2026-12-15T23:56:59Z",
+      "lastSuccessfulPublishUtc": "2026-12-16T00:06:15Z",
       "publisher": "PRIMARY",
-      "ageMinutes": 0.016,
+      "ageMinutes": 0.007,
       "reason": "BOARD_PUBLISH_CURRENT"
     },
     "lease": {
       "state": "RELEASED",
       "activeOwner": null,
       "lastOwner": "PRIMARY",
-      "acquiredUtc": "2026-12-15T23:55:43Z",
-      "expiresUtc": "2026-12-15T23:56:59Z",
-      "releasedUtc": "2026-12-15T23:56:59Z",
-      "observedUtc": "2026-12-15T23:56:59Z"
+      "acquiredUtc": "2026-12-16T00:05:42Z",
+      "expiresUtc": "2026-12-16T00:06:15Z",
+      "releasedUtc": "2026-12-16T00:06:15Z",
+      "observedUtc": "2026-12-16T00:06:15Z"
     }
   },
   "intervals": [
@@ -79,7 +79,7 @@
       "track": "BACKUP",
       "host": "BACKUP",
       "state": "UNKNOWN",
-      "startUtc": "2026-12-13T00:00:00Z",
+      "startUtc": "2026-12-14T00:00:00Z",
       "endUtc": null,
       "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
       "sourceSha": "cc17ac931ffc9521187244d11c9f828f612f8602",
@@ -90,7 +90,7 @@
       "track": "BOARD_DELIVERY",
       "host": null,
       "state": "CONTINUOUS",
-      "startUtc": "2026-12-13T00:00:00Z",
+      "startUtc": "2026-12-14T00:00:00Z",
       "endUtc": null,
       "reason": "BOARD_PUBLISH_CURRENT",
       "sourceSha": "d140e2bfb880f0a7a6d2a34bffc12220635d285e",
@@ -101,7 +101,7 @@
       "track": "PRIMARY",
       "host": "PRIMARY",
       "state": "HEALTHY",
-      "startUtc": "2026-12-13T00:00:00Z",
+      "startUtc": "2026-12-14T00:00:00Z",
       "endUtc": null,
       "reason": "HEARTBEAT_CURRENT",
       "sourceSha": "d00aaefc5e413b4b8e7eaea8ca970975d0557dba",
@@ -112,7 +112,7 @@
       "track": "PUBLISHER",
       "host": null,
       "state": "PRIMARY",
-      "startUtc": "2026-12-13T00:00:00Z",
+      "startUtc": "2026-12-14T00:00:00Z",
       "endUtc": null,
       "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "sourceSha": "d00aaefc5e413b4b8e7eaea8ca970975d0557dba",
@@ -6648,6 +6648,54 @@
       "dayEndUtc": "2026-12-13T00:00:00Z",
       "coverageStartUtc": "2026-12-12T00:00:00Z",
       "coverageEndUtc": "2026-12-13T00:00:00Z",
+      "coverageSeconds": 86400,
+      "knownCoverageSeconds": 86400,
+      "partialCoverage": false,
+      "tracks": {
+        "BACKUP": {
+          "durationsSeconds": {
+            "UNKNOWN": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 0
+        },
+        "BOARD_DELIVERY": {
+          "durationsSeconds": {
+            "CONTINUOUS": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        },
+        "PRIMARY": {
+          "durationsSeconds": {
+            "HEALTHY": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        },
+        "PUBLISHER": {
+          "durationsSeconds": {
+            "PRIMARY": 86400
+          },
+          "observedSeconds": 86400,
+          "knownSeconds": 86400
+        }
+      },
+      "eventCounts": {},
+      "sourceIntervalCount": 4,
+      "sourceEventCount": 0,
+      "aggregation": {
+        "timeBasis": "UTC",
+        "timestampBasis": "EXACT_INTERVAL_BOUNDARIES_SPLIT_AT_UTC_DAY",
+        "provenance": "DERIVED_FROM_EXACT_INTERVALS_AND_EVENTS"
+      }
+    },
+    {
+      "dateUtc": "2026-12-13",
+      "dayStartUtc": "2026-12-13T00:00:00Z",
+      "dayEndUtc": "2026-12-14T00:00:00Z",
+      "coverageStartUtc": "2026-12-13T00:00:00Z",
+      "coverageEndUtc": "2026-12-14T00:00:00Z",
       "coverageSeconds": 86400,
       "knownCoverageSeconds": 86400,
       "partialCoverage": false,
