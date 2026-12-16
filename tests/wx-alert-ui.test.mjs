@@ -206,6 +206,47 @@ test('squall and wind shear alerts use the board wind symbol without changing th
   assert.match(elements.tafTrend.innerHTML,/💨<\/span> SMOKE/);
 });
 
+test('gust and shear wording use one wind symbol per alert, retaining the tone and window',()=>{
+  const { elements, render }=setup();
+  render(payload({...rain,code:'GUST',label:'GUSTY WINDS',emoji:'🌬️'},
+    {...forecast,code:'WS',emoji:'💨',tafStartIso:'2026-12-03T23:00:00Z',tafWindow:'03 DEC 23-04Z'}));
+  const html=elements.tafTrend.innerHTML;
+  assert.equal((html.match(/class="board-wind-icon"/g)||[]).length,2);
+  assert.match(html,/alert-blue.*GUSTY WINDS.*alert-yellow.*PSBL WINDSHEAR 03 DEC 23–04Z/s);
+  assert.doesNotMatch(html,/💨|🌬/);
+  const format=vm.runInNewContext(['boardWindIcon','wxAlertTextHtml'].map(functionSource).join('\n')+'\nwxAlertTextHtml');
+  for(const label of ['WIND GUSTS 28 KT','GUSTS 32 KT','PSBL GUSTY WINDS','HIGH WINDS','LLWS','LOW-LEVEL WIND SHEAR','WIND-SHEAR']){
+    assert.match(format(label),/class="board-wind-icon"/,label);
+  }
+  assert.doesNotMatch(format('💨 SMOKE'),/board-wind-icon/);
+  assert.match(format('⛈️ TSTORMS + WIND GUSTS'),/⛈️.*TSTORMS.*board-wind-icon.*WIND GUSTS/s);
+  assert.match(format('🌧️ RAIN / LLWS'),/🌧️.*RAIN.*board-wind-icon.*LLWS/s);
+  assert.doesNotMatch(format('🌧️ RAIN + MIST'),/board-wind-icon/);
+});
+
+test('ATIS shear card retains advisory, stale and microburst distinctions',()=>{
+  const box={dataset:{}};
+  const source={classList:{toggle(){}}};
+  const message={classList:source.classList,set textContent(s){this.innerHTML=s;},
+    insertAdjacentHTML(pos,s){assert.equal(pos,'afterbegin');this.innerHTML=s+this.innerHTML;}};
+  const elements={windShearBox:box,windShearSource:source,windShearMessage:message};
+  const context={document:{getElementById:id=>elements[id]},window:{},getBoardNowMs:()=>0,
+    readWindShearAtis:data=>data,advanceWindShear:(_,data)=>data,
+    presentWindShear:state=>state,renderBoardRvr(){}};
+  const update=vm.runInNewContext('let lastWindShearAtis=null,lastWindShearDisplay="";\n'+
+    ['boardWindIcon','updateWindShear'].map(functionSource).join('\n')+'\nupdateWindShear',context);
+  update({letter:'A'});
+  assert.match(message.innerHTML,/board-wind-icon.*WIND SHEAR ADVISORIES IN EFFECT/s);
+  assert.equal(box.dataset.windShearPulse,'true');
+  update({letter:'A',stale:true,alertOnly:true});
+  assert.match(message.innerHTML,/board-wind-icon.*LAST REPORTED: WIND SHEAR ALERT/s);
+  assert.equal(box.dataset.windShearPulse,'false');
+  update({letter:'B',microburst:true});
+  assert.equal(message.innerHTML,'MICROBURST ADVISORIES IN EFFECT');
+  update(null);
+  assert.equal(box.hidden,true);
+});
+
 test('compound and intense weather expands without changing Zulu time windows',()=>{
   const { elements, render }=setup();
   const cases=[['+TSRA','TSTORMS + HVY RAIN'],['RASN','RAIN + SNOW'],['FZFG','FREEZING FOG'],

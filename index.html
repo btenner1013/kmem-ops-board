@@ -1945,10 +1945,12 @@ function wxAlertTextHtml(display){
   const escaped=String(display).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   // The feed also uses the puff for smoke. Only replace wind symbols.
   const words=escaped.replace(/^(?:💨|🌬)\uFE0F?\s*/u,"");
-  if(/^(?:PSBL )?(?:(?:LWR LVL |LOW[- ]LEVEL )?WIND\s*SHEAR|SQUALLS?)\b/i.test(words)){
-    return boardWindIcon()+" "+words;
-  }
-  return escaped.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
+  const hazard=/(^|\s+[+/·]\s+)(?:(?:PSBL|POSSIBLE)\s+)?(?:(?:LWR LVL |LOW[- ]LEVEL )?WIND[- ]?SHEAR|LLWS|WS|SQUALLS?|(?:GUSTY|HIGH|STRONG) WINDS?|(?:WIND )?GUSTS?)\b/i.exec(words);
+  if(hazard?.index===0)return boardWindIcon()+" "+words;
+  // On mixed alerts keep the original weather icon at the front.
+  const at=hazard ? hazard.index+hazard[1].length+(escaped.length-words.length) : -1;
+  const html=at>0 ? escaped.slice(0,at)+boardWindIcon()+" "+escaped.slice(at) : escaped;
+  return html.replace(/^(\p{Extended_Pictographic}(?:️)?)/u,'<span class="wx-alert-emoji">$1</span>');
 }
 
 function wxAlertDisplayHtml(value,data={}){
@@ -2340,6 +2342,7 @@ function updateWindShear(data){
   source.title="ATIS "+state.letter;
   const kind=state.microburst?"MICROBURST":"WIND SHEAR";
   message.textContent=state.stale?"LAST REPORTED: "+kind+(state.alertOnly?" ALERT":" ADVISORY"):kind+(state.alertOnly?" ALERT":" ADVISORIES IN EFFECT");
+  if(!state.microburst)message.insertAdjacentHTML("afterbegin",boardWindIcon()+" ");
 }
 
 function atisIdentityInReport(data){
