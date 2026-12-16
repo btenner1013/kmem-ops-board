@@ -1,43 +1,49 @@
 {
   "metar": "METAR KMEM 160454Z 20003KT 10SM CLR 01/M03 A3009 RMK AO2 SLP191 T00061033 $",
   "taf": "TAF KMEM 160520Z 1606/1712 VRB03KT P6SM SKC \n  FM161600 19010G16KT P6SM SKC \n  FM170100 17011G20KT P6SM FEW250 WS020/19045KT \n  FM170600 18015G22KT P6SM SCT035 BKN050 WS020/21045KT",
-  "atisText": "MEM ATIS INFO O 0454Z. 20003KT 10SM CLR 01/M03 A3009 (THREE ZERO ZERO NINER) RMK AO2 SLP191 T00061033. SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. DEPG RWYS 36C. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 9 REILS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO O",
-  "atisLetter": "O",
-  "atisPhonetic": "OSCAR",
-  "atisDisplay": "OSCAR",
-  "metarFetchStatus": "OK",
+  "atisText": "MEM ATIS INFO P 0554Z. 20005KT 10SM CLR 01/M04 A3009 (THREE ZERO ZERO NINER) RMK AO2 SLP191 T00061039 10039 21006 400781011 50007. SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. DEPG RWYS 36C. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 9 REILS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO P",
+  "atisLetter": "P",
+  "atisPhonetic": "PAPA",
+  "atisDisplay": "PAPA",
+  "metarFetchStatus": "WARN_SOURCE",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-16T04:54:00Z",
-  "metarAgeMinutes": 52,
+  "metarAgeMinutes": 62,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 2,
-  "atisObservedZ": "2026-12-16T04:54:00Z",
-  "atisAgeMinutes": 52,
-  "atisReportIdentity": "O:0454Z",
-  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
+  "atisObservedZ": "2026-12-16T05:54:00Z",
+  "atisAgeMinutes": 2,
+  "atisReportIdentity": "P:0554Z",
+  "atisSelectedSource": "ATIS_INFO_API",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
     "ATIS_RELAY"
   ],
-  "atisLiveCandidateCount": 1,
+  "atisLiveCandidateCount": 2,
   "atisLiveCandidates": [
+    {
+      "identity": "P:0554Z",
+      "observedZ": "2026-12-16T05:54:00Z",
+      "sources": [
+        "ATIS_INFO_API"
+      ]
+    },
     {
       "identity": "O:0454Z",
       "observedZ": "2026-12-16T04:54:00Z",
       "sources": [
-        "ATIS_INFO_API",
         "ATIS_RELAY"
       ]
     }
   ],
   "atisSourceIsCurrent": true,
-  "atisReportedLetter": "O",
-  "atisReportedPhonetic": "OSCAR",
+  "atisReportedLetter": "P",
+  "atisReportedPhonetic": "PAPA",
   "atisReportedArrRunways": "36L / 36R / 27",
   "atisReportedDepRunways": "36C",
   "atisReportedClosedRunways": "NONE",
@@ -50,15 +56,15 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-16T02:45:47Z",
-  "trendSampleCount": 21,
+  "trendReferenceTimestampZ": "2026-12-16T03:05:46Z",
+  "trendSampleCount": 22,
   "obsSource": "ATIS",
   "obsFieldSources": {
     "wind": "ATIS",
     "tempDp": "ATIS",
     "altimeter": "ATIS",
     "visibility": "ATIS",
-    "ceiling": "NONE"
+    "ceiling": "ATIS"
   },
   "metarAltimeterRaw": 30.09,
   "metarVisibilitySm": 10.0,
@@ -96,23 +102,23 @@
   "visibilityDisplay": "10 SM",
   "visibilityTrend": "\u2192",
   "visibilityTrendText": "STEADY",
-  "windRaw": "20003KT",
-  "windDisplay": "20003KT",
+  "windRaw": "20005KT",
+  "windDisplay": "20005KT",
   "windDirDeg": 200,
-  "windSpeedKt": 3,
+  "windSpeedKt": 5,
   "windGustKt": null,
   "windArrow": "\u2191",
   "windArrowMeaning": "ARROW SHOWS WHERE WIND IS BLOWING TOWARD",
-  "windTrend": "\u25ba",
-  "windTrendText": "STEADY",
-  "windTrendClass": "steady",
+  "windTrend": "\u25b2",
+  "windTrendText": "INCREASING",
+  "windTrendClass": "worsening",
   "tempC": 1,
-  "dewpointC": -3,
-  "tempDpDisplay": "01/M03",
+  "dewpointC": -4,
+  "tempDpDisplay": "01/M04",
   "tempTrend": "\u25ba",
   "tempTrendText": "STEADY",
-  "dewpointTrend": "\u25b2",
-  "dewpointTrendText": "RISING",
+  "dewpointTrend": "\u25bc",
+  "dewpointTrendText": "FALLING",
   "lightning": "NONE",
   "lightningSeverity": "none",
   "lightningTone": "green",
@@ -132,7 +138,7 @@
   "tafTrend": "WX ALERT | NONE",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-16 05:42:00.000",
+  "bwcUpdatedZ": "2026-12-16 05:54:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -147,7 +153,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-16T05:45:50Z",
+  "bwcLatestAttemptZ": "2026-12-16T05:56:46Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -158,7 +164,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-16 05:45:53Z",
+  "milNotamUpdatedZ": "2026-12-16 05:56:49Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -195,7 +201,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-16 05:45:53Z",
+  "milNotamAttemptZ": "2026-12-16 05:56:49Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
   "runwayClosureNotams": [
@@ -267,13 +273,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 3,
-  "allFeedsUpdatedZ": "2026-12-16 05:45Z",
+  "allFeedsUpdatedZ": "2026-12-16 05:55Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-16 05:45:46Z"
+    "lastWorkflowTimestampZ": "2026-12-16 05:55:46Z"
   }
 }
