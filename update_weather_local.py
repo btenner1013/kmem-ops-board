@@ -3155,9 +3155,9 @@ def parse_best_observation_values(
     Select the operational current observation values for the board.
 
     Final rule set:
-      - Wind: use the more restrictive current wind between ATIS and METAR.
-        Higher gust wins first; if gusts are close, higher sustained speed wins;
-        if still close, ATIS wins.
+      - Wind: prefer valid wind from a current report over an older, degraded
+        report. Otherwise, higher gust wins first, then higher sustained speed
+        if gusts are close, then ATIS if both are close.
       - Altimeter: prefer ATIS when valid; METAR is backup.
       - Visibility: use the lower/more restrictive ATIS/METAR prevailing value.
         If effectively equal, ATIS wins. Preserve the selected source's fraction
@@ -3249,6 +3249,14 @@ def parse_best_observation_values(
 
     def choose_wind(atis_value, metar_value):
         if valid_wind(atis_value) and valid_wind(metar_value):
+            if atis_observed is not None and metar_observed is not None:
+                if atis_fetch_status == "OK" and metar_fetch_status != "OK" and atis_observed > metar_observed:
+                    field_sources["wind"] = "ATIS"
+                    return atis_value
+                if metar_fetch_status == "OK" and atis_fetch_status != "OK" and metar_observed > atis_observed:
+                    field_sources["wind"] = "METAR"
+                    return metar_value
+
             atis_gust = atis_value.get("windGustKt") if atis_value.get("windGustKt") is not None else atis_value.get("windSpeedKt")
             metar_gust = metar_value.get("windGustKt") if metar_value.get("windGustKt") is not None else metar_value.get("windSpeedKt")
             atis_speed = atis_value.get("windSpeedKt")

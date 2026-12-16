@@ -56,6 +56,61 @@ def atis(letter, time_z, runway="27"):
     )
 
 
+class CurrentWindSelectionTests(unittest.TestCase):
+    older = datetime(2026, 12, 16, 1, 54, tzinfo=timezone.utc)
+    current = datetime(2026, 12, 16, 2, 54, tzinfo=timezone.utc)
+    old_metar = "METAR KMEM 160154Z 19004KT 10SM CLR 01/M04 A3007 RMK AO2"
+    calm_metar = "METAR KMEM 160254Z 00000KT 10SM CLR 00/M04 A3008 RMK AO2"
+    calm_atis = "MEM ATIS INFO M 0254Z. 00000KT 10SM CLR 00/M04 A3008. ADVS YOU HAVE INFO M."
+
+    def test_current_atis_calm_wins_over_older_degraded_metar(self):
+        for status in ("WARN_SOURCE", "USED_LAST_GOOD", "STALE_SOURCE", "STALE_LAST_GOOD"):
+            for calm in ("00000KT", "WIND CALM"):
+                with self.subTest(status=status, calm=calm):
+                    selected = u.parse_best_observation_values(
+                        self.old_metar, self.calm_atis.replace("00000KT", calm), "OK", metar_fetch_status=status,
+                        metar_observed=self.older, atis_observed=self.current,
+                    )
+                    self.assertEqual(selected["obsFieldSources"]["wind"], "ATIS")
+                    self.assertEqual(selected["windData"]["windRaw"], "00000KT")
+                    self.assertEqual(selected["windData"]["windDisplay"], "CALM")
+                    self.assertEqual(selected["windData"]["windSpeedKt"], 0)
+
+    def test_current_metar_calm_wins_over_older_retained_atis_wind(self):
+        selected = u.parse_best_observation_values(
+            self.calm_metar, atis("L", "0154Z").replace("09005KT", "19004KT"), "USED_LAST_GOOD",
+            metar_observed=self.current, atis_observed=self.older,
+        )
+        self.assertEqual(selected["obsFieldSources"]["wind"], "METAR")
+        self.assertEqual(selected["windData"]["windDisplay"], "CALM")
+        self.assertEqual(selected["windData"]["windSpeedKt"], 0)
+
+    def test_matching_current_calm_reports_use_the_atis_tie_breaker(self):
+        selected = u.parse_best_observation_values(
+            self.calm_metar, self.calm_atis, "OK", metar_observed=self.current, atis_observed=self.current,
+        )
+        self.assertEqual(selected["obsFieldSources"]["wind"], "ATIS")
+        self.assertEqual(selected["windData"]["windSpeedKt"], 0)
+
+    def test_keep_restrictive_comparison_when_moving_wind_is_current_or_as_new(self):
+        for status in ("OK", "USED_LAST_GOOD"):
+            with self.subTest(status=status):
+                selected = u.parse_best_observation_values(
+                    self.old_metar.replace("160154Z 19004KT", "160254Z 19004G14KT"), self.calm_atis, "OK",
+                    metar_fetch_status=status, metar_observed=self.current, atis_observed=self.current,
+                )
+                self.assertEqual(selected["obsFieldSources"]["wind"], "METAR")
+                self.assertEqual(selected["windData"]["windGustKt"], 14)
+
+    def test_keep_moving_wind_fallback_when_current_atis_has_no_wind(self):
+        selected = u.parse_best_observation_values(
+            self.old_metar, self.calm_atis.replace("00000KT ", ""), "OK", metar_fetch_status="WARN_SOURCE",
+            metar_observed=self.older, atis_observed=self.current,
+        )
+        self.assertEqual(selected["obsFieldSources"]["wind"], "METAR")
+        self.assertEqual(selected["windData"]["windDisplay"], "19004KT")
+
+
 class AtisOperationsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 8, 21, 10, 18, tzinfo=timezone.utc)
