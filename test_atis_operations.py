@@ -111,6 +111,103 @@ class CurrentWindSelectionTests(unittest.TestCase):
         self.assertEqual(selected["windData"]["windDisplay"], "19004KT")
 
 
+class CurrentVisibilitySelectionTests(unittest.TestCase):
+    older = datetime(2026, 12, 18, 1, 54, tzinfo=timezone.utc)
+    current = datetime(2026, 12, 18, 2, 54, tzinfo=timezone.utc)
+    metar = "METAR KMEM 180154Z 00000KT 8SM CLR 04/00 A3024 RMK AO2 SLP240 T00440000 $"
+    whiskey = (
+        "MEM ATIS INFO W 0254Z. 00000KT 10SM CLR 03/00 A3023 (THREE ZERO TWO THREE). "
+        "SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. DEPG RWYS 36C. ADVS YOU HAVE INFO W."
+    )
+
+    def select(self, metar, atis_text, atis_status="OK", *, metar_status="OK", reverse=False):
+        return u.parse_best_observation_values(
+            metar, atis_text, atis_status, metar_fetch_status=metar_status,
+            metar_observed=self.current if reverse else self.older,
+            atis_observed=self.older if reverse else self.current,
+        )
+
+    def check_visibility(self, selected, source, value, display):
+        self.assertEqual(selected["obsFieldSources"]["visibility"], source)
+        self.assertEqual(selected["visibilitySm"], value)
+        self.assertEqual(selected["visibilityDisplay"], display)
+
+    def test_whiskey_visibility_wins_when_metar_is_degraded(self):
+        healthy = self.select(self.metar, self.whiskey)
+        self.check_visibility(healthy, "METAR", 8, "8 SM")
+        for status in ("WARN_SOURCE", "USED_LAST_GOOD", "WARN_LAST_GOOD", "STALE_SOURCE", "STALE_LAST_GOOD"):
+            with self.subTest(status=status):
+                selected = self.select(self.metar, self.whiskey, metar_status=status)
+                self.check_visibility(selected, "ATIS", 10, "10 SM")
+                self.assertEqual(selected["metarVisibilitySm"], 8)
+                self.assertEqual(selected["windData"], healthy["windData"])
+                for key in ("altimeter", "ceilingFt", "tempC", "dewpointC"):
+                    self.assertEqual(selected[key], healthy[key])
+
+    def test_current_metar_wins_over_retained_or_degraded_atis(self):
+        obscured = self.whiskey.replace("0254Z", "0154Z").replace("10SM", "M1/4SM")
+        for status in ("USED_LAST_GOOD", "WARN_SOURCE", "WARN_LAST_GOOD", "STALE_SOURCE", "STALE_LAST_GOOD"):
+            with self.subTest(status=status):
+                selected = self.select(self.metar.replace("180154Z", "180254Z"), obscured, status, reverse=True)
+                self.check_visibility(selected, "METAR", 8, "8 SM")
+
+    def test_atis_fraction_wins_the_effective_tie_and_tower_visibility_is_excluded(self):
+        report = self.whiskey.replace("10SM", "TOWER VISIBILITY IS 1/4SM. VISIBILITY 1 1/2SM.")
+        selected = self.select(self.metar.replace("8SM", "1 1/2SM"), report)
+        self.check_visibility(selected, "ATIS", 1.5, "1 1/2 SM")
+
+    def test_both_degraded_choose_the_latest_valid_observation(self):
+        selected = self.select(self.metar, self.whiskey, "WARN_LAST_GOOD", metar_status="STALE_SOURCE")
+        self.check_visibility(selected, "ATIS", 10, "10 SM")
+        older_atis = self.whiskey.replace("0254Z", "0154Z").replace("10SM", "1SM")
+        newer_metar = self.metar.replace("180154Z", "180254Z")
+        selected = self.select(newer_metar, older_atis, "STALE_SOURCE", metar_status="WARN_LAST_GOOD", reverse=True)
+        self.check_visibility(selected, "METAR", 8, "8 SM")
+
+    def test_missing_or_invalid_current_value_uses_parsed_fallback_only(self):
+        for report in (self.whiskey.replace("10SM ", ""), self.whiskey.replace("10SM", "VISIBILITY 1/0SM")):
+            with self.subTest(report=report):
+                selected = self.select(self.metar, report, metar_status="WARN_SOURCE")
+                self.check_visibility(selected, "METAR", 8, "8 SM")
+        with_remarks_only = self.metar.replace("8SM ", "").replace("RMK ", "RMK TWR VIS 1SM ")
+        selected = self.select(with_remarks_only, self.whiskey, "STALE_SOURCE")
+        self.check_visibility(selected, "ATIS", 10, "10 SM")
+
+    def test_invalid_unavailable_or_unstamped_fallback_leaves_visibility_unknown(self):
+        selected = self.select(self.metar.replace("8SM", "1/0SM"), "D-ATIS unavailable", "FAILED_NO_LAST_GOOD",
+                               metar_status="WARN_SOURCE")
+        self.check_visibility(selected, "NONE", None, "--")
+        selected = u.parse_best_observation_values(
+            self.metar, self.whiskey, "LAST_GOOD_TIME_UNKNOWN", metar_fetch_status="STALE_SOURCE",
+        )
+        self.check_visibility(selected, "NONE", None, "--")
+
+    def test_newer_retained_visibility_supersedes_only_an_older_degraded_reading(self):
+        record = {"value": 10, "display": "10 SM", "source": "ATIS", "observedZ": "2026-12-18T02:54:00Z"}
+        no_current_visibility = self.whiskey.replace("10SM ", "")
+        for status, source, value, display in (("WARN_SOURCE", "NONE", None, "--"), ("OK", "METAR", 8, "8 SM")):
+            with self.subTest(status=status):
+                selected = u.parse_best_observation_values(
+                    self.metar, no_current_visibility, "OK", metar_fetch_status=status, metar_observed=self.older,
+                    atis_observed=self.current, retained_visibility=record,
+                )
+                self.check_visibility(selected, source, value, display)
+
+    def test_cached_visibility_requires_matching_report_and_display(self):
+        now = datetime(2026, 12, 18, 3, 4, tzinfo=timezone.utc)
+        prior = {
+            "obsFieldSources": {"visibility": "METAR"}, "metarFetchStatus": "WARN_SOURCE",
+            "metar": self.metar.replace("8SM", "1 1/2SM"), "metarObservedZ": "2026-12-18T01:54:00Z",
+            "visibilitySm": 1.5, "visibilityDisplay": "1 1/2 SM",
+        }
+        retained = u.previous_visibility_record(prior, now)
+        self.assertEqual(retained, {"value": 1.5, "display": "1 1/2 SM", "source": "METAR",
+                                    "observedZ": "2026-12-18T01:54:00Z"})
+        self.assertIsNone(u.previous_visibility_record({**prior, "metarObservedZ": "2026-12-18T02:54:00Z"}, now))
+        self.assertIsNone(u.previous_visibility_record({"visibilityLastKnown": {**retained, "display": "6 SM"}}, now))
+        self.assertEqual(u.previous_visibility_record({"visibilityLastKnown": retained}, now), retained)
+
+
 class AtisOperationsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 8, 21, 10, 18, tzinfo=timezone.utc)
@@ -932,6 +1029,32 @@ class AtisRecheckTests(unittest.TestCase):
         self.assertEqual(payload["atisAgeMinutes"], 24 * 60 + 11)
         self.assertEqual(payload["atisFetchStatus"], "STALE_LAST_GOOD")
         self.assertEqual(payload["atisDisplay"], "--")
+
+    def test_generator_preserves_previous_visibility_through_missing_reports_until_recovery(self):
+        older = "METAR KMEM 142044Z 33013KT 8SM CLR 04/02 A2975"
+        new = "METAR KMEM 142054Z 33013KT ////SM CLR 04/02 A2975"
+        atis_missing = self.current.replace("10SM ", "")
+        previous = {
+            "metar": older, "metarObservedZ": "2026-12-14T20:44:00Z", "metarFetchStatus": "OK",
+            "atisText": self.previous, "atisObservedZ": "2026-12-14T20:44:00Z", "atisReportIdentity": "A:2044Z",
+            "visibilitySm": 8, "visibilityDisplay": "8 SM", "obsFieldSources": {"visibility": "METAR"},
+        }
+        expected = {"value": 8, "display": "8 SM", "source": "METAR", "observedZ": "2026-12-14T20:44:00Z"}
+        for _ in range(2):
+            missing, _ = self.generate_weather(previous, [new, new, atis_missing, "", atis_missing], elapsed=30)
+            self.assertEqual(missing["metar"], new)
+            self.assertEqual(missing["metarObservedZ"], "2026-12-14T20:54:00Z")
+            self.assertEqual(missing["atisObservedZ"], "2026-12-14T20:54:00Z")
+            self.assertIsNone(missing["visibilitySm"])
+            self.assertEqual(missing["obsFieldSources"]["visibility"], "NONE")
+            self.assertEqual(missing["visibilityLastKnown"], expected)
+            previous = missing
+
+        restored = new.replace("////SM", "10SM")
+        recovered, _ = self.generate_weather(previous, [restored, restored, atis_missing, "", atis_missing], elapsed=30)
+        self.assertEqual(recovered["visibilitySm"], 10)
+        self.assertEqual(recovered["obsFieldSources"]["visibility"], "METAR")
+        self.assertNotIn("visibilityLastKnown", recovered)
 
 
 if __name__ == "__main__":

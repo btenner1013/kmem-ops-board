@@ -298,16 +298,29 @@ class MetarRecheckTests(unittest.TestCase):
                 self.assertEqual(self.diag["selectedSource"], "NWS_NOAA")
                 fetch.assert_called_once()
 
+    def test_first_and_recheck_logs_distinguish_fetch_times_from_older_response_time(self):
+        with mock.patch.object(u, "datetime", self.Now), mock.patch.object(u, "fetch_url", return_value=self.old), mock.patch("builtins.print") as log:
+            u.fetch_current_metar([u.KMEM_AWC_METAR_URL], self.Now.now())
+        lines = [call.args[0] for call in log.call_args_list]
+        self.assertIn("METAR first AWC start=2026-12-14T20:55:00Z end=2026-12-14T20:55:00Z outcome=VALID observed=2026-12-14T19:54:00Z", lines)
+        with mock.patch("builtins.print") as log:
+            self.recheck(self.old, self.old)
+        lines = [call.args[0] for call in log.call_args_list]
+        self.assertIn("METAR recheck AWC start=2026-12-14T20:55:00Z end=2026-12-14T20:55:00Z outcome=UNCHANGED observed=2026-12-14T19:54:00Z", lines)
+
     def test_rate_limit_or_server_retry_after_not_polled_again(self):
         for code, headers in [(429, {}), (503, {"Retry-After": "120"}), (403, {})]:
             with self.subTest(code=code):
                 diag = {}
                 error = u.urllib.error.HTTPError(u.KMEM_AWC_METAR_URL, code, "test", headers, None)
-                with mock.patch.object(u.urllib.request, "urlopen", side_effect=error) as open_url:
+                with mock.patch.object(u.urllib.request, "urlopen", side_effect=error) as open_url, mock.patch("builtins.print") as log:
                     first = u.fetch_current_metar([u.KMEM_AWC_METAR_URL], self.Now.now(), diag)
                     self.assertEqual(first, "")
                     self.assertEqual(u.recheck_metar_if_behind(first, self.previous, diag), "")
                     open_url.assert_called_once()
+                self.assertTrue(any(f"http={code}" in call.args[0] for call in log.call_args_list))
+                if headers:
+                    self.assertTrue(any("retry_after='120'" in call.args[0] for call in log.call_args_list))
                 self.assertFalse(diag["awcRetryAllowed"])
 
     def test_same_time_correction_wins_no_extra_wait_after_other_fetches(self):

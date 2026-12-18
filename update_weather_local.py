@@ -320,6 +320,23 @@ KMEM_NOAA_METAR_URL = "https://tgftp.nws.noaa.gov/data/observations/metar/statio
 METAR_AWC_RECHECK_SECONDS = 60
 
 
+def log_metar_attempt(stage, source, started, finished, observed=None, error=None, outcome=None):
+    """Record fetch timing and report time separately without changing the published payload."""
+    fields = [f"METAR {stage} {source}", f"start={zulu_iso(started)}", f"end={zulu_iso(finished)}"]
+    if error is not None:
+        fields.append(f"outcome={type(error).__name__}")
+        if isinstance(error, urllib.error.HTTPError):
+            fields.append(f"http={error.code}")
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            if retry_after:
+                fields.append(f"retry_after={retry_after!r}")
+    else:
+        fields.append(f"outcome={outcome or ('VALID' if observed else 'NO_VALID_REPORT')}")
+        if observed:
+            fields.append(f"observed={zulu_iso(observed)}")
+    print(" ".join(fields))
+
+
 def fetch_current_metar(urls, now_z=None, diagnostics=None, previous_data=None):
     """Compare all endpoints, with one 10s socket timeout per endpoint.
 
@@ -334,16 +351,20 @@ def fetch_current_metar(urls, now_z=None, diagnostics=None, previous_data=None):
         source = "NWS_NOAA" if urllib.parse.urlparse(url).hostname == "tgftp.nws.noaa.gov" else "AWC"
         if source == "AWC":
             awc_attempt_at = time.monotonic()
+        started = datetime.now(timezone.utc)
         try:
             raw = fetch_url(url, attempts=1, timeout_seconds=10)
         except Exception as error:
+            log_metar_attempt("first", source, started, datetime.now(timezone.utc), error=error)
             if source == "AWC" and isinstance(error, urllib.error.HTTPError):
                 awc_retry_allowed = error.code in {408, 500, 502, 503, 504} and not (error.headers and error.headers.get("Retry-After"))
             print(f"METAR endpoint failed {url}: {error}")
             continue
+        finished = datetime.now(timezone.utc)
         report = choose_latest_metar_report(raw, now_z, previous_data)
+        observed = metar_observed_datetime(report, now_z, previous_data) if report else None
+        log_metar_attempt("first", source, started, finished, observed)
         if report:
-            observed = metar_observed_datetime(report, now_z, previous_data)
             candidates.append((observed, metar_revision_rank(report), -order, report, source))
     selected = max(candidates, key=lambda item: item[:3]) if candidates else None
     if diagnostics is not None:
@@ -404,6 +425,7 @@ def recheck_metar_if_behind(report, previous_data, diagnostics, newer_atis_obser
     """One late read by the current generator, never a second publisher cycle."""
     attempt_at = diagnostics.get("awcAttemptAt")
     if attempt_at is None or not diagnostics.get("awcRetryAllowed"):
+        print("METAR recheck skipped: no eligible first AWC request or provider backoff in effect.")
         return report
     now_z = datetime.now(timezone.utc)
     first = select_metar_observation(report, previous_data, now_z, diagnostics.get("selectedSource", "UNKNOWN"))
@@ -414,6 +436,7 @@ def recheck_metar_if_behind(report, previous_data, diagnostics, newer_atis_obser
                       timedelta(0) <= now_z - newer_atis_observed <= timedelta(minutes=15) and
                       newer_atis_observed - observed >= timedelta(minutes=5))
     if observed and not first["usedLastGood"] and not atis_ahead and (now_z - observed).total_seconds() < 3600:
+        print(f"METAR recheck skipped: first candidate current ({zulu_iso(observed)}).")
         return report
 
     # TAF/ATIS fetching already elapsed between the first request and this step.
@@ -421,9 +444,11 @@ def recheck_metar_if_behind(report, previous_data, diagnostics, newer_atis_obser
     remaining = METAR_AWC_RECHECK_SECONDS - (time.monotonic() - attempt_at)
     if remaining > 0:
         time.sleep(min(remaining, METAR_AWC_RECHECK_SECONDS))
+    started = datetime.now(timezone.utc)
     try:
         raw = fetch_url(KMEM_AWC_METAR_URL, attempts=1, timeout_seconds=10)
     except Exception as error:
+        log_metar_attempt("recheck", "AWC", started, datetime.now(timezone.utc), error=error)
         print(f"METAR recheck failed; retaining first-pass inputs: {error}")
         return report
 
@@ -433,13 +458,18 @@ def recheck_metar_if_behind(report, previous_data, diagnostics, newer_atis_obser
         "metarObservedZ": zulu_iso(observed),
         "metarOriginalSource": first["originalSource"],
     }
-    better = select_metar_observation(raw, retained, now_z, "AWC")
+    candidate = choose_latest_metar_report(raw, now_z, retained)
+    candidate_time = metar_observed_datetime(candidate, now_z, retained) if candidate else None
+    better = select_metar_observation(candidate, retained, now_z, "AWC")
     new_time = better["observed"]
     if (not new_time or better["usedLastGood"] or
         (observed and (new_time, metar_revision_rank(better["report"])) <=
          (observed, metar_revision_rank(first["report"]))) or
         new_time > now_z + timedelta(minutes=5)):
+        log_metar_attempt("recheck", "AWC", started, now_z, candidate_time,
+                          outcome="UNCHANGED" if candidate_time else "NO_VALID_REPORT")
         return report
+    log_metar_attempt("recheck", "AWC", started, now_z, candidate_time, outcome="ACCEPTED")
     diagnostics["selectedSource"] = "AWC"
     diagnostics["candidateCount"] += 1
     print("METAR recheck found a newer valid report or higher-ranked revision.")
@@ -1562,6 +1592,14 @@ def load_previous_weather():
     _, base_source, base_path, base_data = loaded[0]
     previous = dict(base_data)
     print(f"Loaded preferred previous weather cache ({base_source}): {base_path}")
+
+    # Validate visibility while each cached report still has its own metadata.
+    now_z = datetime.now(timezone.utc)
+    visibility_records = [previous_visibility_record(data, now_z) for _, _, _, data in loaded]
+    previous.pop("visibilityLastKnown", None)
+    newest_visibility = max((entry for entry in visibility_records if entry), key=lambda entry: entry["observedZ"], default=None)
+    if newest_visibility:
+        previous["visibilityLastKnown"] = newest_visibility
 
     metar_candidates = []
     for priority, source_name, path, data in loaded:
@@ -2722,13 +2760,13 @@ def parse_visibility_sm(metar):
         whole = float(match.group(1))
         numerator = float(match.group(2))
         denominator = float(match.group(3))
-        return whole + numerator / denominator
+        return whole + numerator / denominator if denominator else None
 
     match = re.search(r"\bM?(\d+)/(\d+)SM\b", txt)
     if match:
         numerator = float(match.group(1))
         denominator = float(match.group(2))
-        return numerator / denominator
+        return numerator / denominator if denominator else None
 
     match = re.search(r"\bP?(\d{1,2})SM\b", txt)
     if match:
@@ -2994,7 +3032,7 @@ def parse_atis_altimeter(atis_text):
 def atis_visibility_scan_text(atis_text):
     txt = atis_observation_scan_text(atis_text)
     return re.sub(
-        r"\b(?:TWR|TOWER)\s+VIS(?:IBILITY)?\s+(?:\d+\s+\d+/\d+|M?\d+/\d+|P?\d{1,2})(?:\s*SM)?\b",
+        r"\b(?:TWR|TOWER)\s+VIS(?:IBILITY)?\s+(?:IS\s+)?(?:\d+\s+\d+/\d+|M?\d+/\d+|P?\d{1,2})(?:\s*SM)?\b",
         " ",
         txt
     )
@@ -3011,11 +3049,13 @@ def parse_atis_visibility_sm(atis_text):
 
     whole_frac = re.search(patterns[0], txt)
     if whole_frac:
-        return float(whole_frac.group(1)) + float(whole_frac.group(2)) / float(whole_frac.group(3))
+        denominator = float(whole_frac.group(3))
+        return float(whole_frac.group(1)) + float(whole_frac.group(2)) / denominator if denominator else None
 
     frac = re.search(patterns[1], txt)
     if frac:
-        return float(frac.group(1)) / float(frac.group(2))
+        denominator = float(frac.group(2))
+        return float(frac.group(1)) / denominator if denominator else None
 
     whole = re.search(patterns[2], txt)
     if whole:
@@ -3025,20 +3065,8 @@ def parse_atis_visibility_sm(atis_text):
         except Exception:
             return None
 
-    # ATIS commonly includes raw METAR-style visibility in the broadcast, e.g. 10SM or P6SM.
-    match = re.search(r"\b(\d+)\s+(\d+)/(\d+)SM\b", txt)
-    if match:
-        return float(match.group(1)) + float(match.group(2)) / float(match.group(3))
-
-    match = re.search(r"\bM?(\d+)/(\d+)SM\b", txt)
-    if match:
-        return float(match.group(1)) / float(match.group(2))
-
-    match = re.search(r"\bP?(\d{1,2})SM\b", txt)
-    if match:
-        return float(match.group(1))
-
-    return None
+    # D-ATIS may include a METAR-style group such as 10SM or P6SM.
+    return parse_visibility_sm(txt)
 
 
 def parse_atis_visibility_display(atis_text):
@@ -3148,8 +3176,71 @@ def parse_atis_temp_dewpoint(atis_text):
     return None, None
 
 
+VISIBILITY_OBSERVATION_STATUSES = {"OK", "USED_LAST_GOOD", "WARN_SOURCE", "STALE_SOURCE", "WARN_LAST_GOOD", "STALE_LAST_GOOD"}
+
+
+def metar_visibility_scan_text(metar):
+    return re.split(r"\b(?:RMKS?|REMARKS?)\b", metar or "", maxsplit=1, flags=re.IGNORECASE)[0]
+
+
+def validated_visibility_record(value, display, source, observed, now_z):
+    if (
+        source not in ("ATIS", "METAR") or not observed or observed > now_z
+        or type(value) not in (float, int) or not 0 <= value <= 99 or not isinstance(display, str)
+    ):
+        return None
+    display = display.strip()
+    if not re.fullmatch(r"(?:[MP]?\d{1,2}(?:\.\d)?|M?\d+/\d+|\d{1,2} \d+/\d+) SM", display):
+        return None
+    reading = display.removesuffix(" SM")
+    displayed = float(reading.lstrip("MP")) if "." in reading else parse_visibility_sm(reading + "SM")
+    if displayed != value:
+        return None
+    return {"value": value, "display": display, "source": source, "observedZ": zulu_iso(observed)}
+
+
+def previous_visibility_record(previous, now_z):
+    """Retain independently dated visibility through missing observations."""
+    carried = previous.get("visibilityLastKnown")
+    if isinstance(carried, dict):
+        carried = validated_visibility_record(
+            carried.get("value"), carried.get("display"), carried.get("source"),
+            parse_z_datetime(carried.get("observedZ")), now_z,
+        )
+    else:
+        carried = None
+
+    fields = previous.get("obsFieldSources")
+    source = fields.get("visibility") if isinstance(fields, dict) else None
+    if source == "ATIS" and previous.get("atisFetchStatus") in VISIBILITY_OBSERVATION_STATUSES:
+        raw = previous.get("atisText")
+        observed = parse_z_datetime(previous.get("atisObservedZ"))
+        identity = atis_report_identity(raw)
+        if (is_good_atis(raw) and observed and identity.endswith(":" + observed.strftime("%H%MZ"))
+                and previous.get("atisReportIdentity") in (None, "", identity)):
+            reading = parse_atis_visibility_sm(raw)
+        else:
+            reading = None
+    elif source == "METAR" and previous.get("metarFetchStatus") in VISIBILITY_OBSERVATION_STATUSES:
+        observed = parse_z_datetime(previous.get("metarObservedZ"))
+        if observed and cached_metar_observed_datetime(previous, now_z) == observed:
+            reading = parse_visibility_sm(metar_visibility_scan_text(previous.get("metar")))
+        else:
+            reading = None
+    else:
+        return carried
+
+    if reading is None or reading != previous.get("visibilitySm"):
+        return carried
+    record = validated_visibility_record(reading, previous.get("visibilityDisplay"), source, observed, now_z)
+    if carried and (not record or carried["observedZ"] > record["observedZ"]):
+        return carried
+    return record
+
+
 def parse_best_observation_values(
     metar, atis_text, atis_fetch_status, *, metar_fetch_status="OK", metar_observed=None, atis_observed=None,
+    retained_visibility=None,
 ):
     """
     Select the operational current observation values for the board.
@@ -3159,9 +3250,9 @@ def parse_best_observation_values(
         report. Otherwise, higher gust wins first, then higher sustained speed
         if gusts are close, then ATIS if both are close.
       - Altimeter: prefer ATIS when valid; METAR is backup.
-      - Visibility: use the lower/more restrictive ATIS/METAR prevailing value.
-        If effectively equal, ATIS wins. Preserve the selected source's fraction
-        style for display, such as 1 1/2 SM or 1/4 SM.
+      - Visibility: compare valid current prevailing values and prefer the lower
+        value, or ATIS for a tie. If neither is current, use the latest valid
+        retained or degraded reading with its original source and time.
       - Ceiling: use the lower value; if within 500 FT, ATIS wins. A current ATIS
         that explicitly reports no ceiling supersedes a degraded METAR ceiling
         unless the METAR observation is newer.
@@ -3170,20 +3261,26 @@ def parse_best_observation_values(
     The selected values feed both the display and the trend history, so trends follow
     the value the board is actually showing regardless of source.
     """
+    metar_visibility_text = (
+        metar_visibility_scan_text(metar) if metar_fetch_status in VISIBILITY_OBSERVATION_STATUSES else ""
+    )
     metar_altimeter = parse_altimeter(metar)
-    metar_visibility_sm = parse_visibility_sm(metar)
-    metar_visibility_display = parse_metar_visibility_display(metar)
+    metar_visibility_sm = parse_visibility_sm(metar_visibility_text)
+    metar_visibility_display = parse_metar_visibility_display(metar_visibility_text)
     metar_ceiling_ft = parse_ceiling_ft(metar)
     metar_wind = parse_wind(metar)
     metar_temp_c, metar_dewpoint_c = parse_temp_dewpoint(metar)
 
-    atis_available = is_good_atis(atis_text) and atis_fetch_status in {"OK", "USED_LAST_GOOD"}
+    atis_valid = is_good_atis(atis_text)
+    atis_available = atis_valid and atis_fetch_status in {"OK", "USED_LAST_GOOD"}
 
-    atis_obs_text = atis_observation_scan_text(atis_text) if atis_available else ""
+    atis_obs_text = (
+        atis_observation_scan_text(atis_text) if atis_valid and atis_fetch_status in VISIBILITY_OBSERVATION_STATUSES else ""
+    )
 
     atis_altimeter = parse_atis_altimeter(atis_obs_text) if atis_available else None
-    atis_visibility_sm = parse_atis_visibility_sm(atis_obs_text) if atis_available else None
-    atis_visibility_display = parse_atis_visibility_display(atis_obs_text) if atis_available else ""
+    atis_visibility_sm = parse_atis_visibility_sm(atis_obs_text)
+    atis_visibility_display = parse_atis_visibility_display(atis_obs_text)
     atis_ceiling_ft = parse_ceiling_ft(atis_obs_text) if atis_available else None
     atis_wind = parse_atis_wind(atis_obs_text) if atis_available else None
     atis_temp_c, atis_dewpoint_c = parse_atis_temp_dewpoint(atis_obs_text) if atis_available else (None, None)
@@ -3202,8 +3299,29 @@ def parse_best_observation_values(
         return metar_value
 
     def choose_visibility(atis_value, metar_value):
-        # Lower visibility is more restrictive. TWR VIS is stripped before ATIS
-        # parsing, so only ATIS/METAR prevailing visibility can drive the board.
+        atis_current = atis_value is not None and atis_fetch_status == "OK"
+        metar_current = metar_value is not None and metar_fetch_status == "OK"
+        if atis_current or metar_current:
+            atis_value = atis_value if atis_current else None
+            metar_value = metar_value if metar_current else None
+        else:
+            if atis_observed is None:
+                atis_value = None
+            if metar_observed is None:
+                metar_value = None
+            retained_time = parse_z_datetime(retained_visibility["observedZ"]) if retained_visibility else None
+            if (retained_time and (atis_value is None or retained_time > atis_observed)
+                    and (metar_value is None or retained_time > metar_observed)):
+                field_sources["visibility"] = "NONE"
+                return None
+            if atis_value is not None and metar_value is not None:
+                if atis_observed < metar_observed:
+                    atis_value = None
+                elif metar_observed < atis_observed:
+                    metar_value = None
+
+        # Lower visibility is more restrictive among current readings or a
+        # same-time fallback. TWR VIS is stripped before ATIS parsing.
         if atis_value is not None and metar_value is not None:
             if float(atis_value) < float(metar_value) - 0.05:
                 field_sources["visibility"] = "ATIS"
@@ -6741,9 +6859,11 @@ def build_weather_json():
     current_atis_text = atis_text if atis_ops["sourceIsCurrent"] else ""
     rcr_data = default_rcr_rcc("NOTAM_FICON_PENDING")
 
+    visibility_last_known = previous_visibility_record(previous_data, now_z)
     best_obs = parse_best_observation_values(
         metar, atis_text, atis_fetch_status, metar_fetch_status=metar_fetch_status,
         metar_observed=metar_observed_dt, atis_observed=atis_observed_dt,
+        retained_visibility=visibility_last_known,
     )
 
     altimeter = best_obs["altimeter"]
@@ -7073,6 +7193,9 @@ def build_weather_json():
             "lastWorkflowTimestampZ": now_z.strftime("%Y-%m-%d %H:%M:%SZ")
         }
     }
+
+    if visibility_sm is None and visibility_last_known:
+        data["visibilityLastKnown"] = visibility_last_known
 
     weather_path = os.path.join(REPO_DIR, "weather.json")
 
