@@ -4,16 +4,20 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import logging
 import os
 import re
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import time
 import uuid
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -44,6 +48,7 @@ else:
     HOST_HEALTH_IMPORT_ERROR = None
 from updater_git import (
     CANONICAL_REPOSITORY,
+    DEFAULT_GIT_TIMEOUT_SECONDS,
     GitRepository,
     GitSafetyError,
     LocalLockUnavailable,
@@ -62,6 +67,7 @@ HOST_FAILOVER_MINUTES = 25
 # Telemetry-only board-delivery gap threshold; never used for ownership.
 BOARD_PUBLISH_GAP_MINUTES = 30
 LEASE_MINUTES = 20
+PRIMARY_EXPIRY_RECHECK_SECONDS = 15
 BACKUP_HANDOFF_MINUTES = 12
 BACKUP_HANDOFF_MAX_WAIT_SECONDS = 3 * 60
 LEASE_ATTEMPTS = 3
@@ -152,6 +158,9 @@ def utc_now() -> datetime:
 # two disagree, rather than fixing just the coordinator's timestamps.
 HOST_CLOCK_CHECK_URL = "https://github.com/robots.txt"
 HOST_CLOCK_CHECK_TIMEOUT_SECONDS = 8
+HOST_CLOCK_RETRY_TIMEOUT_SECONDS = 4
+HOST_CLOCK_CHECK_BUDGET_SECONDS = HOST_CLOCK_CHECK_TIMEOUT_SECONDS + HOST_CLOCK_RETRY_TIMEOUT_SECONDS
+HOST_CLOCK_RETRYABLE_HTTP = {500, 502, 503, 504}
 HOST_CLOCK_MAX_SKEW_SECONDS = 30
 HOST_CLOCK_MAX_STEP_SECONDS = 3
 
@@ -161,49 +170,120 @@ class _NoClockRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def verify_host_clock(now_fn: Callable[[], datetime]) -> None:
-    """Fail closed unless local UTC agrees with a bounded fresh HTTPS Date."""
+def _clock_http_retry_reason(status, headers):
+    if status not in HOST_CLOCK_RETRYABLE_HTTP:
+        return None
+    if headers is not None:
+        if any(key.lower() == "retry-after" for key in headers):
+            return None
+        ages = headers.get_all("Age", []) if hasattr(headers, "get_all") else [
+            value for key, value in headers.items() if key.lower() == "age"
+        ]
+        if ages not in ([], ["0"]):
+            return None
+    return f"HTTP_{status}"
+
+
+def _clock_transport_retry_reason(error):
+    cause = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(cause, ssl.SSLError):
+        return None
+    if isinstance(cause, TimeoutError):
+        return "TIMEOUT"
+    if isinstance(cause, ConnectionError) or (
+        isinstance(cause, socket.gaierror) and cause.errno == socket.EAI_AGAIN
+    ) or (
+        isinstance(cause, OSError) and cause.errno in {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH}
+    ):
+        return "NETWORK"
+    return None
+
+
+def _read_host_clock_date(timeout_seconds: float) -> tuple[Optional[datetime], Optional[str]]:
     url = f"{HOST_CLOCK_CHECK_URL}?updater-clock={uuid.uuid4().hex}"
     req = urllib.request.Request(
         url, method="HEAD", headers={"Cache-Control": "no-cache, no-store"},
     )
-    start = now_fn()
-    mono_start = time.monotonic()
     try:
         # Default HTTPSHandler validates TLS certificates, including on Windows.
         with urllib.request.build_opener(_NoClockRedirect()).open(
-            req, timeout=HOST_CLOCK_CHECK_TIMEOUT_SECONDS,
+            req, timeout=timeout_seconds,
         ) as response:
-            dates = response.headers.get_all("Date", [])
             ages = response.headers.get_all("Age", [])
-            if response.status != 200 or response.geturl() != url or len(dates) != 1:
+            if response.geturl() != url:
                 raise ValueError("unexpected clock response")
             if ages not in ([], ["0"]):
                 raise ValueError("cached clock response")
+            if response.status != 200:
+                return None, _clock_http_retry_reason(response.status, response.headers)
+            dates = response.headers.get_all("Date", [])
+            if len(dates) != 1:
+                raise ValueError("unexpected clock date count")
             server_date = parsedate_to_datetime(dates[0])
             if server_date.utcoffset() != timedelta(0) or format_datetime(
                 server_date, usegmt=True,
             ) != dates[0]:
                 raise ValueError("invalid clock date")
-    except (OSError, ValueError, TypeError, OverflowError, AttributeError):
-        # Do not include raw exceptions or response headers; proxy details need
-        # not appear in the updater log.
-        raise GitSafetyError(
-            "HOST_CLOCK_UNVERIFIED",
-            "Independent HTTPS UTC could not be verified; updater will retry next cycle.",
-        ) from None
-    end = now_fn()
-    elapsed = time.monotonic() - mono_start
-    if elapsed > HOST_CLOCK_CHECK_TIMEOUT_SECONDS:
-        raise GitSafetyError("HOST_CLOCK_UNVERIFIED", "Independent UTC check was too slow.")
-    if abs((end - start).total_seconds() - elapsed) > HOST_CLOCK_MAX_STEP_SECONDS:
-        raise GitSafetyError("HOST_CLOCK_CHANGED", "System time changed during UTC verification.")
-    estimate = server_date + timedelta(seconds=0.5 + elapsed / 2)
-    if abs((end - estimate).total_seconds()) > HOST_CLOCK_MAX_SKEW_SECONDS:
-        raise GitSafetyError(
-            "HOST_CLOCK_SKEW",
-            "System UTC disagrees with independent HTTPS UTC; sync the host clock.",
-        )
+            return server_date, None
+    except urllib.error.HTTPError as error:
+        retry_reason = _clock_http_retry_reason(error.code, error.headers)
+        try:
+            error.close()
+        except OSError:
+            pass
+        return None, retry_reason
+    except OSError as error:
+        return None, _clock_transport_retry_reason(error)
+    except (ValueError, TypeError, OverflowError, AttributeError):
+        return None, None
+
+
+def verify_host_clock(now_fn: Callable[[], datetime]) -> None:
+    """Require a fresh HTTPS Date. Retry only a transient transport failure."""
+    start, mono_start = now_fn(), time.monotonic()
+    attempt_start, mono_attempt_start = start, mono_start
+    for attempt, attempt_timeout in enumerate(
+        (HOST_CLOCK_CHECK_TIMEOUT_SECONDS, HOST_CLOCK_RETRY_TIMEOUT_SECONDS), start=1,
+    ):
+        remaining = HOST_CLOCK_CHECK_BUDGET_SECONDS - (mono_attempt_start - mono_start)
+        if remaining <= 0:
+            break
+        timeout = min(attempt_timeout, remaining)
+        server_date, retry_reason = _read_host_clock_date(timeout)
+        end, mono_end = now_fn(), time.monotonic()
+        elapsed = mono_end - mono_attempt_start
+        total_elapsed = mono_end - mono_start
+        if (abs((end - start).total_seconds() - total_elapsed) > HOST_CLOCK_MAX_STEP_SECONDS
+                or abs((end - attempt_start).total_seconds() - elapsed) > HOST_CLOCK_MAX_STEP_SECONDS):
+            raise GitSafetyError("HOST_CLOCK_CHANGED", "System time changed during UTC verification.")
+        if total_elapsed > HOST_CLOCK_CHECK_BUDGET_SECONDS:
+            LOGGER.warning("GitHub UTC check exceeded its aggregate budget attempt=%s.", attempt)
+            break
+        if server_date is not None:
+            estimate = server_date + timedelta(seconds=0.5 + elapsed / 2)
+            if abs((end - estimate).total_seconds()) > HOST_CLOCK_MAX_SKEW_SECONDS:
+                raise GitSafetyError(
+                    "HOST_CLOCK_SKEW",
+                    "System UTC disagrees with independent HTTPS UTC; sync the host clock.",
+                )
+            if elapsed <= timeout:
+                if attempt == 2:
+                    LOGGER.info("GitHub UTC check verified on retry.")
+                return
+            retry_reason = "TIMEOUT"
+        if attempt == 2:
+            LOGGER.warning("GitHub UTC second HEAD failed reason=%s.", retry_reason or "UNVERIFIED")
+            break
+        if not retry_reason or total_elapsed >= HOST_CLOCK_CHECK_BUDGET_SECONDS:
+            break
+        LOGGER.warning("GitHub UTC first HEAD failed reason=%s; retrying once.", retry_reason)
+        attempt_start, mono_attempt_start = end, mono_end
+
+    # Do not include raw exceptions or response headers in the updater log.
+    raise GitSafetyError(
+        "HOST_CLOCK_UNVERIFIED",
+        "Independent HTTPS UTC could not be verified; updater will retry next cycle.",
+    ) from None
 
 
 def format_utc(value: datetime) -> str:
@@ -977,6 +1057,55 @@ class LeaseOwnership:
     scratch: ScratchClone
 
 
+class PublicationTrace:
+    """Carry the last unconfirmed publication stage into the next regular Git log entry."""
+
+    STAGES = ("GENERATION", "REMOTE_CHECK", "UTC_CHECK", "COMMIT", "PUSH")
+    OUTCOMES = (
+        "UNCONFIRMED", "HOST_CLOCK_UNVERIFIED", "HOST_CLOCK_CHANGED", "HOST_CLOCK_SKEW",
+        "LEASE_EXPIRED", "LEASE_LOST", "FETCH_FAILED", "GIT_TIMEOUT", "GIT_COMMAND_FAILED",
+        "REMOTE_MOVED_DURING_RUN", "FINAL_PUSH_REJECTED", "PUSH_BUDGET_EXHAUSTED", "OTHER",
+    )
+
+    def __init__(self, runtime_root: Path, role: str, lease_sha: str):
+        self.path = runtime_root.parent / f"publication-{role.lower()}.json"
+        self.lease_sha = short_sha(lease_sha)
+        self.stage = "GENERATION"
+        self.confirmed = False
+        self.previous = self._previous_entry()
+
+    def _previous_entry(self) -> str:
+        # Never copy log messages, URLs, or exception details into a commit.
+        try:
+            if self.path.stat().st_size > 512:
+                return ""
+            record = read_local_json(self.path) or {}
+            sha, stage, outcome = record.get("lease"), record.get("stage"), record.get("outcome")
+            if (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{12}", sha)
+                    and stage in self.STAGES and outcome in self.OUTCOMES):
+                return f"\n\nKMEM-Previous-Attempt: lease={sha} stage={stage} outcome={outcome}"
+        except (OSError, ValueError):
+            pass
+        return ""
+
+    def checkpoint(self, stage: str, outcome: str = "UNCONFIRMED") -> None:
+        self.stage = stage
+        try:
+            atomic_write_json(self.path, {
+                "lease": self.lease_sha, "stage": stage,
+                "outcome": outcome if outcome in self.OUTCOMES else "OTHER",
+            })
+        except OSError:
+            LOGGER.warning("Local publication checkpoint unavailable.")
+
+    def finish(self) -> None:
+        self.confirmed = True
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            LOGGER.warning("Local publication checkpoint cleanup failed.")
+
+
 @dataclass(frozen=True)
 class RemoteSnapshot:
     """status/weather/lease read from one origin/main commit."""
@@ -1405,6 +1534,8 @@ class UpdaterCoordinator:
         for attempt in range(1, LEASE_ATTEMPTS + 1):
             self.repo.fetch()
             self._verify_mutation_clock()
+            if self._acquire_deadline_exceeded():
+                return None
             local_sha = self.repo.sha("HEAD")
             origin_sha = self.repo.sha("origin/main")
             if local_sha != origin_sha:
@@ -1434,6 +1565,15 @@ class UpdaterCoordinator:
             )
             if not replacement_allowed:
                 owner = str((current_lease or {}).get("owner") or "UNKNOWN").upper()
+                # Two scheduled intervals equal one lease. A few seconds of
+                # launch jitter can put the recovery slot just before expiry.
+                if attempt == 1 and self.role == owner == "PRIMARY" and current_lease_state == "ACTIVE":
+                    expires = parse_utc(current_lease["expiresUtc"])
+                    remaining = max(0.0, (expires - self.now_fn()).total_seconds())
+                    if remaining <= PRIMARY_EXPIRY_RECHECK_SECONDS:
+                        LOGGER.info("PRIMARY lease expires in %.2fs; rechecking GitHub after expiry.", remaining)
+                        self.sleep_fn(remaining)
+                        continue
                 LOGGER.info(
                     "Remote lease blocks acquisition state=%s owner=%s; this cycle exits.",
                     current_lease_state,
@@ -1464,12 +1604,7 @@ class UpdaterCoordinator:
                     self.repo.fetch()
                     remote_sha = self.repo.sha("origin/main")
                     remote_lease = self.repo.read_json("origin/main", LEASE_FILE)
-                    exact_owner = (
-                        isinstance(remote_lease, dict)
-                        and classify_lease_state(remote_lease, self.now_fn()) == "ACTIVE"
-                        and str(remote_lease.get("owner") or "").upper() == self.role
-                        and str(remote_lease.get("leaseId") or "") == str(lease.get("leaseId") or "")
-                    )
+                    exact_owner = remote_lease == lease and lease_is_active(lease, self.now_fn())
                     lease_is_ancestor = (
                         remote_sha == lease_sha
                         or self.repo.is_ancestor(lease_sha, remote_sha)
@@ -1651,7 +1786,7 @@ class UpdaterCoordinator:
             "notamHandoff": notam_handoff if isinstance(notam_handoff, dict) else None,
         }
 
-    def _remote_move_is_retryable(self, expected_sha: str, lease_id: str) -> tuple[bool, str]:
+    def _remote_move_is_retryable(self, expected_sha: str, lease: dict) -> tuple[bool, str]:
         self.repo.fetch()
         remote_sha = self.repo.sha("origin/main")
         if remote_sha == expected_sha:
@@ -1663,12 +1798,7 @@ class UpdaterCoordinator:
             LOGGER.error("Remote source changed during updater lease; publication stopped.")
             return False, remote_sha
         remote_lease = self.repo.read_json("origin/main", LEASE_FILE)
-        owns_remote = (
-            isinstance(remote_lease, dict)
-            and str(remote_lease.get("state") or "").upper() == "ACTIVE"
-            and str(remote_lease.get("leaseId") or "") == lease_id
-            and str(remote_lease.get("owner") or "").upper() == self.role
-        )
+        owns_remote = remote_lease == lease and lease_is_active(lease, self.now_fn())
         return owns_remote, remote_sha
 
     def publish_code_sync_blocked(self, error: GitSafetyError) -> bool:
@@ -1758,10 +1888,61 @@ class UpdaterCoordinator:
             )
         return False
 
+    def _push_publication(self, ownership: LeaseOwnership, expected_sha: str, final_sha: str, attempt: int) -> bool:
+        """Retry the same commit only while its exact published parent still owns the lease.
+
+        False means the remote advanced and needs the normal generated-only movement check.
+        """
+        scratch = ownership.scratch
+        while True:
+            self._require_clock_continuity()
+            if not lease_is_active(ownership.lease, self.now_fn()):
+                raise GitSafetyError("LEASE_EXPIRED", "Lease expired before the final push.")
+            if scratch.push_main():
+                return True
+
+            # A transport error can follow a successful push. The shared
+            # scratch clone sees the objects fetched into the maintained repo.
+            LOGGER.warning("Final push unconfirmed attempt=%s; checking GitHub.", attempt)
+            self.repo.fetch()
+            tip = self.repo.sha("origin/main")
+            if tip == final_sha or scratch.run(
+                ["merge-base", "--is-ancestor", final_sha, tip], check=False,
+            ).returncode == 0:
+                LOGGER.info("GitHub confirmed the existing publication sha=%s.", short_sha(final_sha))
+                return True
+            if attempt >= FINAL_PUSH_ATTEMPTS:
+                raise GitSafetyError("FINAL_PUSH_REJECTED", "Final publication could not be confirmed.")
+            if tip != expected_sha:
+                return False
+            if self.repo.read_json(tip, LEASE_FILE) != ownership.lease:
+                raise GitSafetyError("LEASE_LOST", "Remote lease does not match the publication.")
+
+            self._verify_mutation_clock()
+            now = self.now_fn()
+            expires = parse_utc(ownership.lease["expiresUtc"])
+            if expires <= now:
+                raise GitSafetyError("LEASE_EXPIRED", "Lease expired while verifying the first push.")
+            if (expires - now).total_seconds() <= DEFAULT_GIT_TIMEOUT_SECONDS or (
+                self.cycle_started_monotonic is not None
+                and time.monotonic() - self.cycle_started_monotonic >= WORKER_TIMEOUT_SECONDS - DEFAULT_GIT_TIMEOUT_SECONDS
+            ):
+                raise GitSafetyError("PUSH_BUDGET_EXHAUSTED", "Too little time remains for another Git push.")
+            attempt += 1
+            LOGGER.info("Retrying the prepared publication sha=%s; lease tip unchanged.", short_sha(final_sha))
+
     def publish_owned_cycle(self, ownership: LeaseOwnership, run_started: datetime) -> bool:
+        trace = PublicationTrace(self.runtime_root, self.role, ownership.lease_sha)
+        try:
+            return self._publish_owned_cycle(ownership, run_started, trace)
+        except GitSafetyError as error:
+            if not trace.confirmed:
+                trace.checkpoint(trace.stage, error.code)
+            raise
+
+    def _publish_owned_cycle(self, ownership: LeaseOwnership, run_started: datetime, trace: PublicationTrace) -> bool:
         expected_sha = ownership.lease_sha
         scratch = ownership.scratch
-        lease_id = str(ownership.lease["leaseId"])
         generation_ok = False
         error_code = ""
 
@@ -1771,7 +1952,11 @@ class UpdaterCoordinator:
                 ownership.scratch = scratch
 
             self._require_clock_continuity()
+            if not lease_is_active(ownership.lease, self.now_fn()):
+                raise GitSafetyError("LEASE_EXPIRED", "Lease expired before generation.")
+            trace.checkpoint("GENERATION")
             generation_ok, error_code = self._run_generator(scratch)
+            trace.checkpoint("REMOTE_CHECK")
             changed = scratch.status_paths()
             deleted_output = scratch.run(
                 ["diff", "--name-only", "--diff-filter=D", "--"],
@@ -1792,7 +1977,7 @@ class UpdaterCoordinator:
                 scratch = self._new_scratch(expected_sha)
                 ownership.scratch = scratch
 
-            retryable, remote_sha = self._remote_move_is_retryable(expected_sha, lease_id)
+            retryable, remote_sha = self._remote_move_is_retryable(expected_sha, ownership.lease)
             if remote_sha != expected_sha:
                 scratch.close()
                 if not retryable or attempt >= FINAL_PUSH_ATTEMPTS:
@@ -1807,6 +1992,7 @@ class UpdaterCoordinator:
             # On failure, never publish suspect generated data or a release
             # stamped by the unreliable host. The existing valid lease expires
             # naturally, after which a healthy host can take over.
+            trace.checkpoint("UTC_CHECK")
             self._verify_mutation_clock()
             now = self.now_fn()
             if not lease_is_active(ownership.lease, now):
@@ -1818,6 +2004,7 @@ class UpdaterCoordinator:
                 scratch = self._new_scratch(expected_sha)
                 ownership.scratch = scratch
 
+            trace.checkpoint("COMMIT")
             previous_status = scratch.read_json("HEAD", STATUS_FILE)
             released = released_lease(ownership.lease, now)
             # Mechanism A is decided from this cycle's own generated NOTAM outcome
@@ -1875,27 +2062,15 @@ class UpdaterCoordinator:
             paths = [path for path in GENERATED_FILES if path in changed]
             final_sha = scratch.commit(
                 paths,
-                f"KMEM weather update {format_utc(now)} [{self.role}]",
+                f"KMEM weather update {format_utc(now)} [{self.role}]{trace.previous}",
             )
             if not final_sha:
                 scratch.close()
                 raise GitSafetyError("FINAL_COMMIT_FAILED", "Final updater candidate produced no commit.")
 
-            self._require_clock_continuity()
-            push_ok = scratch.push_main()
-            if not push_ok:
-                fetched = scratch.run(
-                    ["fetch", "--no-tags", "origin", "main"],
-                    check=False,
-                )
-                if fetched.returncode == 0:
-                    remote_after_push = scratch.sha("origin/main")
-                    ancestry = scratch.run(
-                        ["merge-base", "--is-ancestor", final_sha, remote_after_push],
-                        check=False,
-                    )
-                    push_ok = remote_after_push == final_sha or ancestry.returncode == 0
-            if push_ok:
+            trace.checkpoint("PUSH")
+            if self._push_publication(ownership, expected_sha, final_sha, attempt):
+                trace.finish()
                 LOGGER.info("Generated update pushed sha=%s", short_sha(final_sha))
                 if handoff_offer:
                     offered_at = parse_utc(handoff_offer.get("offeredUtc"))
@@ -1908,10 +2083,10 @@ class UpdaterCoordinator:
                 LOGGER.info("Maintained checkout sync=%s", outcome.status)
                 return generation_ok
 
-            LOGGER.info("Final push lost remote race attempt=%s/%s", attempt, FINAL_PUSH_ATTEMPTS)
+            LOGGER.info("Remote advanced during final push attempt=%s/%s", attempt, FINAL_PUSH_ATTEMPTS)
             scratch.close()
-            retryable, remote_sha = self._remote_move_is_retryable(expected_sha, lease_id)
-            if not retryable or attempt >= FINAL_PUSH_ATTEMPTS:
+            retryable, remote_sha = self._remote_move_is_retryable(expected_sha, ownership.lease)
+            if not retryable or remote_sha == expected_sha or attempt >= FINAL_PUSH_ATTEMPTS:
                 raise GitSafetyError(
                     "FINAL_PUSH_REJECTED",
                     "Final push was rejected; maintained checkout remains clean.",

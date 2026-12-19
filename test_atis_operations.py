@@ -999,8 +999,13 @@ class AtisRecheckTests(unittest.TestCase):
         metar = INCIDENT_0954_METAR
         previous_taf = "TAF KMEM 151037Z 1511/1612 24004KT P6SM FEW040"
         with mock.patch.object(self, "CycleTime", IncidentTime):
+            # Pin Oscar from the 10:45Z publication (b98c559). Today's live
+            # ATIS would make Papa appear to regress in this historical cycle.
             payload, wait = self.generate_weather(
-                {"metar": metar, "metarObservedZ": "2026-12-15T09:54:00Z", "taf": previous_taf},
+                {"metar": metar, "metarObservedZ": "2026-12-15T09:54:00Z", "taf": previous_taf,
+                 "atisText": "MEM ATIS INFO O 0954Z. 29004KT 10SM FEW015 BKN200 01/M01 A2996. "
+                             "ILS APCH IN USE RY 36C. ADVS YOU HAVE INFO O.",
+                 "atisObservedZ": "2026-12-15T09:54:00Z", "atisReportIdentity": "O:0954Z", "atisLetter": "O"},
                 [metar, metar, INCIDENT_PAPA_ATIS, "", INCIDENT_PAPA_ATIS, metar],
                 elapsed=30,
             )

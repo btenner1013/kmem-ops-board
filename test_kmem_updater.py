@@ -1198,9 +1198,9 @@ class RemoteLeaseTests(GitFixture):
         )
         scratch = coordinator._new_scratch("origin/main")
         try:
-            with mock.patch.dict(
-                os.environ,
-                {"KMEM_COORDINATED_WORKER_TOKEN": "must-not-reach-generator"},
+            # Restoring os.environ in-place can drop empty Git config values on Windows.
+            with mock.patch.object(
+                os, "environ", {**os.environ, "KMEM_COORDINATED_WORKER_TOKEN": "must-not-reach-generator"},
             ), mock.patch(
                 "kmem_updater.run_bounded_process",
                 side_effect=subprocess.TimeoutExpired(["python"], 1),
@@ -1384,6 +1384,176 @@ class RemoteLeaseTests(GitFixture):
         self.assertFalse((self.primary / "unexpected.txt").exists())
         self.assertNotIn("unexpected.txt", run_git(self.primary, "ls-tree", "-r", "--name-only", "HEAD").stdout.splitlines())
 
+    def test_primary_waits_for_its_last_second_of_lease_then_checks_again(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        clock = [FIXED_NOW - timedelta(seconds=1)]
+        lease = active_lease("PRIMARY", repo.sha("HEAD"), FIXED_NOW - timedelta(minutes=20))
+        self.push_writer_change(LEASE_FILE, json.dumps(lease))
+        repo.sync()
+        trace = kmem_updater.PublicationTrace(self.runtime, "PRIMARY", repo.sha("HEAD"))
+        trace.checkpoint("UTC_CHECK", "HOST_CLOCK_UNVERIFIED")
+        waits = []
+
+        def wait(seconds):
+            waits.append(seconds)
+            self.assertEqual(repo.read_json("origin/main", LEASE_FILE), lease)
+            clock[0] += timedelta(seconds=seconds)
+
+        coordinator = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: clock[0], sleep_fn=wait)
+        self.assertEqual(coordinator.run_once(), 0)
+        self.assertEqual(len(waits), 1)
+        self.assertLessEqual(waits[0], 2)
+        released = repo.read_json("origin/main", LEASE_FILE)
+        self.assertEqual(released["state"], "RELEASED")
+        self.assertNotEqual(released["leaseId"], lease["leaseId"])
+        self.assertGreaterEqual(parse_utc(released["acquiredUtc"]), FIXED_NOW)
+        message = run_git(self.primary, "log", "-1", "--format=%B").stdout
+        self.assertIn(f"KMEM-Previous-Attempt: lease={trace.lease_sha} stage=UTC_CHECK outcome=HOST_CLOCK_UNVERIFIED", message)
+        self.assertFalse(trace.path.exists())
+
+    def test_primary_cannot_reclaim_a_live_lease_or_race_a_replacement(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        clock = [FIXED_NOW - timedelta(minutes=10)]
+        lease = active_lease("PRIMARY", repo.sha("HEAD"), FIXED_NOW - timedelta(minutes=20))
+        self.push_writer_change(LEASE_FILE, json.dumps(lease))
+        repo.sync()
+        replacement = active_lease("BACKUP", repo.sha("HEAD"), FIXED_NOW)
+
+        def replace(seconds):
+            clock[0] += timedelta(seconds=seconds)
+            self.push_writer_change(LEASE_FILE, json.dumps(replacement))
+
+        wait = mock.Mock(side_effect=replace)
+        coordinator = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: clock[0], sleep_fn=wait)
+        with mock.patch.object(coordinator, "_run_generator") as generate:
+            self.assertEqual(coordinator.run_once(), 0)
+            wait.assert_not_called()
+            clock[0] = FIXED_NOW - timedelta(seconds=1)
+            self.assertEqual(coordinator.run_once(), 0)
+            wait.assert_called_once()
+            generate.assert_not_called()
+        self.assertEqual(repo.read_json("origin/main", LEASE_FILE), replacement)
+
+    def test_retry_resends_exact_final_commit_once_without_repeat_generation(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+        original_push = ScratchClone.push_main
+        attempts = []
+
+        def fail_once(scratch):
+            attempts.append(scratch.sha())
+            if len(attempts) == 1:
+                return False
+            return original_push(scratch)
+
+        with mock.patch.object(ScratchClone, "push_main", new=fail_once), mock.patch.object(
+            owner, "_run_generator", wraps=owner._run_generator,
+        ) as generate:
+            self.assertTrue(owner.publish_owned_cycle(ownership, FIXED_NOW))
+        generate.assert_called_once()
+        self.assertEqual(attempts, [repo.sha("HEAD")] * 2)
+        self.assertEqual(repo.read_json("HEAD", LEASE_FILE)["state"], "RELEASED")
+        self.assertEqual(repo.read_json("HEAD", STATUS_FILE)["updateStatus"], "OK")
+
+    def test_lost_final_acknowledgement_is_success_without_duplicate_push(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+        original_push = ownership.scratch.push_main
+
+        def lost_ack():
+            self.assertTrue(original_push())
+            return False
+
+        with mock.patch.object(ownership.scratch, "push_main", side_effect=lost_ack) as push:
+            self.assertTrue(owner.publish_owned_cycle(ownership, FIXED_NOW))
+        push.assert_called_once()
+        self.assertEqual(repo.read_json("HEAD", LEASE_FILE)["state"], "RELEASED")
+
+    def test_lost_acknowledgement_after_another_update_keeps_the_descendant(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+        original_push = ownership.scratch.push_main
+
+        def push_with_descendant():
+            self.assertTrue(original_push())
+            GitRepository(self.writer).sync()
+            self.push_writer_change(WEATHER_FILE, '{"newer":true}')
+            return False
+
+        with mock.patch.object(ownership.scratch, "push_main", side_effect=push_with_descendant) as push:
+            self.assertTrue(owner.publish_owned_cycle(ownership, FIXED_NOW))
+        push.assert_called_once()
+        self.assertEqual(repo.read_json("HEAD", WEATHER_FILE), {"newer": True})
+
+    def test_changed_expiry_on_same_lease_id_cannot_authorize_a_second_push(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+        changed = {**ownership.lease, "expiresUtc": format_utc(FIXED_NOW + timedelta(minutes=5))}
+
+        def replace_lease():
+            GitRepository(self.writer).sync()
+            self.push_writer_change(LEASE_FILE, json.dumps(changed))
+            return False
+
+        with mock.patch.object(ScratchClone, "push_main", side_effect=replace_lease) as push, mock.patch.object(
+            owner, "_run_generator", wraps=owner._run_generator,
+        ) as generate:
+            with self.assertRaises(GitSafetyError) as error:
+                owner.publish_owned_cycle(ownership, FIXED_NOW)
+        self.assertEqual(error.exception.code, "FINAL_PUSH_REJECTED")
+        generate.assert_called_once()
+        push.assert_called_once()
+        self.assertEqual(repo.read_json("origin/main", LEASE_FILE), changed)
+        self.assertEqual(repo.read_json("origin/main", WEATHER_FILE), {})
+
+    def test_uncertain_or_out_of_budget_publication_is_never_sent_again(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+        repo.fetch()
+        for code in ("FETCH_FAILED", "PUSH_BUDGET_EXHAUSTED"):
+            with self.subTest(code=code), mock.patch.object(repo, "fetch") as fetch, mock.patch.object(
+                ownership.scratch, "push_main", return_value=False,
+            ) as push:
+                if code == "FETCH_FAILED":
+                    fetch.side_effect = GitSafetyError(code, "unavailable")
+                else:
+                    owner.cycle_started_monotonic = time.monotonic() - WORKER_TIMEOUT_SECONDS + 1
+                with self.assertRaises(GitSafetyError) as raised:
+                    owner._push_publication(ownership, ownership.lease_sha, "f" * 40, 1)
+                self.assertEqual(raised.exception.code, code)
+                push.assert_called_once()
+
+    def test_expiry_after_failed_push_stops_before_second_generation_or_push(self):
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        clock = [FIXED_NOW]
+        owner = UpdaterCoordinator(repo, "PRIMARY", self.runtime, now_fn=lambda: clock[0])
+        ownership = owner.acquire_lease()
+        self.addCleanup(ownership.scratch.close)
+
+        def expire():
+            clock[0] += timedelta(minutes=LEASE_MINUTES)
+            return False
+
+        with mock.patch.object(ScratchClone, "push_main", side_effect=expire) as push, mock.patch.object(
+            owner, "_run_generator", wraps=owner._run_generator,
+        ) as generate:
+            with self.assertRaises(GitSafetyError) as error:
+                owner.publish_owned_cycle(ownership, FIXED_NOW)
+        self.assertEqual(error.exception.code, "LEASE_EXPIRED")
+        generate.assert_called_once()
+        push.assert_called_once()
+        self.assertEqual(repo.sha("origin/main"), ownership.lease_sha)
+
     def test_rejected_final_push_retries_without_loading_scratch_commit_in_production_repo(self):
         repo = GitRepository(self.primary, fetch_attempts=1)
         coordinator = UpdaterCoordinator(
@@ -1398,10 +1568,16 @@ class RemoteLeaseTests(GitFixture):
         ownership = coordinator.acquire_lease()
         self.assertIsNotNone(ownership)
         try:
-            with mock.patch("updater_git.ScratchClone.push_main", return_value=False):
+            with mock.patch("updater_git.ScratchClone.push_main", return_value=False) as push, mock.patch.object(
+                coordinator, "_run_generator", wraps=coordinator._run_generator,
+            ) as generate:
                 with self.assertRaises(GitSafetyError) as raised:
                     coordinator.publish_owned_cycle(ownership, FIXED_NOW)
             self.assertEqual(raised.exception.code, "FINAL_PUSH_REJECTED")
+            trace = kmem_updater.PublicationTrace(self.runtime, "PRIMARY", ownership.lease_sha)
+            self.assertIn("stage=PUSH outcome=FINAL_PUSH_REJECTED", trace.previous)
+            self.assertEqual(push.call_count, 2)
+            generate.assert_called_once()
             self.assertEqual(repo.status_lines(), [])
         finally:
             ownership.scratch.close()
@@ -1601,6 +1777,29 @@ class BwcActiveOwnerLifecycleTests(GitFixture):
 
 
 class HeartbeatAndRoleTests(unittest.TestCase):
+    def test_publication_trace_is_optional_role_local_and_filters_untrusted_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def trace(role="PRIMARY"):
+                return kmem_updater.PublicationTrace(Path(directory) / "runtime", role, "a" * 40)
+
+            marker = trace()
+            with mock.patch.object(kmem_updater, "atomic_write_json", side_effect=OSError()):
+                marker.checkpoint("GENERATION")
+            self.assertEqual(trace().previous, "")
+            marker.checkpoint("GENERATION")
+            self.assertIn("stage=GENERATION outcome=UNCONFIRMED", trace().previous)
+            self.assertEqual(trace("BACKUP").previous, "")
+            marker.checkpoint("PUSH", "sensitive exception details")
+            self.assertIn("outcome=OTHER", trace().previous)
+            self.assertNotIn("sensitive", marker.path.read_text())
+            for data in ("bad JSON", "X" * 513, json.dumps({
+                "lease": "a" * 12, "stage": "PUSH\nprivate information", "outcome": "OTHER",
+            })):
+                marker.path.write_text(data)
+                self.assertEqual(trace().previous, "")
+            marker.finish()
+            self.assertFalse(marker.path.exists())
+
     def status(self, age_minutes, role="PRIMARY", **extra):
         value = {
             "activeRole": role,
