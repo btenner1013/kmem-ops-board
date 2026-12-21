@@ -88,10 +88,11 @@ test('COPY TEXT preserves every displayed line and offers selectable fallback', 
     const toggle = nodes.find(n => n.textContent === 'DECODE');
     const fallback = nodes.find(n => n.tagName === 'textarea');
     const status = nodes.find(n => n.attributes.role === 'status');
-    const shown = nodes.find(n => n.className === 'aviation-lookup-message-text').textContent;
-    assert.match(shown, /Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
+    assert.equal(nodes.some(n => n.className === 'aviation-lookup-message-text'), false);
     assert.equal(copy.hidden, true);
     await toggle.handlers.click();
+    const shown = flatten(container).find(n => n.className === 'aviation-lookup-message-text').textContent;
+    assert.match(shown, /Low-level wind shear: Wind from 180° true at 40 kt at 2,000 ft AGL/);
     assert.equal(copy.hidden, false);
     assert.match(shown, /Surface wind: from S \(180° true\) at 8 kt/);
     assert.doesNotMatch(shown, /[↓↙←↖↑↗→↘]|wind arrows/i);
@@ -159,6 +160,7 @@ test('decoded TAF and METAR mark gusts, squalls and LLWS without changing raw or
       { product: 'TAF', station: 'KMEM', timestamp, raw: taf },
       { product: 'METAR', station: 'KMEM', timestamp, raw: metar },
     ]);
+    for (const toggle of flatten(container).filter(n => n.textContent === 'DECODE')) await toggle.handlers.click();
     const nodes = flatten(container);
     assert.deepEqual(nodes.filter(n => n.className === 'aviation-lookup-raw').map(n => n.textContent), [taf, metar]);
     const forecast = markup(nodes.find(n => n.className === 'aviation-lookup-message-text'));
@@ -171,7 +173,6 @@ test('decoded TAF and METAR mark gusts, squalls and LLWS without changing raw or
     const squalls = nodes.find(n => n.tagName === 'dd' && markup(n).includes('squalls'));
     assert.ok(markup(surface).includes(`${icon} gusting 21 kt`));
     assert.ok(markup(squalls).includes(`${icon} squalls`));
-    await nodes.find(n => n.textContent === 'DECODE').handlers.click();
     await nodes.find(n => n.textContent === 'COPY TEXT').handlers.click();
     assert.equal(copied, formatDecodedTafText(decode(taf)));
   } finally {

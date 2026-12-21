@@ -222,7 +222,7 @@ body.aviation-lookup-open{overflow:hidden!important}
   max-width:100%;
   min-width:0;
   display:grid;
-  grid-template-columns:repeat(4,minmax(max-content,1fr));
+  grid-template-columns:repeat(3,minmax(max-content,1fr));
   gap:5px;
 }
 
@@ -276,13 +276,66 @@ body.aviation-lookup-open{overflow:hidden!important}
   outline-offset:2px;
 }
 
+.aviation-lookup-feedback{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  border-bottom:1px solid rgba(255,255,255,.12);
+}
+
+.aviation-lookup-filters:not([hidden]){
+  display:flex;
+  gap:14px;
+  padding:0 12px;
+}
+
+.aviation-lookup-filters label{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-height:42px;
+  cursor:pointer;
+  color:#cbd4d0;
+  font:900 .76rem Arial,sans-serif;
+  letter-spacing:.04em;
+}
+
+.aviation-lookup-filters input{
+  appearance:none;
+  margin:0;
+  width:32px;
+  height:18px;
+  box-sizing:border-box;
+  padding:2px;
+  border:1px solid #84928c;
+  border-radius:10px;
+  background:#28332e;
+  cursor:pointer;
+}
+
+.aviation-lookup-filters input::before{
+  content:"";
+  display:block;
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  background:#cbd4d0;
+}
+
+.aviation-lookup-filters input:checked{background:var(--ops-green,#00ff88);border-color:transparent}
+.aviation-lookup-filters input:checked::before{background:#04130c;transform:translateX(14px)}
+.aviation-lookup-filters input:focus-visible{outline:2px solid white;outline-offset:3px}
+.aviation-lookup-filters label:has(:checked){color:var(--ops-green,#00ff88)}
+.aviation-lookup-filters label:has(:disabled),.aviation-lookup-filters input:disabled{cursor:default}
+.aviation-lookup-filters:not([hidden]) + .aviation-lookup-status{margin-left:auto;min-height:0;align-items:center}
+.aviation-lookup-panel:has(.aviation-lookup-filters:not([hidden])) .aviation-lookup-results{min-height:0}
+
 .aviation-lookup-status{
   display:flex;
   align-items:baseline;
   gap:10px;
   min-height:38px;
   padding:9px 12px;
-  border-bottom:1px solid rgba(255,255,255,.12);
   color:#cbd4d0;
   font-size:.78rem;
   line-height:1.35;
@@ -395,6 +448,7 @@ body.aviation-lookup-open{overflow:hidden!important}
 }
 
 .aviation-lookup-result:last-child{margin-bottom:0}
+.aviation-lookup-report-group:not([hidden]):not(:empty) + .aviation-lookup-report-group:not(:empty){margin-top:9px}
 .aviation-lookup-result-last-reported{border-left-color:var(--warning,#ffcc00)}
 .aviation-lookup-result-last-reported .aviation-lookup-result-meta strong{color:var(--warning,#ffcc00)}
 .aviation-lookup-last-reported-warning{
@@ -514,7 +568,11 @@ body.aviation-lookup-open{overflow:hidden!important}
     gap:8px;
     padding:9px 10px;
   }
-  .aviation-lookup-products{grid-template-columns:repeat(2,minmax(max-content,1fr))}
+  .aviation-lookup-products{grid-template-columns:auto 1fr 1fr}
+  .aviation-lookup-product{padding-inline:5px;font-size:clamp(.65rem,3vw,.78rem)}
+  .aviation-lookup-filters:not([hidden]){padding:0 10px;gap:12px}
+  .aviation-lookup-filters:not([hidden]) + .aviation-lookup-status{align-items:flex-end;text-align:right;font-size:.71rem}
+  .aviation-lookup-report-group .aviation-lookup-decode-toggle{min-height:36px}
   .aviation-lookup-status{align-items:flex-start;flex-direction:column;gap:3px;padding:8px 10px}
   .aviation-lookup-results{padding:8px 10px 12px}
   .aviation-lookup-external-reference{align-items:flex-start;flex-direction:column;gap:3px}
@@ -528,6 +586,26 @@ body.aviation-lookup-open{overflow:hidden!important}
 
 @media (max-width:480px){
   .aviation-lookup-panel-meteogram .aviation-lookup-results{padding:4px 5px 8px}
+}
+
+@media (max-width:360px){
+  .aviation-lookup-title{font-size:.86rem}
+  .aviation-lookup-report-group .aviation-lookup-decoded-section dl{grid-template-columns:minmax(0,.8fr) minmax(0,1fr);overflow-wrap:anywhere}
+}
+
+@media (max-width:768px) and (max-height:520px) and (orientation:landscape){
+  .aviation-lookup-header{padding:4px 9px}
+  .aviation-lookup-form{
+    grid-template-areas:"products products products" "station range submit";
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr) max-content;
+    gap:5px 9px;
+    padding:5px 9px;
+  }
+  .aviation-lookup-product,.aviation-lookup-submit,.aviation-lookup-input,.aviation-lookup-select{min-height:30px;padding:4px 7px}
+  .aviation-lookup-feedback{flex-wrap:nowrap}
+  .aviation-lookup-filters label{min-height:36px}
+  .aviation-lookup-status{padding-block:4px}
+  .aviation-lookup-results{min-height:0}
 }
 
 @media (min-width:769px) and (max-width:1050px){
@@ -618,6 +696,7 @@ body.aviation-lookup-open{overflow:hidden!important}
   body.aviation-lookup-printing .aviation-lookup-title{color:#000!important;font-size:16pt!important}
   body.aviation-lookup-printing .aviation-lookup-header-actions,
   body.aviation-lookup-printing .aviation-lookup-form,
+  body.aviation-lookup-printing .aviation-lookup-feedback,
   body.aviation-lookup-printing .aviation-lookup-status,
   body.aviation-lookup-printing .aviation-lookup-copy-fallback,
   body.aviation-lookup-printing .aviation-lookup-result-controls{display:none!important}

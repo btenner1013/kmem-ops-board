@@ -1309,8 +1309,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
         <span class="aviation-lookup-label">PRODUCT</span>
         <div class="aviation-lookup-products" aria-label="Weather product selector">
           <button class="aviation-lookup-product aviation-lookup-product-active" type="button" data-aviation-product="ATIS" aria-pressed="true">ATIS</button>
-          <button class="aviation-lookup-product" type="button" data-aviation-product="METAR" aria-pressed="false">METAR</button>
-          <button class="aviation-lookup-product" type="button" data-aviation-product="TAF" aria-pressed="false">TAF</button>
+          <button class="aviation-lookup-product" type="button" data-aviation-product="REPORTS" aria-pressed="false">METAR / TAF</button>
           <button class="aviation-lookup-product" type="button" data-aviation-product="METEOGRAM" aria-pressed="false" aria-label="Aviation meteogram weather history" title="Aviation meteogram weather history">METEOGRAM</button>
         </div>
       </div>
@@ -1335,8 +1334,14 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
 
     <section id="aviationWeatherLookupPrintSummary" class="aviation-lookup-print-summary" aria-label="Printed lookup summary"></section>
 
-    <div id="aviationWeatherLookupStatus" class="aviation-lookup-status" role="status" aria-live="polite">
-      <strong>READY</strong>
+    <div class="aviation-lookup-feedback">
+      <div id="aviationWeatherLookupFilters" class="aviation-lookup-filters" role="group" aria-label="Reports to show" hidden>
+        <label><input type="checkbox" role="switch" data-aviation-report="METAR" checked>METAR</label>
+        <label><input type="checkbox" role="switch" data-aviation-report="TAF" checked>TAF</label>
+      </div>
+      <div id="aviationWeatherLookupStatus" class="aviation-lookup-status" role="status" aria-live="polite">
+        <strong>READY</strong>
+      </div>
     </div>
     <div id="aviationWeatherLookupResults" class="aviation-lookup-results" aria-live="polite"></div>
   </section>

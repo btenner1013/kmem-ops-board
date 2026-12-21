@@ -423,8 +423,13 @@ test("external reference renders a user-clicked safe link with its warning immed
 });
 
 test("the product and range selectors contain every requested choice", () => {
-  for (const product of ["ATIS", "METAR", "TAF", "METEOGRAM"]) {
+  for (const product of ["ATIS", "REPORTS", "METEOGRAM"]) {
     assert.match(indexHtml, new RegExp(`data-aviation-product="${product}"`));
+  }
+  assert.match(indexHtml, /data-aviation-product="REPORTS"[^>]*>METAR \/ TAF<\/button>/);
+  assert.doesNotMatch(indexHtml, /data-aviation-product="(?:METAR|TAF)"/);
+  for (const name of ["METAR", "TAF"]) {
+    assert.ok(indexHtml.includes('role="switch" data-aviation-report="' + name + '" checked'));
   }
   for (const [value, label] of [
     ["recent", "Most recent"],
@@ -449,7 +454,7 @@ test("METEOGRAM keeps its full intrinsic-width label without shortening or ellip
   assert.doesNotMatch(indexHtml, /aviation-lookup-product-(?:long|short)/);
   assert.match(
     lookupCss,
-    /\.aviation-lookup-products\{[\s\S]*?grid-template-columns:repeat\(4,minmax\(max-content,1fr\)\)/,
+    /\.aviation-lookup-products\{[\s\S]*?grid-template-columns:repeat\(3,minmax\(max-content,1fr\)\)/,
   );
   assert.match(
     lookupCss,
@@ -603,7 +608,7 @@ test("lookup styling is fixed, internally scrollable, and responsive", () => {
   );
   assert.match(
     lookupCss,
-    /@media \(max-width:768px\)\{[\s\S]*?grid-template-areas:\s*"products products"\s*"station range"\s*"submit submit";[\s\S]*?grid-template-columns:1fr 1fr;[\s\S]*?\.aviation-lookup-products\{grid-template-columns:repeat\(2,minmax\(max-content,1fr\)\)\}/,
+    /@media \(max-width:768px\)\{[\s\S]*?grid-template-areas:\s*"products products"\s*"station range"\s*"submit submit";[\s\S]*?grid-template-columns:1fr 1fr;[\s\S]*?\.aviation-lookup-products\{grid-template-columns:auto 1fr 1fr\}/,
   );
   assert.match(lookupCss, /@media \(min-width:769px\) and \(max-width:950px\) and \(max-height:520px\) and \(orientation:landscape\)/);
   assert.match(lookupCss, /@media \(max-width:768px\)\{[\s\S]*?\.aviation-lookup-panel\{\s*width:100%;/);

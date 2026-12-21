@@ -14,6 +14,7 @@ const IEM_METAR_URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
 const IEM_API_URL = "https://mesonet.agron.iastate.edu";
 const ATIS_INFO_URL = "https://atis.info/api";
 const ATIS_CURRENT_LIMIT_MINUTES = 60;
+const NWS_METAR_MAX_AGE_MINUTES = 90;
 const ATIS_HISTORY_SCHEMA_VERSION = 1;
 const TAF_CURRENT_SCHEMA_VERSION = 1;
 const TAF_CURRENT_SOURCE_POLICY = "NOAA_AWC_COMPLETE_CURRENT_CACHE";
@@ -31,7 +32,7 @@ const STATION_TIMEZONE_OVERRIDES = Object.freeze({
   KMIA: "America/New_York", KORD: "America/Chicago", KMDW: "America/Chicago",
   KDFW: "America/Chicago", KIAH: "America/Chicago", KDEN: "America/Denver",
   KPHX: "America/Phoenix", KLAX: "America/Los_Angeles", KSFO: "America/Los_Angeles",
-  KSEA: "America/Los_Angeles", KPDX: "America/Los_Angeles", PANC: "America/Anchorage",
+  KSEA: "America/Los_Angeles", KTCM: "America/Los_Angeles", KPDX: "America/Los_Angeles", PANC: "America/Anchorage",
   PHNL: "Pacific/Honolulu", CYYZ: "America/Toronto", CYUL: "America/Toronto",
   CYVR: "America/Vancouver", CYYC: "America/Edmonton", CYWG: "America/Winnipeg",
   YSSY: "Australia/Sydney", YMML: "Australia/Melbourne", YBBN: "Australia/Brisbane",
@@ -545,6 +546,11 @@ export function filterAndSortReports(reports, hours, now = new Date()) {
     .sort((a, b) => {
       const timeOrder = Date.parse(b.timestamp) - Date.parse(a.timestamp);
       if (timeOrder) return timeOrder;
+      if (hours === null && /^(METAR|SPECI)$/.test(a.product) && /^(METAR|SPECI)$/.test(b.product)) {
+        const rank = (report) => (/\bCOR\b/i.test(splitMetarSections(report.raw).observationRaw) ? 2 : 0)
+          + (report.product === "SPECI" ? 1 : 0);
+        return rank(b) - rank(a);
+      }
       if (String(a.product || "").toUpperCase() === "TAF" && String(b.product || "").toUpperCase() === "TAF") {
         const variantRank = (report) => ({ COR: 2, AMD: 1 }[String(report.variant || "").toUpperCase()] || 0);
         const variantOrder = variantRank(b) - variantRank(a);
@@ -596,9 +602,12 @@ function parseCsvRows(text) {
   return rows.filter((entry) => entry.some((value) => String(value).trim()));
 }
 
+function metarHeader(raw) {
+  return normalizedRaw(raw).toUpperCase().match(/^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?([A-Z]{4})\s+(\d{6})Z\b/);
+}
+
 function metarStation(raw) {
-  const match = normalizedRaw(raw).match(/^(?:(?:METAR|SPECI)\s+)?([A-Z]{4})\s+\d{6}Z\b/i);
-  return match ? match[1].toUpperCase() : "";
+  return metarHeader(raw)?.[1] || "";
 }
 
 function metarProduct(raw) {
@@ -1203,11 +1212,11 @@ async function fetchText(fetchImpl, url, signal) {
   return response.text();
 }
 
-async function fetchJson(fetchImpl, url, signal) {
+async function fetchJson(fetchImpl, url, signal, accept = "application/ld+json,application/geo+json,application/json") {
   const response = await fetchImpl(url, {
     cache: "no-store",
     signal,
-    headers: { Accept: "application/ld+json,application/geo+json,application/json" },
+    headers: { Accept: accept },
   });
   if (!response?.ok) throw new Error(`HTTP ${response?.status || "ERROR"}`);
   return response.json();
@@ -1234,26 +1243,74 @@ function archiveAvailabilityDetail(archiveStartedZ) {
   return `LOCAL D-ATIS ARCHIVE — AVAILABLE SINCE ${day} ${month} ${date.getUTCFullYear()} ${time}`;
 }
 
-async function fetchMetarCandidates({ station, hours, now, fetchImpl, baseUrl, signal }) {
+async function fetchNwsMetar({ station, now, fetchImpl, signal }) {
+  const stationUrl = `https://api.weather.gov/stations/${station}`;
+  const payload = await fetchJson(fetchImpl, `${stationUrl}/observations/latest`, signal, "application/geo+json");
+  const { stationId, station: stationLink, rawMessage, timestamp } = payload?.properties || {};
+  if ((!stationId && !stationLink) || (stationId != null && stationId !== station)
+    || (stationLink != null && stationLink !== stationUrl) || typeof rawMessage !== "string") return [];
+  if (typeof timestamp !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.0+)?(?:Z|\+00:00)$/.test(timestamp)) return [];
+  const observed = asDate(timestamp);
+  if (!observed || observed > now || now - observed > NWS_METAR_MAX_AGE_MINUTES * 60000) return [];
+  const iso = observed.toISOString();
+  const raw = rawMessage.trim();
+  const header = metarHeader(raw);
+  if (iso.slice(0, 19) !== timestamp.slice(0, 19) || header?.[1] !== station
+    || header[2] !== iso.slice(8, 10) + iso.slice(11, 16).replace(":", "")) return [];
+
+  // Do not infer a report from the API's individual measurements, remarks
+  // or trend forecast when the raw observation itself is missing.
+  const body = splitMetarSections(raw).observationRaw.slice(header[0].length).trim().replace(/=$/, "");
+  if (!body || /\bNIL\b/i.test(body)) return [];
+  const conditions = decodeConditionTokens(body.split(/\s+/));
+  if ([conditions.winds, conditions.visibility, conditions.sky, conditions.pressure]
+    .filter((group) => group.length).length < 2) return [];
+  return [{ product: metarProduct(raw), station, timestamp: iso, raw, source: "NOAA National Weather Service" }];
+}
+
+// Show one validated result while the other provider is pending. Keep
+// both sources in the final comparison, regardless of arrival order.
+function settleLookupProviders(tasks, now, signal, onCurrent) {
+  if (typeof onCurrent !== "function") return Promise.allSettled(tasks);
+  let previewed = false;
+  return Promise.allSettled(tasks.map(async (task) => {
+    const provider = await task;
+    if (!previewed && !signal?.aborted) {
+      const [winner] = filterAndSortReports(provider.reports, null, now);
+      if (winner) {
+        previewed = true;
+        try { onCurrent(winner); } catch { /* A rendering failure must not discard a valid source. */ }
+      }
+    }
+    return provider;
+  }));
+}
+
+async function fetchMetarCandidates({ station, hours, now, fetchImpl, baseUrl, signal, useNwsMetar, onCurrentMetar }) {
   const tasks = [
-    fetchText(fetchImpl, buildIemMetarUrl(station, hours, now), signal)
-      .then((text) => parseIemMetarCsv(text, station)),
+    fetchText(fetchImpl, buildIemMetarUrl(station, hours ?? 6, now), signal)
+      .then((text) => ({ reports: parseIemMetarCsv(text, station) })),
   ];
 
+  const useNws = useNwsMetar === true && hours === null && station !== "KMEM" && /^K[A-Z]{3}$/.test(station);
   if (station === "KMEM") {
     tasks.push(
       fetchJson(fetchImpl, operationalWeatherUrl(baseUrl, now), signal)
         .then((data) => {
           const report = reportFromOperationalMetar(data, station);
-          return report ? [report] : [];
+          return { reports: report ? [report] : [] };
         }),
     );
+  } else if (useNws) {
+    tasks.push(fetchNwsMetar({ station, now, fetchImpl, signal }).then((reports) => ({ reports })));
   }
 
-  const settled = await Promise.allSettled(tasks);
-  const reports = settled.flatMap((item) => item.status === "fulfilled" ? item.value : []);
-  const failures = settled.filter((item) => item.status === "rejected").length;
-  if (!reports.length && failures === settled.length) throw new Error("All METAR sources failed");
+  const settled = await settleLookupProviders(tasks, now, signal, hours === null ? onCurrentMetar : null);
+  if (settled.every((item) => item.status === "rejected")) throw new Error("All METAR sources failed");
+  const reports = settled.flatMap((item) => item.status === "fulfilled" ? item.value.reports : []);
+  // An optional NWS miss is normal at some airports. Keep a healthy IEM result quiet.
+  const failures = useNws && settled[0].status === "fulfilled" ? 0
+    : settled.filter((item) => item.status === "rejected").length;
   return { reports, failures };
 }
 
@@ -1279,26 +1336,34 @@ async function fetchTafCandidates({ station, hours, now, fetchImpl, signal }) {
     .filter((item) => item.parsedTime && item.parsedTime.getTime() <= nowDate.getTime())
     .sort((a, b) => b.parsedTime.getTime() - a.parsedTime.getTime());
 
-  const filtered = hours === null
+  const selected = hours === null
     ? candidates
     : candidates.filter((item) => item.parsedTime.getTime() >= nowDate.getTime() - hours * 60 * 60 * 1000);
-  const selected = filtered;
   if (!selected.length) return { reports: [], failures: 0, historyAvailable: candidates.length > 0 };
 
   const reports = [];
   let failures = 0;
   let attempted = 0;
-  for (let indexOffset = 0; indexOffset < selected.length; indexOffset += 6) {
-    const batch = selected.slice(indexOffset, indexOffset + 6);
+  while (attempted < selected.length && !signal?.aborted) {
+    // For a current lookup, finish all ties (including COR/AMD) at the newest
+    // usable issue time without requesting older products. History still
+    // loads every selected issuance in batches of at most six.
+    const issued = selected[attempted].parsedTime.getTime();
+    let end = attempted + 1;
+    while (end < selected.length && end < attempted + 6
+      && (hours !== null || selected[end].parsedTime.getTime() === issued)) end += 1;
+    const batch = selected.slice(attempted, end);
     const batchResults = await Promise.allSettled(batch.map(async (item) => {
       const detailUrl = new URL(String(item.text_href || ""), IEM_API_URL).toString();
       const detail = await fetchText(fetchImpl, detailUrl, signal);
       return parseNwsTafProduct(detail, item, station);
     }));
-    attempted += batchResults.length;
-    failures += batchResults.filter((item) => item.status === "rejected").length;
-    reports.push(...batchResults.flatMap((item) => item.status === "fulfilled" && item.value ? [item.value] : []));
-    if (hours === null && reports.length) break;
+    attempted = end;
+    for (const item of batchResults) {
+      if (item.status === "rejected") failures += 1;
+      else if (item.value && (hours !== null || currentTafReportActive(item.value, nowDate))) reports.push(item.value);
+    }
+    if (hours === null && reports.length && selected[end]?.parsedTime.getTime() !== issued) break;
   }
   if (!reports.length && failures === attempted) throw new Error("All TAF detail requests failed");
   return { reports, failures, historyAvailable: candidates.length > 0 };
@@ -1377,14 +1442,10 @@ function currentTafReportActive(report, now) {
   );
 }
 
-async function fetchCurrentTafCandidates(args, currentTafProvider) {
+async function fetchCurrentTafCandidates(args, currentTafProvider, onCurrentTaf) {
   const tasks = [
     fetchTafCandidates({ ...args, hours: null })
-      .then((value) => ({
-        kind: "IEM",
-        ...value,
-        reports: value.reports.filter((report) => currentTafReportActive(report, args.now)),
-      })),
+      .then((value) => ({ kind: "IEM", ...value })),
   ];
   if (typeof currentTafProvider === "function") {
     tasks.push(Promise.resolve().then(async () => {
@@ -1398,7 +1459,7 @@ async function fetchCurrentTafCandidates(args, currentTafProvider) {
     }));
   }
 
-  const settled = await Promise.allSettled(tasks);
+  const settled = await settleLookupProviders(tasks, args.now, args.signal, onCurrentTaf);
   if (settled.every((item) => item.status === "rejected")) throw new Error("All current TAF sources failed");
   const fulfilled = settled.flatMap((item) => item.status === "fulfilled" ? [item.value] : []);
   return {
@@ -1504,6 +1565,9 @@ export async function lookupAviationWeather({
   now = new Date(),
   fetchImpl = fetch,
   currentTafProvider = null,
+  onCurrentTaf = null,
+  useNwsMetar = false,
+  onCurrentMetar = null,
   baseUrl = "http://localhost/",
   signal,
 } = {}) {
@@ -1569,11 +1633,13 @@ export async function lookupAviationWeather({
     if (product === "METAR") {
       const response = await fetchMetarCandidates({
         station,
-        hours: hours === null ? 6 : hours,
+        hours,
         now: nowDate,
         fetchImpl,
         baseUrl,
         signal,
+        useNwsMetar,
+        onCurrentMetar,
       });
       let reports = filterAndSortReports(response.reports, hours, nowDate);
       if (hours === null) reports = reports.slice(0, 1);
@@ -1586,7 +1652,7 @@ export async function lookupAviationWeather({
     }
 
     const response = hours === null
-      ? await fetchCurrentTafCandidates({ station, now: nowDate, fetchImpl, signal }, currentTafProvider)
+      ? await fetchCurrentTafCandidates({ station, now: nowDate, fetchImpl, signal }, currentTafProvider, onCurrentTaf)
       : await fetchTafCandidates({ station, hours, now: nowDate, fetchImpl, signal });
     let reports = filterAndSortReports(response.reports, hours, nowDate);
     if (hours === null) reports = reports.slice(0, 1);

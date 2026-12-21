@@ -223,6 +223,7 @@ function createLookupDom(clock) {
       return elements.get(id) || null;
     },
     querySelectorAll(selector) {
+      if (selector === "[data-aviation-report]") return reportSwitches;
       return selector === "[data-aviation-product]" ? productButtons : [];
     },
     addEventListener(type, listener) {
@@ -246,6 +247,7 @@ function createLookupDom(clock) {
     "aviationWeatherLookupRange",
     "aviationWeatherLookupSubmit",
     "aviationWeatherLookupStatus",
+    "aviationWeatherLookupFilters",
     "aviationWeatherLookupResults",
     "aviationWeatherLookupPrintSummary",
   ]) {
@@ -277,7 +279,13 @@ function createLookupDom(clock) {
     },
   });
 
-  const productButtons = ["ATIS", "METAR", "TAF", "METEOGRAM"].map((name) => {
+  const reportSwitches = ["METAR", "TAF"].map((name) => {
+    const input = new FakeElement("input", doc);
+    input.dataset.aviationReport = name;
+    input.checked = true;
+    return input;
+  });
+  const productButtons = ["ATIS", "REPORTS", "METEOGRAM"].map((name) => {
     const button = new FakeElement("button", doc);
     button.dataset.aviationProduct = name;
     return button;
@@ -295,7 +303,7 @@ function createLookupDom(clock) {
     },
     print() {},
   };
-  return { doc, elements, productButtons, overlay, stationInput, rangeSelect };
+  return { doc, elements, productButtons, reportSwitches, overlay, stationInput, rangeSelect };
 }
 
 let controllerModuleSequence = 0;
@@ -607,20 +615,20 @@ function renderedSolarGeometry(svg) {
     .map((match) => ({ type: match[1], timestamp: match[2], localDate: match[3], x: Number(match[4]) }));
 }
 
-test("meteogram is a fourth product inside the existing Aviation Weather Lookup modal", () => {
-  assert.match(indexHtml, /id="aviationWeatherLookupPanel"[\s\S]*data-aviation-product="ATIS"[\s\S]*data-aviation-product="METAR"[\s\S]*data-aviation-product="TAF"[\s\S]*data-aviation-product="METEOGRAM"/);
+test("meteogram remains beside the combined reports in the existing Aviation Weather Lookup modal", () => {
+  assert.match(indexHtml, /id="aviationWeatherLookupPanel"[\s\S]*data-aviation-product="ATIS"[\s\S]*data-aviation-product="REPORTS"[\s\S]*data-aviation-product="METEOGRAM"/);
   assert.match(indexHtml, /data-aviation-product="METEOGRAM"[^>]*aria-label="Aviation meteogram weather history"/);
   assert.match(indexHtml, /data-aviation-product="METEOGRAM"[^>]*>METEOGRAM<\/button>/);
   assert.doesNotMatch(indexHtml, /aviation-lookup-product-(?:long|short)|>METEO</);
   assert.doesNotMatch(indexHtml, /id="(?:weather|aviation)MeteogramOverlay"/i);
   assert.doesNotMatch(indexHtml, /id="(?:weather|aviation)MeteogramButton"/i);
   assert.equal((indexHtml.match(/aviationWeather\.id="aviationWeatherLookupButton"/g) || []).length, 1);
-  assert.match(indexHtml, /\[hazard,bwcHistory,aviationWeather,flightPlan,display,hostHealth\]/);
+  assert.match(indexHtml, /const appItems=\[adtcs,hazard,bwcHistory,aviationWeather,airfieldDriving,flightPlan,display,hostHealth,regulatoryLibrary\]/);
 });
 
 test("ATIS remains the default and meteogram selection widens only the shared panel", () => {
   assert.match(indexHtml, /data-aviation-product="ATIS"[^>]*aria-pressed="true"/);
-  assert.match(lookupJs, /const PRODUCT_NAMES = new Set\(\["ATIS", "METAR", "TAF", "METEOGRAM"\]\)/);
+  assert.match(lookupJs, /const PRODUCT_NAMES = new Set\(\["ATIS", "REPORTS", "METEOGRAM"\]\)/);
   assert.match(lookupJs, /panel\.classList\.toggle\("aviation-lookup-panel-meteogram", normalized === "METEOGRAM"\)/);
   assert.match(lookupJs, /function open\([\s\S]*setProduct\("ATIS"\)/);
   assert.match(lookupCss, /\.aviation-lookup-panel-meteogram\{[\s\S]*width:min\(1680px,calc\(100vw - 24px\)\)/);
@@ -784,6 +792,90 @@ test("predictive-pressure provider failure is nonfatal to the observed and TAF m
   controller.close();
 });
 
+test("TCM loads both reports in parallel, retains cards when switching, and prints only visible products", async () => {
+  const dom = createLookupDom(new FakeClock());
+  const { lookup, calls } = createDeferredLookupHarness();
+  const module = await loadLookupController({ doc: dom.doc, lookupAviationWeather: lookup });
+  const controller = module.initializeAviationWeatherLookup(dom.doc);
+  const [metar, taf] = dom.reportSwitches;
+  const print = dom.elements.get("aviationWeatherLookupPrint");
+  const filters = dom.elements.get("aviationWeatherLookupFilters");
+  assert.equal(filters.hidden, true);
+  controller.setProduct("REPORTS");
+  assert.equal(filters.hidden, false);
+  dom.stationInput.value = " tcm ";
+  const promise = controller.runLookup();
+  assert.equal(dom.stationInput.value, "KTCM");
+  assert.deepEqual(calls.map(({ options }) => [options.station, options.product, options.range]), [
+    ["KTCM", "METAR", "recent"], ["KTCM", "TAF", "recent"],
+  ]);
+  assert.equal(calls[0].options.useNwsMetar, true);
+  const [obs, forecast] = dom.elements.get("aviationWeatherLookupResults").children;
+  const tafReport = { product: "TAF", station: "KTCM", timestamp: "2026-12-21T21:10:00Z",
+    raw: "TAF KTCM 212110Z 2121/2303 19006KT 9999 SCT015 BKN200 QNH2973INS" };
+  const metarReport = { product: "METAR", station: "KTCM", timestamp: "2026-12-21T22:15:00Z",
+    raw: "KTCM 212215Z AUTO 09005KT 10SM SCT024 BKN033 05/01 A2977 RMK AO2 SLP087 $" };
+  calls[1].options.onCurrentTaf(tafReport);
+  const firstCard = forecast.firstChild;
+  assert.ok(firstCard);
+  assert.equal(obs.firstChild, null);
+  assert.equal(print.disabled, false);
+  calls[0].options.onCurrentMetar(metarReport);
+  metar.checked = false;
+  metar.dispatch("change");
+  assert.equal(obs.hidden, true);
+  assert.equal(taf.disabled, true);
+  print.dispatch("click");
+  assert.equal(dom.elements.get("aviationWeatherLookupPrintSummary").children[1].children[1].textContent, "TAF");
+  calls[0].task.resolve({ state: "success", reports: [metarReport] });
+  calls[1].task.resolve({ state: "success", reports: [tafReport] });
+  await promise;
+  assert.equal(obs.hidden, true);
+  assert.equal(forecast.firstChild, firstCard);
+  metar.checked = true;
+  metar.dispatch("change");
+  taf.checked = false;
+  taf.dispatch("change");
+  assert.equal(obs.hidden, false);
+  assert.equal(forecast.hidden, true);
+  assert.equal(calls.length, 2);
+  dom.rangeSelect.value = "24";
+  const history = controller.runLookup();
+  assert.equal(calls.length, 3, "no hidden TAF request for a new range");
+  assert.equal(calls[2].options.product, "METAR");
+  calls[2].task.resolve({ state: "success", reports: [metarReport] });
+  await history;
+  taf.checked = true;
+  taf.dispatch("change");
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].options.range, "24");
+  calls[3].task.resolve({ state: "empty", reports: [], headline: "NO REPORTS FOUND" });
+  await Promise.resolve();
+  assert.equal(print.disabled, false, "a missing TAF cannot suppress a valid METAR");
+  controller.close();
+});
+
+test("editing the station cancels both reports and ignores late previews and completions", async () => {
+  const dom = createLookupDom(new FakeClock());
+  const { lookup, calls } = createDeferredLookupHarness();
+  const module = await loadLookupController({ doc: dom.doc, lookupAviationWeather: lookup });
+  const controller = module.initializeAviationWeatherLookup(dom.doc);
+  controller.setProduct("REPORTS");
+  dom.stationInput.value = "TCM";
+  const promise = controller.runLookup();
+  dom.stationInput.value = "KMEM";
+  dom.stationInput.dispatch("input");
+  assert.ok(calls.every(({ options }) => options.signal.aborted));
+  assert.equal(dom.elements.get("aviationWeatherLookupSubmit").disabled, false);
+  calls[1].options.onCurrentTaf(successResponse("TAF").reports[0]);
+  calls[0].task.resolve(successResponse("METAR"));
+  calls[1].task.resolve(successResponse("TAF"));
+  await promise;
+  assert.equal(dom.elements.get("aviationWeatherLookupResults").children.length, 0);
+  assert.equal(dom.elements.get("aviationWeatherLookupPrint").disabled, true);
+  controller.close();
+});
+
 test("meteogram refresh timer is singular, replaceable, and cancelled by product change or close", async () => {
   const clock = new FakeClock();
   const lookupHarness = createDeferredLookupHarness();
@@ -817,7 +909,7 @@ test("meteogram refresh timer is singular, replaceable, and cancelled by product
   assert.deepEqual(clock.cleared, [firstTimer]);
   assert.equal(clock.activeIds().length, 1);
 
-  controller.setProduct("METAR");
+  controller.setProduct("REPORTS");
   assert.equal(clock.activeIds().length, 0);
   assert.deepEqual(clock.cleared, [firstTimer, replacementTimer]);
 
@@ -973,20 +1065,21 @@ test("switching away aborts meteogram work and time/unit control clicks do not r
   assert.equal(clock.activeIds().length, 0);
   const meteogramSignal = lookupHarness.calls[0].options.signal;
 
-  controller.setProduct("METAR");
+  controller.setProduct("REPORTS");
   const metarLookup = controller.runLookup();
   assert.equal(meteogramSignal.aborted, true);
   assert.equal(clock.activeIds().length, 0);
   lookupHarness.calls[0].task.resolve(successResponse("METAR"));
   lookupHarness.calls[1].task.resolve(successResponse("TAF"));
   lookupHarness.calls[2].task.resolve(successResponse("METAR"));
+  lookupHarness.calls[3].task.resolve(successResponse("TAF"));
   await Promise.all([meteogramLookup, metarLookup]);
   assert.equal(renderCount, 0, "superseded meteogram work cannot render after a product switch");
 
   controller.setProduct("METEOGRAM");
   const currentLookup = controller.runLookup();
-  lookupHarness.calls[3].task.resolve(successResponse("METAR"));
-  lookupHarness.calls[4].task.resolve(successResponse("TAF"));
+  lookupHarness.calls[4].task.resolve(successResponse("METAR"));
+  lookupHarness.calls[5].task.resolve(successResponse("TAF"));
   await currentLookup;
   assert.equal(renderCount, 1);
   const networkCount = lookupHarness.calls.length;
@@ -1361,9 +1454,9 @@ test("responsive layout keeps minimum chart width inside its own scroller", () =
   assert.match(meteogramCss, /\.aviation-meteogram-scroll\{[\s\S]*max-width:100%;[\s\S]*min-width:0;[\s\S]*overflow-x:auto/);
   assert.match(lookupCss, /\.aviation-lookup-panel-meteogram \.aviation-lookup-results\{[\s\S]*min-width:0/);
   assert.match(lookupCss, /\.aviation-lookup-form\{[\s\S]*grid-template-columns:minmax\(110px,135px\) minmax\(max-content,1fr\) minmax\(145px,180px\) max-content/);
-  assert.match(lookupCss, /\.aviation-lookup-products\{[\s\S]*grid-template-columns:repeat\(4,minmax\(max-content,1fr\)\)/);
+  assert.match(lookupCss, /\.aviation-lookup-products\{[\s\S]*grid-template-columns:repeat\(3,minmax\(max-content,1fr\)\)/);
   assert.match(lookupCss, /\.aviation-lookup-product\{[\s\S]*min-width:max-content;[\s\S]*white-space:nowrap/);
-  assert.match(lookupCss, /@media \(max-width:768px\)\{[\s\S]*\.aviation-lookup-products\{grid-template-columns:repeat\(2,minmax\(max-content,1fr\)\)/);
+  assert.match(lookupCss, /@media \(max-width:768px\)\{[\s\S]*\.aviation-lookup-products\{grid-template-columns:auto 1fr 1fr/);
   assert.match(lookupCss, /@media \(min-width:769px\) and \(max-width:1050px\)\{[\s\S]*grid-template-areas:[\s\S]*"station products"[\s\S]*"range submit"/);
   assert.match(lookupCss, /@media \(min-width:769px\) and \(max-width:950px\) and \(max-height:520px\) and \(orientation:landscape\)/);
   assert.match(meteogramCss, /@media \(max-width:768px\)\{[\s\S]*\.aviation-meteogram-toggle\{min-height:44px/);

@@ -46,6 +46,21 @@ const kvokCurrentTafRecord = (overrides = {}) => ({
   raw: kvokTaf.raw,
   ...overrides,
 });
+const ktcmNow = new Date("2026-12-21T23:06:15Z");
+const ktcmMetar = {
+  stationId: "KTCM", station: "https://api.weather.gov/stations/KTCM",
+  timestamp: "2026-12-21T22:15:00+00:00",
+  rawMessage: "KTCM 212215Z AUTO 09005KT 10SM SCT024 BKN033 05/01 A2977 RMK AO2 SLP087 $",
+};
+const ktcmCsv = (time, raw) => `station,valid,metar\nTCM,2026-12-21 ${time},${raw}`;
+const ktcmTaf = {
+  station: "KTCM", issueTime: "2026-12-21T21:10:00Z",
+  validTimeFrom: "2026-12-21T21:00:00Z", validTimeTo: "2026-12-23T03:00:00Z",
+  raw: "TAF KTCM 212110Z 2121/2303 19006KT 9999 SCT015 BKN200 QNH2973INS TEMPO 2121/2124 BKN015 BECMG 2209/2210 14005KT 3200 BR FEW220 QNH3003INS BECMG 2212/2213 18005KT 1600 BR SCT005 SCT200 QNH3015INS BECMG 2216/2217 20006KT 9999 NSW FEW200 QNH3017INS BECMG 2219/2220 20005KT 9999 FEW140 BKN200 QNH3022INS TX06/2122Z TNM06/2213Z",
+};
+const ktcmEntry = (id, issued = ktcmTaf.issueTime) => ({
+  station: "KTCM", product_id: id, utc_issued: issued, text_href: `/detail/${id}`,
+});
 const atisHistory = {
   schemaVersion: 1,
   station: "KMEM",
@@ -108,6 +123,7 @@ test("ICAO input is trimmed, uppercased, and validated", () => {
 
 test("station timezone resolution uses exact overrides and conservative country-prefix coverage", () => {
   assert.equal(resolveStationTimeZone("KMEM"), "America/Chicago");
+  assert.equal(resolveStationTimeZone("KTCM"), "America/Los_Angeles");
   assert.equal(resolveStationTimeZone("KVOK"), "America/Chicago");
   assert.equal(resolveStationTimeZone("KJFK"), "America/New_York");
   assert.equal(resolveStationTimeZone("EGLL"), "Europe/London");
@@ -117,6 +133,8 @@ test("station timezone resolution uses exact overrides and conservative country-
 });
 
 test("station-local formatting handles DST, standard time, and the prior local calendar date", () => {
+  assert.equal(formatStationLocalTime(ktcmTaf.issueTime, "KTCM"), "21 DEC 2026 1310L (UTC-8)");
+  assert.equal(formatStationLocalTime("2026-08-28T00:55:00Z", "KTCM"), "27 AUG 2026 1755L (UTC-7)");
   assert.equal(formatStationLocalTime("2026-08-28T00:55:00Z", "KVOK"), "27 AUG 2026 1955L (UTC-5)");
   assert.equal(formatStationLocalTime("2026-01-28T00:55:00Z", "KJFK"), "27 JAN 2026 1955L (UTC-5)");
   assert.equal(formatStationLocalTime("2026-08-28T00:55:00Z", "KJFK"), "27 AUG 2026 2055L (UTC-4)");
@@ -845,6 +863,150 @@ test("Most recent METAR selects the newest observation across archive and operat
   assert.equal(response.reports[0].source, "Iowa Environmental Mesonet");
 });
 
+test("opt-in KTCM NWS report is usable and decodable before IEM responds, with no retry after an IEM outage", async () => {
+  const previews = [];
+  const calls = [];
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const pending = lookupAviationWeather({
+    station: "ktcm", product: "METAR", now: ktcmNow, useNwsMetar: true,
+    onCurrentMetar: (report) => previews.push(report),
+    fetchImpl: async (input, options) => {
+      const url = new URL(input);
+      calls.push(url);
+      if (url.hostname === "api.weather.gov") {
+        assert.equal(options.headers.Accept, "application/geo+json");
+        return jsonResponse({ properties: ktcmMetar });
+      }
+      await waiting;
+      throw new Error("IEM unavailable");
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const early = previews.slice();
+  release();
+  const result = await pending;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].searchParams.get("station"), "TCM");
+  assert.equal(calls[1].href, "https://api.weather.gov/stations/KTCM/observations/latest");
+  assert.equal(early.length, 1);
+  assert.equal(early[0].raw, ktcmMetar.rawMessage);
+  assert.equal(early[0].timestamp, "2026-12-21T22:15:00.000Z");
+  assert.equal(decodeMetarReport(early[0]).station, "KTCM");
+  assert.equal(result.state, "success");
+  assert.deepEqual(result.reports, early);
+  assert.equal(previews.length, 1);
+});
+
+test("KTCM recent METAR compares full UTC time, COR, SPECI and keeps IEM on an equal result", async () => {
+  for (const [time, raw, winner] of [
+    ["22:00", "KTCM 212200Z 18005KT 10SM CLR", ktcmMetar.rawMessage],
+    ["22:15", "KTCM 212215Z 18005KT 10SM CLR", null],
+    ["22:15", "SPECI KTCM 212215Z 18005KT 10SM CLR", null],
+    ["22:15", "METAR COR KTCM 212215Z 18005KT 10SM CLR", null],
+    ["22:40", "SPECI KTCM 212240Z 24015KT 6SM -RA BKN025", null],
+  ]) {
+    const previews = [];
+    let release;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const pending = lookupAviationWeather({
+      station: "KTCM", product: "METAR", now: ktcmNow, useNwsMetar: true,
+      onCurrentMetar: (report) => previews.push(report),
+      fetchImpl: async (input) => {
+        if (new URL(input).hostname === "api.weather.gov") return jsonResponse({ properties: ktcmMetar });
+        await waiting;
+        return textResponse(ktcmCsv(time, raw));
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    const response = await pending;
+    assert.deepEqual(previews.map((r) => r.raw), [ktcmMetar.rawMessage]);
+    assert.deepEqual(response.reports.map((r) => r.raw), [winner ?? raw]);
+  }
+});
+
+test("invalid, stale, future, NIL or wrong-station NWS observations cannot preview or win", async () => {
+  for (const overrides of [
+    { stationId: "KSEA" }, { station: "https://api.weather.gov/stations/KSEA" },
+    { rawMessage: ktcmMetar.rawMessage.replace("KTCM", "KSEA") },
+    { rawMessage: ktcmMetar.rawMessage.replace("212215Z", "212216Z") },
+    { rawMessage: "KTCM 212215Z NIL=" }, { rawMessage: "KTCM 212215Z AUTO RMK 09005KT 10SM CLR" },
+    { rawMessage: "KTCM 212215Z AUTO" }, { rawMessage: null },
+    { timestamp: "2026-12-21T22:15:00" },
+    { timestamp: "2026-12-21T23:15:00Z", rawMessage: "KTCM 212315Z 18005KT 10SM CLR" },
+    { timestamp: "2026-12-21T21:35:00Z", rawMessage: "KTCM 212135Z 18005KT 10SM CLR" },
+  ]) {
+    const previews = [];
+    const response = await lookupAviationWeather({
+      station: "KTCM", product: "METAR", now: ktcmNow, useNwsMetar: true,
+      onCurrentMetar: (report) => previews.push(report),
+      fetchImpl: async (input) => new URL(input).hostname === "api.weather.gov"
+        ? jsonResponse({ properties: { ...ktcmMetar, ...overrides } }) : textResponse("station,valid,metar"),
+    });
+    assert.deepEqual(previews, [], JSON.stringify(overrides));
+    assert.deepEqual(response.reports, []);
+  }
+});
+
+test("current METAR previews survive a slow optional NWS failure and remain silent after abort", async () => {
+  for (const abort of [false, true]) {
+    const controller = new AbortController();
+    const previews = [];
+    let calls = 0;
+    let release;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const pending = lookupAviationWeather({
+      station: "KTCM", product: "METAR", now: ktcmNow, useNwsMetar: true, signal: controller.signal,
+      onCurrentMetar: (report) => previews.push(report.raw),
+      fetchImpl: async (input) => {
+        if (new URL(input).hostname === "api.weather.gov") {
+          calls += 1;
+          await waiting;
+          return jsonResponse({}, 429);
+        }
+        return textResponse(ktcmCsv("22:15", ktcmMetar.rawMessage));
+      },
+    });
+    if (abort) controller.abort();
+    await new Promise((resolve) => setImmediate(resolve));
+    const early = previews.slice();
+    release();
+    const response = await pending;
+    assert.equal(calls, 1);
+    assert.deepEqual(early, abort ? [] : [ktcmMetar.rawMessage]);
+    assert.deepEqual(previews, early);
+    assert.equal(response.partialFailures, 0);
+    assert.equal(response.detail, "");
+  }
+});
+
+test("NWS remains opt-in, domestic, current-only and separate from KMEM's operational source", async () => {
+  for (const [station, range, useNwsMetar] of [
+    ["KTCM", "recent", false], ["KTCM", "6", true], ["EGLL", "recent", true], ["KMEM", "recent", true],
+  ]) {
+    const urls = [];
+    const previews = [];
+    const response = await lookupAviationWeather({
+      station, product: "METAR", range, now: ktcmNow, useNwsMetar,
+      onCurrentMetar: (report) => previews.push(report.raw),
+      fetchImpl: async (input) => {
+        const url = new URL(input);
+        urls.push(url.hostname);
+        if (url.pathname.endsWith("weather.json")) return jsonResponse({
+          metar: "KMEM 212240Z 00000KT 10SM CLR", metarObservedZ: "2026-12-21T22:40:00Z",
+        });
+        if (station === "KMEM") await new Promise((resolve) => setImmediate(resolve));
+        return textResponse(ktcmCsv("22:15", ktcmMetar.rawMessage.replace("KTCM", station)));
+      },
+    });
+    assert.equal(urls.includes("api.weather.gov"), false);
+    assert.equal(response.state, "success");
+    assert.deepEqual(previews, range === "recent" ? [response.reports[0].raw] : []);
+    if (station === "KMEM") assert.equal(response.reports[0].source, "KMEM operational feed");
+  }
+});
+
 test("TAF history ignores malformed data, isolates a detail failure, and includes the 96-hour boundary", async () => {
   const response = await lookupAviationWeather({
     station: "KMEM",
@@ -1224,6 +1386,144 @@ test("Most recent TAF continues past a malformed first batch to the newest valid
   assert.equal(response.state, "success");
   assert.equal(response.reports.length, 1);
   assert.equal(response.reports[0].timestamp, entries[6].utc_issued);
+});
+
+test("KTCM current TAF paints the first source once, then ranks both even if the faster source is older", async () => {
+  for (const first of ["IEM", "snapshot"]) {
+    const paths = [];
+    const previews = [];
+    let release;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const lookup = lookupAviationWeather({
+      station: "KTCM", product: "TAF", now: ktcmNow,
+      fetchImpl: async (input) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith("taf_overview.json")) {
+          assert.equal(url.searchParams.get("station"), "KTCM");
+          return jsonResponse({ data: [
+            ktcmEntry("older", "2026-12-21T15:00:00Z"),
+            ktcmEntry("newest", "2026-12-21T22:15:00Z"),
+          ] });
+        }
+        paths.push(url.pathname);
+        if (first === "snapshot") await waiting;
+        return textResponse(ktcmTaf.raw.replace("212110Z", "212215Z"));
+      },
+      currentTafProvider: async () => {
+        if (first === "IEM") await waiting;
+        return currentTafSnapshot([ktcmTaf]);
+      },
+      onCurrentTaf: (report) => previews.push(report),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const early = previews.slice();
+    release();
+    const response = await lookup;
+    assert.deepEqual(paths, ["/detail/newest"]);
+    assert.equal(early.length, 1);
+    assert.equal(early[0].timestamp, first === "snapshot" ? "2026-12-21T21:10:00.000Z" : "2026-12-21T22:15:00.000Z");
+    assert.equal(previews.length, 1);
+    assert.equal(response.reports.length, 1);
+    assert.equal(response.reports[0].timestamp, "2026-12-21T22:15:00.000Z");
+    assert.equal(decodeTafReport(response.reports[0]).blocks.length, 6);
+  }
+});
+
+test("KTCM recent TAF compares every same-time correction in bounded batches and avoids older details", async () => {
+  const entries = Array.from({ length: 7 }, (_, index) => ktcmEntry(String(index)));
+  const calls = [];
+  const previews = [];
+  let inFlight = 0;
+  let peak = 0;
+  const response = await lookupAviationWeather({
+    station: "KTCM", product: "TAF", now: ktcmNow,
+    fetchImpl: async (input) => {
+      const { pathname } = new URL(input);
+      if (pathname.endsWith("taf_overview.json")) return jsonResponse({
+        data: [...entries, entries[0], ktcmEntry("older", "2026-12-21T15:00:00Z")],
+      });
+      calls.push(pathname);
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight -= 1;
+      const variant = pathname === "/detail/6" ? "TAF COR" : "TAF AMD";
+      return textResponse(ktcmTaf.raw.replace("TAF", variant));
+    },
+    onCurrentTaf: (report) => previews.push(report.variant),
+  });
+  assert.deepEqual(calls, entries.map((entry) => entry.text_href));
+  assert.equal(peak, 6);
+  assert.deepEqual(previews, ["COR"]);
+  assert.equal(response.reports[0].variant, "COR");
+});
+
+test("expired or mismatched KTCM sources cannot preview or prevent the next valid issuance", async () => {
+  const previews = [];
+  const paths = [];
+  const response = await lookupAviationWeather({
+    station: "KTCM", product: "TAF", now: ktcmNow,
+    fetchImpl: async (input) => {
+      const { pathname } = new URL(input);
+      if (pathname.endsWith("taf_overview.json")) return jsonResponse({ data: [
+        ktcmEntry("expired", "2026-12-21T21:30:00Z"), ktcmEntry("current"),
+      ] });
+      paths.push(pathname);
+      return textResponse(pathname === "/detail/expired"
+        ? "TAF KTCM 212130Z 2121/2123 19006KT 9999 SCT015="
+        : ktcmTaf.raw);
+    },
+    currentTafProvider: async () => currentTafSnapshot([
+      { ...ktcmTaf, station: "KSEA" }, { ...ktcmTaf, validTimeTo: "2026-12-24T03:00:00Z" },
+    ]),
+    onCurrentTaf: (report) => previews.push(report.raw),
+  });
+  assert.deepEqual(paths, ["/detail/expired", "/detail/current"]);
+  assert.deepEqual(previews, [ktcmTaf.raw]);
+  assert.equal(response.reports[0].raw, ktcmTaf.raw);
+});
+
+test("KTCM abort stops further IEM batches and suppresses late current TAF previews", async () => {
+  const controller = new AbortController();
+  const previews = [];
+  const paths = [];
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  await lookupAviationWeather({
+    station: "KTCM", product: "TAF", now: ktcmNow, signal: controller.signal,
+    fetchImpl: async (input) => {
+      const { pathname } = new URL(input);
+      if (pathname.endsWith("taf_overview.json")) return jsonResponse({ data: [
+        ktcmEntry("first"), ktcmEntry("older", "2026-12-21T15:00:00Z"),
+      ] });
+      paths.push(pathname);
+      controller.abort();
+      release();
+      return textResponse("malformed");
+    },
+    currentTafProvider: async () => { await waiting; return currentTafSnapshot([ktcmTaf]); },
+    onCurrentTaf: (report) => previews.push(report),
+  });
+  assert.deepEqual(paths, ["/detail/first"]);
+  assert.deepEqual(previews, []);
+});
+
+test("historical KTCM TAFs still load older details without a current-report preview", async () => {
+  const previews = [];
+  const response = await lookupAviationWeather({
+    station: "KTCM", product: "TAF", range: "12", now: ktcmNow,
+    fetchImpl: async (input) => {
+      const { pathname } = new URL(input);
+      if (pathname.endsWith("taf_overview.json")) return jsonResponse({ data: [
+        ktcmEntry("first"), ktcmEntry("older", "2026-12-21T15:00:00Z"),
+      ] });
+      return textResponse(pathname === "/detail/older"
+        ? "TAF KTCM 211500Z 2115/2118 19006KT 9999 SCT015="
+        : ktcmTaf.raw);
+    },
+    onCurrentTaf: (report) => previews.push(report),
+  });
+  assert.deepEqual(previews, []);
+  assert.deepEqual(response.reports.map((item) => item.timestamp), ["2026-12-21T21:10:00.000Z", "2026-12-21T15:00:00.000Z"]);
 });
 
 test("a provider outage produces an isolated lookup error state", async () => {

@@ -19,7 +19,7 @@ import {
   resolveMeteogramPrintRange,
 } from "./weather-meteogram-print.js";
 
-const PRODUCT_NAMES = new Set(["ATIS", "METAR", "TAF", "METEOGRAM"]);
+const PRODUCT_NAMES = new Set(["ATIS", "REPORTS", "METEOGRAM"]);
 const LOOKUP_TIMEOUT_MS = 30000;
 const METEOGRAM_REFRESH_MS = 5 * 60 * 1000;
 const TAF_SNAPSHOT_SCHEMA_VERSION = 1;
@@ -428,8 +428,7 @@ export function renderResultCards(container, reports) {
     }
     card.append(rawLabel, raw);
 
-    const decoded = decodedReport(report);
-    if (decoded) {
+    if (["METAR", "SPECI", "TAF"].includes(report.product)) {
       const controls = document.createElement("div");
       controls.className = "aviation-lookup-result-controls";
       const toggle = document.createElement("button");
@@ -440,10 +439,18 @@ export function renderResultCards(container, reports) {
       const decodePanel = document.createElement("div");
       decodePanel.className = "aviation-lookup-decoded";
       decodePanel.hidden = true;
-      const onScreenText = appendDecodedReport(decodePanel, decoded);
+      // Long history windows can contain hundreds of reports. Only build a
+      // decoder when opened, then keep its DOM and copy text until refresh.
+      let onScreenText;
+      function toggleDecode() {
+        if (onScreenText === undefined) {
+          onScreenText = appendDecodedReport(decodePanel, decodedReport(report)) ?? "";
+        }
+        return toggleDecodedReport(toggle, decodePanel);
+      }
       controls.appendChild(toggle);
       card.appendChild(controls);
-      if (decoded.product === "TAF") {
+      if (report.product === "TAF") {
         const copy = document.createElement("button");
         copy.type = "button";
         controls.className += " aviation-lookup-taf-actions";
@@ -479,7 +486,7 @@ export function renderResultCards(container, reports) {
         controls.append(copy, status);
         card.appendChild(fallback);
         toggle.addEventListener("click", () => {
-          const expanded = toggleDecodedReport(toggle, decodePanel);
+          const expanded = toggleDecode();
           copy.hidden = !expanded;
           if (!expanded) {
             fallback.hidden = true;
@@ -487,7 +494,7 @@ export function renderResultCards(container, reports) {
           }
         });
       } else {
-        toggle.addEventListener("click", () => toggleDecodedReport(toggle, decodePanel));
+        toggle.addEventListener("click", toggleDecode);
       }
       card.appendChild(decodePanel);
     }
@@ -540,6 +547,8 @@ export function initializeAviationWeatherLookup(doc = document) {
   const meteogramPrintEndDate = doc.getElementById("aviationMeteogramPrintEndDate");
   const meteogramPrintEndTime = doc.getElementById("aviationMeteogramPrintEndTime");
   const productButtons = [...doc.querySelectorAll("[data-aviation-product]")];
+  const filters = doc.getElementById("aviationWeatherLookupFilters");
+  const reportSwitches = [...doc.querySelectorAll("[data-aviation-report]")];
   if (!overlay || !panel || !closeButton || !printButton || !form || !stationInput || !rangeSelect || !submitButton || !status || !results || !printSummary) return null;
 
   let product = "ATIS";
@@ -550,6 +559,7 @@ export function initializeAviationWeatherLookup(doc = document) {
   let activeMeteogram = null;
   let meteogramRefreshTimer = 0;
   let currentReports = [];
+  let updateReportSelection = null;
   let meteogramPrintSnapshot = null;
   let meteogramPrintReturnFocus = null;
   const view = doc.defaultView || window;
@@ -580,6 +590,8 @@ export function initializeAviationWeatherLookup(doc = document) {
     requestNumber += 1;
     activeController?.abort();
     activeController = null;
+    updateReportSelection = null;
+    submitButton.disabled = false;
     disposeMeteogram();
     currentReports = [];
     printButton.disabled = true;
@@ -593,7 +605,9 @@ export function initializeAviationWeatherLookup(doc = document) {
     printSummary.textContent = "";
     for (const [label, value] of [
       ["AIRPORT", normalizeIcao(stationInput.value)],
-      ["PRODUCT", product],
+      ["PRODUCT", product === "REPORTS"
+        ? [...new Set(currentReports.map((r) => r.product === "SPECI" ? "METAR" : r.product))].join(" / ")
+        : product],
       ["RANGE", rangeLabel],
       ["GENERATED", `${now.toISOString().slice(0, 16).replace("T", " ")}Z`],
     ]) {
@@ -747,6 +761,7 @@ export function initializeAviationWeatherLookup(doc = document) {
       rangeByProduct.set(normalized, rangeSelect.value);
     }
     panel.classList.toggle("aviation-lookup-panel-meteogram", normalized === "METEOGRAM");
+    filters.hidden = normalized !== "REPORTS";
     for (const button of productButtons) {
       const selected = button.dataset.aviationProduct === normalized;
       button.classList.toggle("aviation-lookup-product-active", selected);
@@ -758,6 +773,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     requestNumber += 1;
     activeController?.abort();
     activeController = null;
+    updateReportSelection = null;
     stopMeteogramRefresh();
     disposeMeteogram();
     closeMeteogramPrintSetup({ restoreFocus: false });
@@ -772,6 +788,87 @@ export function initializeAviationWeatherLookup(doc = document) {
     );
   }
 
+  function runReports(options, request) {
+    const groups = reportSwitches.map((input) => {
+      const node = doc.createElement("div");
+      node.className = "aviation-lookup-report-group";
+      results.appendChild(node);
+      return { input, node, name: input.dataset.aviationReport, task: null, response: null };
+    });
+
+    function updateSummary() {
+      const visible = groups.filter(({ input }) => input.checked);
+      currentReports = visible.flatMap(({ response }) => response?.reports || []);
+      printButton.disabled = !currentReports.length;
+      const pending = visible.filter(({ response }) => !response);
+      submitButton.disabled = pending.length > 0;
+      const details = [];
+      for (const { name, response } of visible) {
+        if (!response) continue;
+        const age = (Date.now() - Date.parse(response.reports[0]?.timestamp)) / 60000;
+        if (name === "METAR" && options.range === "recent" && age >= 60) {
+          details.push(`METAR · ${formatAtisAge(age)}`);
+        } else if (response.state !== "success" || response.partialFailures) {
+          details.push(`${name} · ${response.headline || "ONE SOURCE UNAVAILABLE"}`);
+        }
+      }
+      const warning = details.length > 0;
+      const count = currentReports.length;
+      if (count && pending.length) details.push(`${pending[0].name} LOADING...`);
+      const headline = count ? `${count} ${count === 1 ? "REPORT" : "REPORTS"}`
+        : pending.length ? "LOADING..." : details.shift();
+      const tone = warning ? (count || pending.length ? "warning" : "error")
+        : pending.length ? "loading" : "success";
+      setStatus(status, headline, details.join(" · "), tone);
+    }
+
+    function show(group, response) {
+      if (request !== requestNumber || options.signal.aborted) return;
+      const previous = group.response?.reports[0];
+      const next = response.reports[0];
+      group.response = response;
+      // A late peer must not reset an open decoder. Only replace the
+      // preview card when the final provider comparison changes the winner.
+      if (!previous || previous.raw !== next?.raw || previous.timestamp !== next?.timestamp
+        || previous.variant !== next?.variant || previous.product !== next?.product) {
+        const expanded = group.node.querySelector?.('[aria-expanded="true"]');
+        renderResultCards(group.node, response.reports);
+        if (expanded) group.node.querySelector(".aviation-lookup-decode-toggle")?.click();
+      }
+      updateSummary();
+    }
+
+    async function load(group, now) {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      options.signal.addEventListener("abort", cancel, { once: true });
+      const timeout = setTimeout(cancel, LOOKUP_TIMEOUT_MS);
+      const preview = (report) => show(group, { state: "success", reports: [report] });
+      try {
+        const response = await lookupAviationWeather({
+          ...options, product: group.name, now, signal: controller.signal,
+          useNwsMetar: true, onCurrentMetar: preview, onCurrentTaf: preview,
+        });
+        show(group, response);
+      } finally {
+        clearTimeout(timeout);
+        options.signal.removeEventListener("abort", cancel);
+      }
+    }
+
+    // Retain results and decoder state within this exact station/range.
+    // A product disabled before a new search is fetched only if enabled.
+    updateReportSelection = (now = new Date()) => {
+      for (const group of groups) {
+        group.node.hidden = !group.input.checked;
+        if (group.input.checked && !group.task) group.task = load(group, now);
+      }
+      updateSummary();
+      return Promise.all(groups.map(({ task }) => task));
+    };
+    return updateReportSelection(options.now);
+  }
+
   async function runLookup(options = {}) {
     const preservedMeteogramView = options?.preserveMeteogramView
       ? activeMeteogram?.getViewState?.() || null
@@ -779,7 +876,8 @@ export function initializeAviationWeatherLookup(doc = document) {
     stopMeteogramRefresh();
     if (product === "METEOGRAM" && rangeSelect.value === "recent") rangeSelect.value = "24";
     rangeByProduct.set(product, rangeSelect.value);
-    const station = normalizeIcao(stationInput.value);
+    const entered = normalizeIcao(stationInput.value);
+    const station = product === "REPORTS" && entered === "TCM" ? "KTCM" : entered;
     stationInput.value = station;
     const meteogramRequest = product === "METEOGRAM"
       ? meteogramLookupRequest({ station, range: rangeSelect.value })
@@ -787,9 +885,9 @@ export function initializeAviationWeatherLookup(doc = document) {
     requestNumber += 1;
     const currentRequest = requestNumber;
     activeController?.abort();
+    updateReportSelection = null;
     const controller = new AbortController();
     activeController = controller;
-    const timeout = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
 
     submitButton.disabled = true;
     printButton.disabled = true;
@@ -813,6 +911,15 @@ export function initializeAviationWeatherLookup(doc = document) {
       baseUrl: doc.baseURI,
       signal: controller.signal,
     };
+    if (product === "REPORTS") {
+      if (!isValidIcao(station)) {
+        submitButton.disabled = false;
+        setStatus(status, "INVALID ICAO", "Enter a four-letter ICAO identifier.", "error");
+        return;
+      }
+      return runReports(lookupOptions, currentRequest);
+    }
+    const timeout = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     const responsePromise = lookupAviationWeather(lookupOptions);
     const tafResponsePromise = product === "METEOGRAM"
       ? lookupAviationWeather({ ...lookupOptions, product: "TAF", range: "recent" })
@@ -1007,8 +1114,18 @@ export function initializeAviationWeatherLookup(doc = document) {
     runLookup();
   });
   rangeSelect.addEventListener("change", runLookup);
+  for (const input of reportSwitches) {
+    input.addEventListener("change", () => {
+      // Keep at least one report visible.
+      const oneSelected = reportSwitches.filter((item) => item.checked).length === 1;
+      for (const item of reportSwitches) item.disabled = oneSelected && item.checked;
+      updateReportSelection?.();
+      results.scrollTop = 0;
+    });
+  }
   for (const button of productButtons) {
     button.addEventListener("click", () => {
+      if (button.dataset.aviationProduct === "REPORTS" && product === "REPORTS" && updateReportSelection) return;
       setProduct(button.dataset.aviationProduct);
       runLookup();
     });
