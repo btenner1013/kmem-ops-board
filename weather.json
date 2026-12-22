@@ -5,20 +5,20 @@
   "atisLetter": "E",
   "atisPhonetic": "ECHO",
   "atisDisplay": "ECHO",
-  "metarFetchStatus": "OK",
+  "metarFetchStatus": "USED_LAST_GOOD",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-22T11:06:00Z",
-  "metarAgeMinutes": 20,
-  "metarSelectedSource": "AWC",
+  "metarAgeMinutes": 30,
+  "metarSelectedSource": "LAST_KNOWN_GOOD",
   "metarOriginalSource": "AWC",
-  "metarSelectionReason": "LIVE",
+  "metarSelectionReason": "LIVE_REGRESSION",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
-  "metarLiveCandidateCount": 2,
+  "metarLiveCandidateCount": 1,
   "atisObservedZ": "2026-12-22T11:06:00Z",
-  "atisAgeMinutes": 20,
+  "atisAgeMinutes": 30,
   "atisReportIdentity": "E:1106Z",
-  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
+  "atisSelectedSource": "ATIS_INFO_API",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
@@ -30,8 +30,7 @@
       "identity": "E:1106Z",
       "observedZ": "2026-12-22T11:06:00Z",
       "sources": [
-        "ATIS_INFO_API",
-        "ATIS_RELAY"
+        "ATIS_INFO_API"
       ]
     }
   ],
@@ -43,7 +42,7 @@
   "atisReportedClosedRunways": "NONE",
   "atisReportedFlow": "SOUTH \u2193",
   "lastKnownGoodUsed": {
-    "metar": false,
+    "metar": true,
     "taf": false,
     "atis": false,
     "ahas": false
@@ -58,7 +57,7 @@
     "tempDp": "ATIS",
     "altimeter": "ATIS",
     "visibility": "ATIS",
-    "ceiling": "NONE"
+    "ceiling": "ATIS"
   },
   "metarAltimeterRaw": 29.92,
   "metarVisibilitySm": 10.0,
@@ -132,7 +131,7 @@
   "tafTrend": "WX ALERT | NONE",
   "bwc": "LOW",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-22 11:24:00.000",
+  "bwcUpdatedZ": "2026-12-22 11:36:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -147,7 +146,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-22T11:25:56Z",
+  "bwcLatestAttemptZ": "2026-12-22T11:36:57Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -158,7 +157,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-22 11:25:59Z",
+  "milNotamUpdatedZ": "2026-12-22 11:37:00Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -195,7 +194,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-22 11:25:59Z",
+  "milNotamAttemptZ": "2026-12-22 11:37:00Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
   "runwayClosureNotams": [],
@@ -217,13 +216,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-22 11:25Z",
+  "allFeedsUpdatedZ": "2026-12-22 11:35Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-22 11:25:52Z"
+    "lastWorkflowTimestampZ": "2026-12-22 11:35:49Z"
   }
 }
