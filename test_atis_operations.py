@@ -47,6 +47,14 @@ INCIDENT_PAPA_ATIS = (
 )
 INCIDENT_0954_METAR = "METAR KMEM 150954Z 29004KT 10SM FEW015 BKN200 01/M01 A2996 RMK AO2"
 
+# 869b7f6, still served at 15:04Z. The 14:54Z METAR did not arrive until f8754b3.
+MIKE_SPECI = "SPECI KMEM 221429Z 17012G19KT 10SM BKN027 OVC036 13/09 A2993 RMK AO2 T01280089 $"
+MIKE_ATIS = (
+    "MEM ATIS INFO M 1454Z. 17010KT 10SM BKN029 OVC034 13/09 A2993 (TWO NINER NINER THREE) "
+    "RMK AO2 SLP134 T01330089 53001. ILS APCH IN USE RY 18L, 18R. "
+    "SIMUL DEPS IN USE RY 18R 18C 18L. ADVS YOU HAVE INFO M"
+)
+
 
 def atis(letter, time_z, runway="27"):
     return (
@@ -62,6 +70,61 @@ class CurrentWindSelectionTests(unittest.TestCase):
     old_metar = "METAR KMEM 160154Z 19004KT 10SM CLR 01/M04 A3007 RMK AO2"
     calm_metar = "METAR KMEM 160254Z 00000KT 10SM CLR 00/M04 A3008 RMK AO2"
     calm_atis = "MEM ATIS INFO M 0254Z. 00000KT 10SM CLR 00/M04 A3008. ADVS YOU HAVE INFO M."
+
+    def test_mike_replaces_the_entire_older_gusty_speci_while_both_are_healthy(self):
+        observed = datetime(2026, 12, 22, 14, 54, tzinfo=timezone.utc)
+        result = u.parse_best_observation_values(
+            MIKE_SPECI, MIKE_ATIS, "OK", metar_fetch_status="OK",
+            metar_observed=observed.replace(minute=29), atis_observed=observed,
+        )
+        self.assertEqual(result["obsFieldSources"]["wind"], "ATIS")
+        self.assertEqual(result["windData"], u.parse_wind("17010KT"))
+        self.assertIsNone(result["windData"]["windGustKt"])
+        self.assertEqual(result["ceilingFt"], 2900)
+
+    def test_latest_complete_wind_wins_across_utc_midnight_in_either_direction(self):
+        older = datetime(2026, 12, 31, 23, 54, tzinfo=timezone.utc)
+        newer = datetime(2027, 1, 1, 0, 4, tzinfo=timezone.utc)
+        for token in ("00000KT", "VRB03KT", "26005KT", "26005G12KT"):
+            for source in ("ATIS", "METAR"):
+                with self.subTest(source=source, token=token):
+                    atis_new = source == "ATIS"
+                    metar = "SPECI KMEM " + ("312354Z 17012G29KT" if atis_new else "010004Z " + token) + " 10SM CLR"
+                    message = atis("B", "0004Z" if atis_new else "2354Z").replace(
+                        "09005KT", token if atis_new else "17012G29KT")
+                    result = u.parse_best_observation_values(
+                        metar, message, "OK", metar_observed=older if atis_new else newer,
+                        atis_observed=newer if atis_new else older,
+                    )
+                    self.assertEqual(result["obsFieldSources"]["wind"], source)
+                    self.assertEqual(result["windData"], u.parse_wind(token))
+
+    def test_newer_report_without_complete_surface_wind_does_not_clear_valid_gust(self):
+        for missing in ("/////KT", "41006KT", "10SM RMK WIND 27033G42KT",
+                        "TEMPO 23030G45KT", "WS020/24048KT", "RWY 18 WIND 280 AT 28"):
+            with self.subTest(missing=missing):
+                result = u.parse_best_observation_values(
+                    self.old_metar.replace("19004KT", "17012G19KT"), self.calm_atis.replace("00000KT", missing),
+                    "OK", metar_observed=self.older, atis_observed=self.current,
+                )
+                self.assertEqual(result["obsFieldSources"]["wind"], "METAR")
+                self.assertEqual(result["windData"]["windGustKt"], 19)
+
+    def test_newer_spoken_atis_keeps_its_own_gust_and_direction(self):
+        result = u.parse_best_observation_values(
+            self.old_metar, self.calm_atis.replace("00000KT", "WIND 210 AT 8 GUSTING TO 18"),
+            "OK", metar_observed=self.older, atis_observed=self.current,
+        )
+        self.assertEqual(result["windData"], u.parse_wind("21008G18KT"))
+
+    def test_wind_trend_reference_never_combines_speed_and_gust_from_different_reports(self):
+        reference = {"windSpeedKt": 8, "windGustKt": None}
+        previous = {"windSpeedKt": 12, "windGustKt": 19}
+        self.assertEqual(u.reference_wind(reference, previous), (8, None))
+        self.assertEqual(u.reference_wind({"windGustKt": 22}, previous), (12, 19))
+        self.assertEqual(u.reference_wind(None, previous), (12, 19))
+        self.assertEqual(u.reference_wind({"windSpeedKt": 0}, previous), (0, None))
+        self.assertEqual(u.reference_wind(None, {}), (None, None))
 
     def test_current_atis_calm_wins_over_older_degraded_metar(self):
         for status in ("WARN_SOURCE", "USED_LAST_GOOD", "STALE_SOURCE", "STALE_LAST_GOOD"):
@@ -84,6 +147,23 @@ class CurrentWindSelectionTests(unittest.TestCase):
         self.assertEqual(selected["obsFieldSources"]["wind"], "METAR")
         self.assertEqual(selected["windData"]["windDisplay"], "CALM")
         self.assertEqual(selected["windData"]["windSpeedKt"], 0)
+
+    def test_retained_atis_cannot_take_the_wind_from_a_live_metar(self):
+        result = u.parse_best_observation_values(
+            self.old_metar.replace("160154Z", "160229Z"), self.calm_atis.replace("00000KT", "18015G26KT"),
+            "USED_LAST_GOOD", metar_observed=self.current.replace(minute=29), atis_observed=self.current,
+        )
+        self.assertEqual(result["obsFieldSources"]["wind"], "METAR")
+        self.assertEqual(result["windData"]["windRaw"], "19004KT")
+
+    def test_equal_time_winds_keep_peak_and_speed_thresholds(self):
+        for metar, expected in (("17013G15KT", "ATIS"), ("17014KT", "METAR"), ("17010G16KT", "METAR")):
+            with self.subTest(metar=metar):
+                result = u.parse_best_observation_values(
+                    self.calm_metar.replace("00000KT", metar), self.calm_atis.replace("00000KT", "17010KT"), "OK",
+                    metar_observed=self.current, atis_observed=self.current,
+                )
+                self.assertEqual(result["obsFieldSources"]["wind"], expected)
 
     def test_matching_current_calm_reports_use_the_atis_tie_breaker(self):
         selected = u.parse_best_observation_values(
@@ -948,7 +1028,7 @@ class AtisRecheckTests(unittest.TestCase):
         self.assertEqual([url.hostname for url, _ in self.requests], ["atis.info", "atisrelay.com"])
         wait.assert_not_called()
 
-    def generate_weather(self, previous, responses, elapsed):
+    def generate_weather(self, previous, responses, elapsed, *, trend_history=None):
         fixture = json.loads((Path(__file__).parent / "weather.json").read_text(encoding="utf-8"))
         fixture.update(previous)
         with ExitStack() as stack:
@@ -956,7 +1036,7 @@ class AtisRecheckTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(u.time, "monotonic", side_effect=[100, 100 + elapsed]))
             wait = stack.enter_context(mock.patch.object(u.time, "sleep"))
             stack.enter_context(mock.patch.object(u.urllib.request, "urlopen", side_effect=self.transport(responses)))
-            for name, value in {"load_previous_weather": fixture, "load_trend_history": [],
+            for name, value in {"load_previous_weather": fixture, "load_trend_history": trend_history or [],
                                 "fetch_first_nonempty": fixture["taf"], "fetch_ahas_bwc": fixture,
                                 "fetch_mil_notams": fixture}.items():
                 stack.enter_context(mock.patch.object(u, name, return_value=value))
@@ -968,6 +1048,33 @@ class AtisRecheckTests(unittest.TestCase):
             writer = stack.enter_context(mock.patch.object(u, "write_weather_json"))
             u.build_weather_json()
         return writer.call_args.args[1], wait
+
+    def test_mike_publishes_steady_wind_with_older_gust_preserved_only_in_the_raw_speci(self):
+        class MikeTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 22, 14, 55, 47, tzinfo=timezone.utc)
+
+        taf = "TAF KMEM 221140Z 2212/2318 18010KT P6SM SCT020 FM221500 17013G20KT P6SM SCT035 BKN060"
+        with mock.patch.object(self, "CycleTime", MikeTime):
+            payload, wait = self.generate_weather(
+                {"metar": MIKE_SPECI, "metarObservedZ": "2026-12-22T14:29:00Z",
+                 "atisText": atis("L", "1429Z").replace("09005KT", "17012G19KT"),
+                 "atisObservedZ": "2026-12-22T14:29:00Z", "atisReportIdentity": "L:1429Z",
+                 "windSpeedKt": 12, "windGustKt": 19, "taf": taf},
+                [MIKE_SPECI, MIKE_SPECI, MIKE_ATIS, "", MIKE_ATIS, MIKE_SPECI], elapsed=30,
+                trend_history=[{"timestampZ": "2026-12-22T12:05:47Z", "windSpeedKt": 8, "windGustKt": None}],
+            )
+        wait.assert_called_once_with(30)
+        self.assertEqual(payload["metar"], MIKE_SPECI)
+        self.assertEqual(payload["metarObservedZ"], "2026-12-22T14:29:00Z")
+        self.assertEqual(payload["atisObservedZ"], "2026-12-22T14:54:00Z")
+        self.assertEqual((payload["metarFetchStatus"], payload["atisFetchStatus"]), ("OK", "OK"))
+        self.assertEqual(payload["obsFieldSources"]["wind"], "ATIS")
+        self.assertEqual(payload["windTrendText"], "STEADY")
+        for key, value in u.parse_wind("17010KT").items():
+            self.assertEqual(payload[key], value, key)
+        self.assertEqual(payload["taf"], taf)
 
     def test_atis_and_metar_recover_in_the_same_generator_cycle(self):
         old = "SPECI KMEM 142045Z 33012KT 8SM R36L/2200FT -DZ BKN012 OVC020 04/02 A2976"

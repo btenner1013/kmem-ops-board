@@ -2259,6 +2259,15 @@ def reference_numeric(reference_sample, previous_data, key, fallback_parser=None
     return parse_previous_numeric(previous_data, key, fallback_parser)
 
 
+def reference_wind(reference_sample, previous_data):
+    """A missing gust means steady wind in that sample, not a lookup in another report."""
+    for sample in (reference_sample, previous_data):
+        speed = as_number(sample.get("windSpeedKt")) if sample else None
+        if speed is not None:
+            return speed, as_number(sample.get("windGustKt"))
+    return None, None
+
+
 def trend_symbol_threshold(current, previous, threshold):
     if current is None or previous is None:
         return "→"
@@ -2809,16 +2818,28 @@ def parse_metar_visibility_display(metar):
     return ""
 
 
+def surface_wind_text(text):
+    # Remarks, trends, LLWS and runway advisories can each contain a separate
+    # wind token. None can fill in for a missing surface observation.
+    return re.split(
+        r"\b(?:RMKS?|REMARKS?|TEMPO|BECMG|NOSIG|WS(?:\d{3})?|LLWS|WSA|WIND[- ]?SHEAR|"
+        r"MICRO[- ]?BURSTS?|RUNWAYS?|RWYS?|RYS?|NOTAMS?|NOTICE|ADVS|ADVISE)\b",
+        (text or "").upper(), maxsplit=1,
+    )[0]
+
+
 def parse_wind(metar):
-    txt = metar or ""
+    txt = surface_wind_text(metar)
 
     # Standard METAR wind token examples: 13007KT, 18012G22KT, VRB04KT, 00000KT.
     # Some otherwise valid source reports insert one separator slash between
     # direction and speed (for example 180/04KT). It remains unambiguous wind
     # data, so accept that exact variant without relaxing any other token shape.
-    match = re.search(r"\b(?P<dir>\d{3}|VRB)/?(?P<speed>\d{2,3})(?:G(?P<gust>\d{2,3}))?KT\b", txt.upper())
+    match = re.search(r"\b(?P<dir>\d{3}|VRB)/?(?P<speed>\d{2,3})(?:G(?P<gust>\d{2,3}))?KT\b", txt)
 
-    if not match:
+    if not match or (match["dir"] != "VRB" and (
+        int(match["dir"]) > 360 or (match["dir"] == "000" and int(match["speed"]) != 0)
+    )):
         return {
             "windRaw": "--",
             "windDisplay": "--",
@@ -2837,11 +2858,11 @@ def parse_wind(metar):
 
     if direction == "000" and speed == 0:
         return {
-            "windRaw": raw,
+            "windRaw": "00000KT",
             "windDisplay": "CALM",
             "windDirDeg": None,
             "windSpeedKt": speed,
-            "windGustKt": gust,
+            "windGustKt": None,
             "windArrow": "",
             "windArrowMeaning": "CALM"
         }
@@ -3088,64 +3109,33 @@ def parse_atis_visibility_display(atis_text):
 
 
 def parse_atis_wind(atis_text):
-    txt = atis_observation_scan_text(atis_text)
+    txt = surface_wind_text(atis_observation_scan_text(atis_text))
+    txt = re.split(r"\b(?:METAR|SPECI|ILS|VISUAL APPROACH|ALTIMETER|A\d{4})\b", txt, maxsplit=1)[0]
 
     # D-ATIS text often says: WIND 130 AT 07, WIND 13007KT, WIND VRB AT 04, or WIND CALM.
-    if re.search(r"\bWIND\s+CALM\b", txt):
-        return {
-            "windRaw": "00000KT",
-            "windDisplay": "CALM",
-            "windDirDeg": None,
-            "windSpeedKt": 0,
-            "windGustKt": None,
-            "windArrow": "",
-            "windArrowMeaning": "CALM"
-        }
-
-    standard = re.search(r"\bWIND\s+((?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?KT)\b", txt)
-    if standard:
-        return parse_wind(standard.group(1))
-
-    bare_standard = re.search(r"\b((?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?KT)\b", txt)
-    if bare_standard:
-        return parse_wind(bare_standard.group(1))
+    standard = parse_wind(txt)
+    if standard["windSpeedKt"] is not None:
+        return standard
+    txt = re.sub(r"[.,;:]", " ", txt)
+    if re.search(r"\bWINDS?\s+(?:ARE\s+)?CALM\b", txt):
+        return parse_wind("00000KT")
 
     spoken = re.search(
-        r"\bWIND\s+(?P<dir>\d{3}|VRB)\s+(?:AT\s+)?(?P<speed>\d{1,3})(?:\s*(?:G|GUST|GUSTS)\s*(?P<gust>\d{1,3}))?\b",
+        r"\bWINDS?\s+(?P<dir>\d{3}|VRB|VARIABLE)\s+(?:AT\s+)?(?P<speed>\d{1,3})"
+        r"(?:\s*(?:KTS?|KNOTS?))?(?:\s*(?:GUSTING|GUSTS?|G)(?:\s+TO)?\s*(?P<gust>\d{1,3})"
+        r"(?:\s*(?:KTS?|KNOTS?))?)?\b",
         txt
     )
 
     if not spoken:
         return None
 
-    direction = spoken.group("dir")
+    direction = "VRB" if spoken.group("dir") == "VARIABLE" else spoken.group("dir")
     speed = int(spoken.group("speed"))
     gust = int(spoken.group("gust")) if spoken.group("gust") else None
 
-    if direction == "VRB":
-        raw = f"VRB{speed:02d}" + (f"G{gust:02d}" if gust is not None else "") + "KT"
-        return {
-            "windRaw": raw,
-            "windDisplay": raw,
-            "windDirDeg": None,
-            "windSpeedKt": speed,
-            "windGustKt": gust,
-            "windArrow": "",
-            "windArrowMeaning": "VARIABLE"
-        }
-
-    direction_degrees = int(direction)
     raw = f"{direction}{speed:02d}" + (f"G{gust:02d}" if gust is not None else "") + "KT"
-
-    return {
-        "windRaw": raw,
-        "windDisplay": raw,
-        "windDirDeg": direction_degrees,
-        "windSpeedKt": speed,
-        "windGustKt": gust,
-        "windArrow": wind_blowing_to_arrow(direction_degrees),
-        "windArrowMeaning": "ARROW SHOWS WHERE WIND IS BLOWING TOWARD"
-    }
+    return parse_wind(raw)
 
 
 def parse_atis_temp_dewpoint(atis_text):
@@ -3246,9 +3236,8 @@ def parse_best_observation_values(
     Select the operational current observation values for the board.
 
     Final rule set:
-      - Wind: prefer valid wind from a current report over an older, degraded
-        report. Otherwise, higher gust wins first, then higher sustained speed
-        if gusts are close, then ATIS if both are close.
+      - Wind: use one complete current observation, newest UTC time first.
+        Break ties by peak, sustained speed, then ATIS when both are close.
       - Altimeter: prefer ATIS when valid; METAR is backup.
       - Visibility: compare valid current prevailing values and prefer the lower
         value, or ATIS for a tie. If neither is current, use the latest valid
@@ -3367,13 +3356,19 @@ def parse_best_observation_values(
 
     def choose_wind(atis_value, metar_value):
         if valid_wind(atis_value) and valid_wind(metar_value):
-            if atis_observed is not None and metar_observed is not None:
-                if atis_fetch_status == "OK" and metar_fetch_status != "OK" and atis_observed > metar_observed:
+            # A retained ATIS remains useful for runway context but cannot
+            # override live METAR wind. A gust is optional, including at calm.
+            live_metar = metar_fetch_status in {"OK", "WARN_SOURCE"}
+            if atis_fetch_status != "OK" and live_metar:
+                field_sources["wind"] = "METAR"
+                return metar_value
+            if atis_observed != metar_observed:
+                if atis_observed is not None and (metar_observed is None or atis_observed > metar_observed
+                        or (atis_fetch_status == "OK" and not live_metar)):
                     field_sources["wind"] = "ATIS"
                     return atis_value
-                if metar_fetch_status == "OK" and atis_fetch_status != "OK" and metar_observed > atis_observed:
-                    field_sources["wind"] = "METAR"
-                    return metar_value
+                field_sources["wind"] = "METAR"
+                return metar_value
 
             atis_gust = atis_value.get("windGustKt") if atis_value.get("windGustKt") is not None else atis_value.get("windSpeedKt")
             metar_gust = metar_value.get("windGustKt") if metar_value.get("windGustKt") is not None else metar_value.get("windSpeedKt")
@@ -6877,8 +6872,7 @@ def build_weather_json():
     previous_visibility_sm = reference_numeric(trend_reference_sample, previous_data, "visibilitySm", parse_visibility_sm)
     previous_ceiling_ft = reference_numeric(trend_reference_sample, previous_data, "ceilingFt", parse_ceiling_ft)
 
-    previous_wind_speed = reference_numeric(trend_reference_sample, previous_data, "windSpeedKt")
-    previous_wind_gust = reference_numeric(trend_reference_sample, previous_data, "windGustKt")
+    previous_wind_speed, previous_wind_gust = reference_wind(trend_reference_sample, previous_data)
     previous_temp_c = reference_numeric(trend_reference_sample, previous_data, "tempC")
     previous_dewpoint_c = reference_numeric(trend_reference_sample, previous_data, "dewpointC")
 
