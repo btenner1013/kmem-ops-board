@@ -641,7 +641,6 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 #rvrHeader[hidden]{display:none!important}
 .visibility-detail-head{display:flex;align-items:baseline;flex-wrap:nowrap;column-gap:.45em;min-width:0}
 .visibility-detail-head > .detail-label{margin-bottom:0;white-space:nowrap}
-.visibility-last-known{color:var(--warning)!important}
 #visibilityLabel{flex:none}
 #rvrHeader{min-width:0;flex:0 1 auto;text-align:left}
 #rvrHeader .rvr-reading{font:inherit;color:inherit}
@@ -652,17 +651,6 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 @media (max-width:900px){
   .details-grid:has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading){
     grid-template-columns:minmax(0,2.12fr) minmax(0,1fr) !important;
-  }
-}
-@media (max-width:520px){
-  .visibility-detail-head:has(> .visibility-last-known):has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading){
-    column-gap:.18em;
-  }
-  .visibility-detail-head:has(#rvrHeader:not([hidden]) .rvr-reading ~ .rvr-reading) > #visibilityLabel.visibility-last-known{
-    font-size:.59rem!important;
-  }
-  .visibility-detail-head:has(> .visibility-last-known) > #rvrHeader:has(.rvr-reading ~ .rvr-reading){
-    letter-spacing:-.025em;
   }
 }
 @media (max-width:950px) and (max-height:520px) and (orientation:landscape){
@@ -1617,29 +1605,26 @@ window.addEventListener("resize",()=>setTimeout(fitClockPanels,60));
 
 
 function parseVisibilitySM(metar){
-  const tokens=metar.split(/\s+/);
-  for(let i=0;i<tokens.length;i++){
-    if(tokens[i]==="SM"&&i>0)return parseVisibilityToken(tokens[i-1]);
-    if(tokens[i].endsWith("SM"))return parseVisibilityToken(tokens[i].replace("SM",""));
-  }
-  return null;
+  const match=metarObservationBody(metar).match(/(?:^|\s)([MP]?(?:\d{1,2} \d+\/\d+|\d+\/\d+|\d{1,2}(?:\.\d+)?))\s*SM\b/);
+  return match?visibilityDisplayValue(match[1]+" SM"):null;
 }
 
-function parseVisibilityToken(token){
-  token=token.trim();
-  if(token.includes("/")){
-    const parts=token.split("/");
-    if(parts.length===2)return parseFloat(parts[0])/parseFloat(parts[1]);
-  }
-  const value=parseFloat(token);
-  return isNaN(value)?null:value;
+function metarObservationBody(metar){
+  return (metar||"").toUpperCase().split(/\b(?:RMKS?|REMARKS?|TEMPO|BECMG)\b/)[0].trim().replace(/=$/,"");
+}
+
+function visibilityDisplayValue(display){
+  const match=typeof display==="string"&&display.match(/^[MP]?(?:(\d{1,2}) )?(\d+(?:\.\d+)?)(?:\/(\d+))? SM$/);
+  if(!match||(match[1]&&!match[3]))return null;
+  const value=Number(match[1]||0)+Number(match[2])/Number(match[3]||1);
+  return Number.isFinite(value)&&value<=99?value:null;
 }
 
 function parseCeilingFeet(metar){
-  const tokens=metar.split(/\s+/);
+  const tokens=metarObservationBody(metar).split(/\s+/);
   let ceiling=null;
   tokens.forEach(token=>{
-    const match=token.match(/^(BKN|OVC|VV)(\d{3})/);
+    const match=token.match(/^(BKN|OVC|VV)(\d{3})(?:CB|TCU)?$/);
     if(match){
       const feet=parseInt(match[2],10)*100;
       if(ceiling===null||feet<ceiling)ceiling=feet;
@@ -1649,15 +1634,41 @@ function parseCeilingFeet(metar){
 }
 
 function selectedCeilingFeet(data, fallbackCeiling){
-  if(data?.ceilingFt===null&&data.ceilingDisplay==="UNL"&&data.obsFieldSources?.ceiling==="ATIS")return null;
-  if(data?.ceilingFt!=null&&!isNaN(Number(data.ceilingFt)))return Number(data.ceilingFt);
-  return fallbackCeiling!=null&&!isNaN(Number(fallbackCeiling))?Number(fallbackCeiling):null;
+  const source=data?.obsFieldSources?.ceiling;
+  if(source==="NONE")return null;
+  const feet=data?.ceilingFt===undefined&&!source?fallbackCeiling:data?.ceilingFt;
+  if(!Number.isInteger(feet)||feet<0||feet>100000)return null;
+  if(data?.ceilingDisplay!==undefined&&String(data.ceilingDisplay).replace(/,/g,"")!==feet+" FT")return null;
+  return matchesSelectedObservation(data,source,"CeilingFt",feet)?feet:null;
 }
 
-function selectedVisibilitySm(data,fallbackVis){
-  if(data?.visibilitySm===null&&data.obsFieldSources?.visibility==="NONE")return null;
-  if(data?.visibilitySm!=null&&!isNaN(Number(data.visibilitySm)))return Number(data.visibilitySm);
-  return fallbackVis!=null&&!isNaN(Number(fallbackVis))?Number(fallbackVis):null;
+function matchesSelectedObservation(data,source,field,value){
+  if(!source)return true;
+  if(source!=="ATIS"&&source!=="METAR")return false;
+  const prefix=source.toLowerCase(),reported=data?.[prefix+field],status=data?.[prefix+"FetchStatus"];
+  return (reported===undefined||reported===value)&&
+    (status===undefined||/^(?:OK|WARN_SOURCE|STALE_SOURCE|USED_LAST_GOOD|WARN_LAST_GOOD|STALE_LAST_GOOD)$/.test(status));
+}
+
+function confirmedUnlimitedCeiling(data,metar){
+  // The publisher also formats an unknown ceiling as UNL. Require sky evidence.
+  if(data?.ceilingFt!=null||(data?.ceilingDisplay!==undefined&&data.ceilingDisplay!=="UNL"))return false;
+  const source=data?.obsFieldSources?.ceiling;
+  let body;
+  if(source==="ATIS"){
+    if(data.ceilingDisplay!=="UNL"||!matchesSelectedObservation(data,source,"CeilingFt",null))return false;
+    body=String(data.atisText||"").toUpperCase()
+      .split(/\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b/)[0]
+      .replace(/\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b/g,"CLR").replace(/\b(FEW|SCT)\s+(\d{3})/g,"$1$2");
+    if(/\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b/.test(body))return false;
+  }else{
+    if((source&&source!=="NONE")||data?.atisCeilingFt!=null||!matchesSelectedObservation(data,"METAR","CeilingFt",null))return false;
+    body=metarObservationBody(metar);
+  }
+  const tokens=body.split(/[\s.,;=]+/);
+  const clear=/^(?:CLR|SKC|NSC|NCD|CAVOK|(?:FEW|SCT)\d{3}(?:CB|TCU)?)$/;
+  return tokens.some(token=>clear.test(token))&&
+    !tokens.some(token=>/^(?:BKN|OVC|VV|FEW|SCT|\/{3,}$)/.test(token)&&!clear.test(token));
 }
 
 function retainedVisibilityForDisplay(data){
@@ -1667,40 +1678,51 @@ function retainedVisibilityForDisplay(data){
       typeof record.display!=="string"||!/^(?:[MP]?\d{1,2}(?:\.\d)?|M?\d+\/\d+|\d{1,2} \d+\/\d+) SM$/.test(record.display)){
     return null;
   }
-  const [first,fraction]=record.display.slice(0,-3).replace(/^[MP]/,"").split(" ");
-  const value=parseVisibilityToken(first)+(fraction?parseVisibilityToken(fraction):0);
-  if(value!==record.value)return null;
+  if(visibilityDisplayValue(record.display)!==record.value)return null;
   const observed=parseUpdatedZ(record.observedZ);
   const generated=parseUpdatedZ(data.workflowMetadata?.lastWorkflowTimestampZ||data.allFeedsUpdatedZ||data.lastUpdatedZ);
   if(!observed||!generated||observed>generated||record.observedZ!==observed.toISOString().replace(".000Z","Z"))return null;
   return {...record,observed};
 }
 
-function lastKnownVisibilityCue(data,nowMs){
-  const record=retainedVisibilityForDisplay(data);
-  if(record)return record;
+function visibilityForDisplay(data,fallbackVis){
   const source=data?.obsFieldSources?.visibility;
-  if((source!=="ATIS"&&source!=="METAR")||!Number.isFinite(data.visibilitySm))return null;
-  const atis=source==="ATIS";
-  const status=atis?data.atisFetchStatus:data.metarFetchStatus;
-  if(!status)return null;
-  const observed=parseUpdatedZ(atis?data.atisObservedZ:data.metarObservedZ);
-  const warnAfter=(atis?60:55)*60000;
-  const degraded=status!=="OK"||data.lastKnownGoodUsed?.[atis?"atis":"metar"]===true||
-    (atis&&data.atisSourceIsCurrent===false)||(observed&&nowMs-observed.getTime()>=warnAfter);
-  const report=source==="METAR"&&/^\s*SPECI\b/i.test(data.metar||"")?"SPECI":source;
-  return degraded?{source:report,observed}:null;
+  if(source==="NONE")return retainedVisibilityForDisplay(data);
+  // A selected field is authoritative, including an explicit omission.
+  const value=data?.visibilitySm===undefined&&!source?fallbackVis:data?.visibilitySm;
+  if(!Number.isFinite(value)||value<0||value>99)return null;
+  if(!matchesSelectedObservation(data,source,"VisibilitySm",value))return null;
+  const display=data?.visibilityDisplay===undefined?value+" SM":data.visibilityDisplay;
+  return visibilityDisplayValue(display)===value?{value,display}:null;
 }
 
-function determineFlightCategoryFromData(data,metar,nowMs){
+function visibilityForCategory(reading){
+  if(!reading)return null;
+  // At category boundaries, M means less than and P means greater than.
+  return reading.value+(reading.display.startsWith("M")?-1e-6:reading.display.startsWith("P")?1e-6:0);
+}
+
+function canShowVisibilityTrend(data,nowMs){
+  const source=data?.obsFieldSources?.visibility;
+  if(source==="NONE"||!visibilityForDisplay(data,null))return false;
+  const atis=source==="ATIS";
+  const status=atis?data.atisFetchStatus:data.metarFetchStatus;
+  if(!status)return true;
+  const observed=parseUpdatedZ(atis?data.atisObservedZ:data.metarObservedZ);
+  const warnAfter=(atis?60:55)*60000;
+  return status==="OK"&&data.lastKnownGoodUsed?.[atis?"atis":"metar"]!==true&&
+    (!atis||data.atisSourceIsCurrent!==false)&&(!observed||nowMs-observed.getTime()<warnAfter);
+}
+
+function determineFlightCategoryFromData(data,metar){
   const ceiling=selectedCeilingFeet(data,parseCeilingFeet(metar||""));
-  const lastKnown=lastKnownVisibilityCue(data,nowMs);
-  const vis=lastKnown?null:selectedVisibilitySm(data,parseVisibilitySM(metar||""));
+  const vis=visibilityForCategory(visibilityForDisplay(data,parseVisibilitySM(metar||"")));
 
   if((ceiling!==null&&ceiling<500)||(vis!==null&&vis<1))return"LIFR";
-  if((ceiling!==null&&ceiling<1000)||(vis!==null&&vis<3))return"IFR";
-  if((ceiling!==null&&ceiling<=3000)||(vis!==null&&vis<=5))return"MVFR";
-  return lastKnown?"--":"VFR";
+  if(vis===null||(ceiling===null&&!confirmedUnlimitedCeiling(data,metar)))return"--";
+  if((ceiling!==null&&ceiling<1000)||vis<3)return"IFR";
+  if((ceiling!==null&&ceiling<=3000)||vis<=5)return"MVFR";
+  return"VFR";
 }
 
 function setCategoryDisplay(category){
@@ -2072,19 +2094,9 @@ function setMetricLabelTrend(labelId,labelText,trend,trendText){
 function setVisibilityLabel(data,nowMs=getBoardNowMs()){
   const label=document.getElementById("visibilityLabel");
   if(!label)return;
-  const lastKnown=lastKnownVisibilityCue(data,nowMs);
-  const wasLastKnown=label.classList.contains("visibility-last-known");
-  if(lastKnown){
-    const {source,observed}=lastKnown;
-    const timestamp=observed?" · "+observed.toISOString().slice(0,16).replace("T"," ")+"Z":"";
-    label.textContent="VIS LAST KNOWN";
-    label.title="Last known visibility · "+source+timestamp;
-  }else{
+  if(canShowVisibilityTrend(data,nowMs)){
     setMetricLabelTrend("visibilityLabel","VIS",data.visibilityTrend,data.visibilityTrendText);
-    label.removeAttribute("title");
-  }
-  label.classList.toggle("visibility-last-known",Boolean(lastKnown));
-  if(wasLastKnown!==Boolean(lastKnown))setCategoryDisplay(determineFlightCategoryFromData(data,data.metar,nowMs));
+  }else label.textContent="VIS";
 }
 
 function formatWindDisplay(value){
@@ -2386,8 +2398,8 @@ function renderBoardRvr(data,now,unreachable){
   const category=document.getElementById("category")?.textContent?.trim().toLowerCase();
   const tone=["vfr","mvfr","ifr","lifr"].includes(category)?"cat-"+category:"";
   heading.hidden=!readings.length;
-  const lastKnownVisibility=document.getElementById("visibilityLabel")?.classList.contains("visibility-last-known");
-  const signature=tone+"|"+Boolean(lastKnownVisibility)+"|"+JSON.stringify(readings);
+  const hasTrend=document.getElementById("visibilityLabel")?.childElementCount>0;
+  const signature=tone+"|"+hasTrend+"|"+JSON.stringify(readings);
   if(lastBoardRvrDisplay===signature)return;
   lastBoardRvrDisplay=signature;
   heading.className="detail-label"+(tone?" "+tone:"");
@@ -3942,7 +3954,7 @@ function ceilingConditionClass(data,fallbackCeiling){
 }
 
 function visibilityConditionClass(data,fallbackVis){
-  const vis=selectedVisibilitySm(data,fallbackVis);
+  const vis=visibilityForCategory(visibilityForDisplay(data,fallbackVis));
 
   if(vis===null)return "cat-vfr";
   if(vis<1)return "cat-lifr";
@@ -3954,14 +3966,15 @@ function visibilityConditionClass(data,fallbackVis){
 function updateDetails(data){
   const metar=data.metar||"";
   const fallbackCeiling=parseCeilingFeet(metar);
-  const visibility=selectedVisibilitySm(data,parseVisibilitySM(metar));
-  const retainedVisibility=retainedVisibilityForDisplay(data);
+  const fallbackVisibility=parseVisibilitySM(metar);
+  const visibility=visibilityForDisplay(data,fallbackVisibility);
 
   setAtisDisplay(data);
 
   const altimeterDisplay=data.altimeter||parseAltimeter(metar);
-  const ceilingDisplay=data.ceilingDisplay||(fallbackCeiling===null?"UNL":fallbackCeiling+" FT");
-  const visibilityDisplay=retainedVisibility?.display||data.visibilityDisplay||(visibility===null?"--":visibility+" SM");
+  const ceiling=selectedCeilingFeet(data,fallbackCeiling);
+  const ceilingDisplay=ceiling===null?(confirmedUnlimitedCeiling(data,metar)?"UNL":"--"):(data.ceilingDisplay||ceiling+" FT");
+  const visibilityDisplay=visibility?.display??"--";
 
   setMetricLabelTrend("altimeterLabel","ALTIMETER",data.altimeterTrend,data.altimeterTrendText);
   setMetricLabelTrend("ceilingLabel","CEILING",data.ceilingTrend,data.ceilingTrendText);
@@ -3969,7 +3982,7 @@ function updateDetails(data){
 
   setDetailValue("altimeter",safeValue(altimeterDisplay),"cat-vfr");
   setDetailValue("ceiling",safeValue(ceilingDisplay),ceilingConditionClass(data,fallbackCeiling));
-  setDetailValue("visibility",safeValue(visibilityDisplay),visibilityConditionClass(data,visibility));
+  setDetailValue("visibility",safeValue(visibilityDisplay),visibilityConditionClass(data,fallbackVisibility));
 
   setObservationAge(data);
 
@@ -4100,7 +4113,7 @@ function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages"}={}){
   window.kmemWeatherDelivery=delivery;
   if(window.kmemRenderLightningClosureOverlay) window.kmemRenderLightningClosureOverlay();
 
-  setCategoryDisplay(determineFlightCategoryFromData(data,metar,getBoardNowMs()));
+  setCategoryDisplay(determineFlightCategoryFromData(data,metar));
   updateDetails(data);
   window.kmemRefreshBwcHistoryCurrent?.();
   scheduleRawWeatherFit();

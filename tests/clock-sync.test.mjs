@@ -432,28 +432,24 @@ test('board uses published ATIS unlimited ceiling for the row and flight categor
   const c=vm.createContext({});
   vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("ceilingConditionClass","updateDetails")].join("\n"),c);
   const oldMetar="METAR KMEM 150954Z 29004KT 10SM BKN004 01/M01 A2996 RMK AO2";
-  const report={ceilingFt:null,ceilingDisplay:"UNL",obsFieldSources:{ceiling:"ATIS"},visibilitySm:10};
+  const report={ceilingFt:null,ceilingDisplay:"UNL",obsFieldSources:{ceiling:"ATIS"},visibilitySm:10,
+    atisText:"MEM ATIS INFO P 1054Z. 29004KT 10SM FEW030 SCT050 01/M01 A2996"};
   assert.equal(c.ceilingConditionClass(report,400),"cat-vfr");
   assert.equal(c.determineFlightCategoryFromData(report,oldMetar),"VFR");
   assert.equal(c.determineFlightCategoryFromData({...report,visibilitySm:2},oldMetar),"IFR");
+  for(const sky of ["","VV///","RMK CLR","SCT020 BKN///","A2996. METAR KMEM 151054Z 10SM CLR"]){
+    const atisText="MEM ATIS INFO P 1054Z. 29004KT 10SM "+sky;
+    assert.equal(c.determineFlightCategoryFromData({...report,atisText},oldMetar),"--");
+  }
   assert.equal(c.determineFlightCategoryFromData({visibilitySm:10},oldMetar),"LIFR");
 });
 
-test('visibility cue warns only for a retained or aged displayed source',()=>{
+test('VIS stays plain as an observation ages and its trend resumes on recovery',()=>{
   const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
-  const classes=new Set();
-  const label={
-    set textContent(value){this.innerHTML=value;},
-    removeAttribute(name){delete this[name];},
-    classList:{
-      contains(name){return classes.has(name);},
-      toggle(name,active){if(active)classes.add(name);else classes.delete(name);},
-    },
-  };
+  const label={set textContent(value){this.innerHTML=value;}};
   const context=vm.createContext({
     document:{getElementById:()=>label},
     formatTrendArrow:()=>'<span class="trend-arrow">▲</span>',
-    setCategoryDisplay:()=>{},
   });
   vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("setMetricLabelTrend","formatWindDisplay"),
     pick("parseUpdatedZ","isWeatherStale")].join("\n"),context);
@@ -463,24 +459,18 @@ test('visibility cue warns only for a retained or aged displayed source',()=>{
     atisFetchStatus:"OK",atisObservedZ:"2026-12-18T02:54:00Z",atisSourceIsCurrent:true,
     visibilitySm:10,obsFieldSources:{visibility:"ATIS"},
   };
-  const check=(data,at,lastKnown,description)=>{
+  const check=(data,at,trend)=>{
     context.setVisibilityLabel(data,at);
-    if(lastKnown){
-      assert.equal(label.innerHTML,"VIS LAST KNOWN");
-      assert.equal(label.title,description);
-    }else{
-      assert.match(label.innerHTML,/<span>VIS<\/span>/);
-      assert.match(label.innerHTML,/class="trend-arrow"/);
-      assert.equal(label.title,undefined);
-    }
-    assert.equal(classes.has("visibility-last-known"),lastKnown);
+    assert.equal(label.innerHTML,trend?'<span>VIS</span><span class="trend-arrow">▲</span>':'VIS');
+    assert.equal(label.title,undefined);
   };
-  check(current,now,false);
-  check({...current,visibilitySm:8,obsFieldSources:{visibility:"METAR"}},now,true,"Last known visibility · METAR · 2026-12-18 01:54Z");
-  check({...current,atisFetchStatus:"USED_LAST_GOOD"},now,true,"Last known visibility · ATIS · 2026-12-18 02:54Z");
-  check(current,Date.parse("2026-12-18T03:54:00Z"),true,"Last known visibility · ATIS · 2026-12-18 02:54Z");
+  check(current,now,true);
+  check({...current,visibilitySm:8,obsFieldSources:{visibility:"METAR"}},now,false);
+  check({...current,atisFetchStatus:"USED_LAST_GOOD"},now,false);
+  check(current,Date.parse("2026-12-18T03:54:00Z"),false);
   check({...current,visibilitySm:null,obsFieldSources:{visibility:"NONE"}},now,false);
-  check(current,now,false);
+  check(current,now,true);
+  assert.doesNotMatch(page,/VIS LAST KNOWN|visibility-last-known/);
 });
 
 test('explicitly missing published visibility never reintroduces a raw fallback',()=>{
@@ -490,24 +480,82 @@ test('explicitly missing published visibility never reintroduces a raw fallback'
   const metar="METAR KMEM 180154Z 00000KT CLR 04/00 A3024 RMK TWR VIS 1SM";
   const report={visibilitySm:null,obsFieldSources:{visibility:"NONE"}};
   assert.equal(context.visibilityConditionClass(report,1),"cat-vfr");
-  assert.equal(context.determineFlightCategoryFromData(report,metar),"VFR");
+  assert.equal(context.determineFlightCategoryFromData(report,metar),"--");
   assert.equal(context.visibilityConditionClass({},1),"cat-ifr");
 });
 
-test('separately retained visibility validates its real reading and never drives the current flight category',()=>{
+test('retained visibility uses the same validated reading for its value, color and category',()=>{
   const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
   const context=vm.createContext({});
-  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("parseUpdatedZ","isWeatherStale")].join("\n"),context);
+  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("parseUpdatedZ","isWeatherStale"),pick("ceilingConditionClass","updateDetails")].join("\n"),context);
   const metar="METAR KMEM 180254Z 00000KT CLR 04/00 A3024";
   const report={
     allFeedsUpdatedZ:"2026-12-18 02:55Z",visibilitySm:null,obsFieldSources:{visibility:"NONE"},
     visibilityLastKnown:{value:1.5,display:"1 1/2 SM",source:"ATIS",observedZ:"2026-12-18T01:54:00Z"},
   };
   assert.equal(context.retainedVisibilityForDisplay(report).display,"1 1/2 SM");
-  assert.equal(context.determineFlightCategoryFromData(report,metar),"--");
+  assert.equal(context.determineFlightCategoryFromData(report,metar),"IFR");
+  assert.equal(context.visibilityConditionClass(report,null),"cat-ifr");
   assert.equal(context.determineFlightCategoryFromData({...report,ceilingFt:600},metar),"IFR");
   const inconsistent={...report,visibilityLastKnown:{...report.visibilityLastKnown,value:8,display:"6 SM"}};
   assert.equal(context.retainedVisibilityForDisplay(inconsistent),null);
-  assert.equal(context.determineFlightCategoryFromData(inconsistent,metar),"VFR");
+  assert.equal(context.determineFlightCategoryFromData(inconsistent,metar),"--");
+  assert.equal(context.retainedVisibilityForDisplay({...report,visibilityLastKnown:{...report.visibilityLastKnown,observedZ:"2026-12-18T03:00:00Z"}}),null);
   assert.equal(context.retainedVisibilityForDisplay({...report,visibilitySm:10,obsFieldSources:{visibility:"METAR"}}),null);
+  assert.equal(context.determineFlightCategoryFromData({...report,visibilitySm:10,obsFieldSources:{visibility:"METAR"}},metar),"VFR");
+});
+
+test('22 Dec 2356Z Bravo remains VFR through Charlie and the subsequent METAR catch-up',()=>{
+  const context=vm.createContext({});
+  const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
+  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("parseUpdatedZ","isWeatherStale")].join("\n"),context);
+  const bravo={
+    metar:"METAR KMEM 222254Z 12008KT 10SM BKN045 OVC050 16/10 A2971",
+    atisText:"MEM ATIS INFO B 2254Z. 12008KT 10SM BKN045 OVC050 16/10 A2971",
+    metarFetchStatus:"OK",atisFetchStatus:"OK",atisSourceIsCurrent:true,
+    metarObservedZ:"2026-12-22T22:54:00Z",atisObservedZ:"2026-12-22T22:54:00Z",
+    visibilitySm:10,visibilityDisplay:"10 SM",ceilingFt:4500,obsFieldSources:{visibility:"ATIS",ceiling:"ATIS"},
+  };
+  const charlie={...bravo,atisText:"MEM ATIS INFO C 2354Z. 13015G21KT 10SM OVC060 17/09 A2969",
+    atisObservedZ:"2026-12-22T23:54:00Z",metarFetchStatus:"WARN_SOURCE",atisCeilingFt:6000,
+    obsFieldSources:{visibility:"ATIS",ceiling:"METAR"}};
+  const caughtUp={...charlie,metar:"METAR KMEM 222354Z 13015G21KT 10SM OVC060 17/09 A2969",
+    metarFetchStatus:"OK",metarObservedZ:charlie.atisObservedZ,ceilingFt:6000,obsFieldSources:bravo.obsFieldSources};
+  for(const [report,time] of [[bravo,"2026-12-22T23:56:00Z"],[charlie,"2026-12-22T23:57:00Z"],[caughtUp,"2026-12-23T00:06:10Z"]]){
+    assert.equal(context.determineFlightCategoryFromData(report,report.metar,Date.parse(time)),"VFR");
+  }
+});
+
+test('stale observations preserve category thresholds, including zero, and missing fields are never assumed VFR',()=>{
+  const context=vm.createContext({});
+  const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
+  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("parseUpdatedZ","isWeatherStale")].join("\n"),context);
+  for(const source of ["ATIS","METAR"]){
+    const report={obsFieldSources:{visibility:source,ceiling:source},atisFetchStatus:"USED_LAST_GOOD",metarFetchStatus:"STALE_SOURCE",
+      atisObservedZ:"2026-12-22T22:54:00Z",metarObservedZ:"2026-12-22T22:54:00Z"};
+    for(const [visibilitySm,ceilingFt,expected] of [
+      [10,4500,"VFR"],[5,4500,"MVFR"],[3,4500,"MVFR"],[2,4500,"IFR"],[1,4500,"IFR"],[0.5,4500,"LIFR"],[0,4500,"LIFR"],
+      [10,3000,"MVFR"],[10,1000,"MVFR"],[10,500,"IFR"],[10,400,"LIFR"],
+      [10,null,"--"],[null,4500,"--"],[null,null,"--"],[null,400,"LIFR"],[0.5,null,"LIFR"],[-1,4500,"--"],["",4500,"--"]
+    ])assert.equal(context.determineFlightCategoryFromData({...report,visibilitySm,ceilingFt},""),expected);
+  }
+  const unconfirmed={visibilitySm:10,ceilingFt:null,ceilingDisplay:"UNL",obsFieldSources:{visibility:"METAR",ceiling:"NONE"}};
+  for(const sky of ["","RMK BKN004","VV///","SCT030 BKN///"])assert.equal(context.determineFlightCategoryFromData(unconfirmed,"KMEM 222254Z 10SM "+sky),"--");
+  for(const sky of ["CLR","FEW030 SCT060"])assert.equal(context.determineFlightCategoryFromData(unconfirmed,"KMEM 222254Z 10SM "+sky),"VFR");
+});
+
+test('qualified visibility boundaries and conflicting source fields do not produce a misleading category',()=>{
+  const context=vm.createContext({});
+  const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
+  vm.runInContext(pick("parseVisibilitySM","setCategoryDisplay"),context);
+  const sample={ceilingFt:4500,visibilitySm:10,atisFetchStatus:"STALE_LAST_GOOD",obsFieldSources:{visibility:"ATIS",ceiling:"ATIS"}};
+  for(const [visibilitySm,visibilityDisplay,expected] of [[1,"M1 SM","LIFR"],[3,"M3 SM","IFR"],[5,"P5 SM","VFR"],[1.5,"1 1/2 SM","IFR"]]){
+    assert.equal(context.determineFlightCategoryFromData({...sample,visibilitySm,visibilityDisplay},""),expected);
+  }
+  for(const changes of [{atisCeilingFt:400},{ceilingDisplay:"400 FT"},{atisVisibilitySm:2},{visibilityDisplay:"1/0 SM"},
+    {atisFetchStatus:"UNAVAILABLE"},{obsFieldSources:{visibility:"ATIS",ceiling:"NONE"}}]){
+    assert.equal(context.determineFlightCategoryFromData({...sample,...changes},""),"--");
+  }
+  assert.equal(context.parseVisibilitySM("KMEM 222254Z 12008KT 1 1/2SM BKN045 RMK TWR VIS 1SM"),1.5);
+  assert.equal(context.parseVisibilitySM("KMEM 222254Z 12008KT BKN045 RMK TWR VIS 1SM"),null);
 });
