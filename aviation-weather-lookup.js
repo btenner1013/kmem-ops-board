@@ -141,7 +141,7 @@ function appendDecodedReport(container, decoded) {
         if (index) text.append("\n");
         const shear = line.match(/^⚠️\s+(?=Low-level wind shear:)/u);
         const gust = line.startsWith("Surface wind:") ? line.match(/\bgusting\b/i) : null;
-        const squall = /^(?:\p{Extended_Pictographic}\uFE0F?\s+)?Weather:/u.test(line) ? line.match(/\bsqualls?\b/i) : null;
+        const squall = /^(?:\p{Extended_Pictographic}\uFE0F?\s+)*Weather:/u.test(line) ? line.match(/\bsqualls?\b/i) : null;
         const windDetail = shear || gust || squall;
         if (windDetail) {
           const detail = document.createElement("span");
@@ -178,7 +178,7 @@ function appendDecodedReport(container, decoded) {
       const detail = document.createElement("dd");
       const value = String(line?.value || "UNKNOWN");
       const windDetail = term.textContent === "Wind" ? value.match(/\bgusting\b/i)
-        : term.textContent === "Present Weather" ? value.match(/\bsqualls?\b/i) : null;
+        : /^(?:Present|Recent) Weather$/.test(term.textContent) ? value.match(/\bsqualls?\b/i) : null;
       renderWindMarkedText(detail, value, windDetail);
       list.append(term, detail);
     }

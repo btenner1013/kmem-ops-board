@@ -3764,7 +3764,7 @@ test("sunrise and sunset markers use exact shared timeline geometry across multi
   assert.match(svg, /SUNSET/);
 });
 
-test("CAVOK and non-clear weather retain their existing symbols while unsupported stations omit KMEM solar truth", () => {
+test("CAVOK stays distinct from coded rain while unsupported stations omit KMEM solar truth", () => {
   const cavok = manualMeteogramPoint({
     clouds: { layers: [], clear: false, cavok: true, ceilingFt: null, display: "CAVOK" },
     weather: { icon: "◒", label: "CAVOK" },
@@ -3777,7 +3777,8 @@ test("CAVOK and non-clear weather retain their existing symbols while unsupporte
   });
   const svg = buildMeteogramSvgMarkup(manualMeteogramModel([cavok, rain]), { timeMode: "Z" });
   assert.match(svg, />◒<\/text>/);
-  assert.match(svg, />☂<\/text>/);
+  assert.match(svg, />🌧️<\/text>/);
+  assert.doesNotMatch(svg, />☂<\/text>/, "render the original weather code, not an old fallback glyph");
   assert.doesNotMatch(svg, /data-weather-symbol=/);
 
   const unsupportedModel = manualMeteogramModel([manualMeteogramPoint()], { station: "KATL", timeZone: "America/New_York" });
@@ -3785,6 +3786,74 @@ test("CAVOK and non-clear weather retain their existing symbols while unsupporte
   assert.doesNotMatch(unsupported, /data-solar-event=|data-weather-symbol="(?:sun|moon)"/);
   assert.match(unsupported, /data-weather-symbol="neutral-clear"/);
   assert.match(unsupported, /data-solar-phase="unknown"/, "unsupported stations never imply daylight");
+});
+
+test("conditional showers over prevailing clear skies keep their actual scope, raw codes and icon", () => {
+  for (const [type, label] of [["TEMPORARY", "TMP"], ["PROB30 TEMPORARY", "P30/T"], ["BECOMING", "BECMG"]]) {
+    const overlay = { type, conditions: { weatherCodes: ["VCSH"] } };
+    const point = manualMeteogramPoint({
+      kind: "FORECAST", reportType: "TAF", validZ: "2026-09-01T03:00:00Z", tafIssuanceZ: "2026-09-01T01:00:00Z",
+      weather: { icon: "☀", label: "CLEAR" },
+      [type === "BECOMING" ? "becoming" : "conditional"]: [overlay],
+    });
+    const model = manualMeteogramModel([point]);
+    const scene = meteogramWeatherSceneDefinition(point);
+    assert.equal(scene.showers, true);
+    assert.equal(scene.vicinity, true);
+    assert.equal(scene.rain, false);
+    assert.equal(scene.phenomena[0].conditional, true);
+    const svg = buildMeteogramSvgMarkup(model, { timeMode: "Z" });
+    assert.ok(svg.includes(`>${label} VCSH<`));
+    assert.match(svg, /data-weather-category="showers"[^>]*>🌧️<\/text>/);
+    assert.doesNotMatch(svg, /data-weather-symbol=|data-weather-rain-density=|>☀</);
+    assert.ok(buildMeteogramAccessibleTableMarkup(model).includes(`${scene.groups[0].provenance} VCSH · SHOWERS IN THE VICINITY`));
+  }
+});
+
+test("prevailing thunder nearby and temporary rain keep separate symbols and meanings", () => {
+  const point = manualMeteogramPoint({
+    kind: "FORECAST", reportType: "TAF", validZ: "2026-09-01T03:00:00Z", tafIssuanceZ: "2026-09-01T01:00:00Z",
+    weatherCodes: ["VCTS"], conditional: [{ type: "TEMPORARY", conditions: { weatherCodes: ["-RA"] } }],
+  });
+  const model = manualMeteogramModel([point]);
+  const svg = buildMeteogramSvgMarkup(model);
+  assert.match(svg, />VCTS · TMP -RA<\/text>/);
+  assert.match(svg, />🌩️<\/text>[\s\S]*>🌧️<\/text>/);
+  assert.doesNotMatch(svg, /⛈️/);
+  assert.match(svg, /data-weather-code="-RA" data-weather-density="1" data-weather-provenance="TEMPO"/);
+  assert.match(buildMeteogramAccessibleTableMarkup(model), /VCTS · THUNDERSTORMS IN THE VICINITY \| TEMPO -RA · LIGHT RAIN/);
+});
+
+test("mixed weather and squalls keep distinct bounded symbols in dense and printed charts", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "boardWindIcon");
+  try {
+    globalThis.boardWindIcon = () => '<svg class="board-wind-icon" viewBox="0 0 32 32"></svg>';
+    const raw = "SPECI KMEM 010254Z 24012G19KT 2SM -TSRAGR BR HZ SQ BKN020CB 18/14 A3000";
+    const model = buildMeteogramModel([meteogramReport({ raw })], { station: "KMEM", now: new Date("2026-09-01T02:54:00Z") });
+    const plan = buildMeteogramPrintPlan({ model, range: resolveMeteogramPrintRange({ model }) });
+    for (const markup of [
+      buildMeteogramSvgMarkup(model, {}, { viewportWidth: 390, pixelsPerHour: 40 }),
+      buildMeteogramSvgMarkup(model, {}, { viewportWidth: 1440 }),
+      buildMeteogramPrintPagesMarkup(plan),
+    ]) {
+      assert.match(markup, />-TSRAGR BR HZ SQ<\/text>/);
+      assert.match(markup, />⛈️<\/text>[\s\S]*>🧊<\/text>[\s\S]*>🌫️<\/text>[\s\S]*class="board-wind-icon"/);
+      assert.equal((markup.match(/>🌫️<\/text>/g) || []).length, 1, "two obscurations with one shared glyph");
+      assert.equal((markup.match(/class="board-wind-icon"/g) || []).length, 1);
+      assert.doesNotMatch(markup, /💨|🌬|data-weather-symbol="(?:sun|moon)"/);
+      const positions = [...markup.matchAll(/data-weather-category="thunder" x="([^"]+)" y="([^"]+)" style="font-size:(\d+)px"/g)];
+      assert.equal(positions.length, 3);
+      const [, left, width] = markup.match(/class="aviation-meteogram-column-hover" x="([^"]+)" y="0" width="([^"]+)"/);
+      for (const [, x, y, size] of positions) {
+        assert.ok(Number(x) - Number(size) / 2 >= Number(left));
+        assert.ok(Number(x) + Number(size) / 2 <= Number(left) + Number(width));
+        assert.ok(Number(y) - Number(size) >= 65 && Number(y) + Number(size) / 3 <= 100);
+      }
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "boardWindIcon", original);
+    else delete globalThis.boardWindIcon;
+  }
 });
 
 test("observed and forecast weather symbols receive restrained semantic colors without changing weather codes", () => {
@@ -3797,6 +3866,8 @@ test("observed and forecast weather symbols receive restrained semantic colors w
     ["thunder", manualMeteogramPoint({ weatherCodes: ["TSRA"] })],
     ["significant", manualMeteogramPoint({ weatherCodes: ["SQ"] })],
     ["ice", manualMeteogramPoint({ weatherCodes: ["FZRA"] })],
+    ["ice", manualMeteogramPoint({ weatherCodes: ["SHGS"] })],
+    ["ice", manualMeteogramPoint({ weatherCodes: ["-RAPE"] })],
     ["fog", manualMeteogramPoint({ weatherCodes: ["BR"] })],
     ["obscuration", manualMeteogramPoint({ weatherCodes: ["HZ"] })],
   ];

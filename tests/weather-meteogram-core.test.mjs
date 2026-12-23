@@ -162,7 +162,7 @@ test("structured METAR parsing preserves exact observed fields and precipitation
   ]);
   assert.equal(parsed.clouds.ceilingFt, 1500);
   assert.deepEqual(parsed.weatherCodes, ["-TSRA"]);
-  assert.equal(parsed.weather.icon, "⚡");
+  assert.equal(parsed.weather.icon, "⛈️");
   assert.equal(parsed.precipitation.rainObserved, true);
   assert.equal(parsed.precipitation.liquidEquivalentIn, 0.18);
   assert.equal(parsed.precipitation.snowDepthIn, 3);
@@ -234,9 +234,10 @@ test("observed MPS winds and standalone, vicinity, and freezing weather codes re
   assert.ok(Math.abs(mps.windSpeedKt - 5 * 1.943844492) < 0.000001);
   assert.ok(Math.abs(mps.windGustKt - 8 * 1.943844492) < 0.000001);
   assert.deepEqual(mps.weatherCodes, ["VCTS", "FZFG"]);
-  assert.equal(mps.weather.label, "THUNDER");
+  assert.equal(mps.weather.label, "THUNDERSTORMS IN THE VICINITY · FREEZING FOG");
+  assert.deepEqual(mps.weather.symbols, ["🌩️", "🧊", "🌫️"]);
 
-  for (const [code, expectedLabel] of [["TS", "THUNDER"], ["VCSH", "VICINITY SHOWERS"], ["FZFG", "FOG"]]) {
+  for (const [code, expectedLabel] of [["TS", "THUNDERSTORM"], ["VCSH", "SHOWERS IN THE VICINITY"], ["FZFG", "FREEZING FOG"]]) {
     const parsed = parseMeteogramObservation({
       station: "EGLL",
       timestamp: "2026-09-01T00:40:00Z",
@@ -246,6 +247,50 @@ test("observed MPS winds and standalone, vicinity, and freezing weather codes re
     assert.deepEqual(parsed.weatherCodes, [code]);
     assert.equal(parsed.weather.label, expectedLabel);
   }
+});
+
+test("observed phenomena and their symbols survive a clear sky without absorbing nearby weather or remarks", () => {
+  for (const [code, icon] of [
+    ["DZ", "💧"], ["RA", "🌧️"], ["SN", "❄️"], ["SG", "❄️"], ["IC", "❄️"],
+    ["PL", "🧊"], ["PE", "🧊"], ["GR", "🧊"], ["GS", "🧊"], ["UP", "❓"],
+    ["BR", "🌫️"], ["FG", "🌫️"], ["FU", "🌫️"], ["VA", "🌋"], ["DU", "🏜️"],
+    ["SA", "🏜️"], ["HZ", "🌫️"], ["BLPY", "🌊"], ["PO", "🏜️"], ["SQ", "SQ"],
+    ["FC", "🌪️"], ["+FC", "🌪️"], ["SS", "🏜️"], ["DS", "🏜️"], ["VIRGA", "☁️"],
+    ["VCSH", "🌧️"], ["VCTS", "🌩️"], ["-TSRAGR", "⛈️ 🧊"], ["FZDZ", "🧊 💧"],
+    ["FZRA", "🧊 🌧️"], ["SHGS", "🧊"], ["-SNRA", "❄️ 🌧️"], ["-RASN", "🌧️ ❄️"],
+  ]) {
+    const raw = `SPECI COR SARA 312354Z 24012KT 6SM ${code} CLR 04/01 A2998 TEMPO 2SM +TSRA RMK FG P0012`;
+    const parsed = parseMeteogramObservation({ ...report({ raw }), station: "SARA" });
+    assert.deepEqual(parsed.weatherCodes, [code]);
+    assert.equal(parsed.weather.icon, icon, code);
+    assert.notEqual(parsed.weather.label, "CLEAR", code);
+    assert.equal(parsed.precipitation.liquidEquivalentIn, 0.12, "retain the independently reported amount");
+  }
+  for (const code of ["VCSH", "VCTS", "VCBLSN", "BLSN", "DRSN", "VIRGA"]) {
+    const parsed = parseMeteogramObservation(report({ raw: `KTCM 312354Z 20008KT 10SM ${code}=` }));
+    assert.deepEqual(parsed.weatherCodes, [code]);
+    assert.equal(parsed.precipitation.rainObserved, false, code);
+    assert.equal(parsed.precipitation.snowObserved, false, code);
+    assert.equal(parsed.precipitation.liquidEquivalentIn, null);
+  }
+});
+
+test("TAF weather retains original mixed-code order and group boundaries through BECMG and NSW", () => {
+  const raw = "TAF KTCM 010200Z 0103/0112 18008KT P6SM VCSH SCT050 TEMPO 0104/0105 -SNRA BR PROB30 TEMPO 0105/0106 VCSH FM010600 23008KT 4SM -TSRAGR BKN030CB BECMG 0107/0108 NSW SCT050=";
+  const { buckets } = buildTafForecastBuckets({ ...tafReport({ raw }), station: "KTCM" }, { now: new Date("2026-09-01T03:00:00Z") });
+  const at = (hour) => buckets.find((bucket) => bucket.validZ === `2026-09-01T0${hour}:00:00.000Z`);
+  assert.deepEqual(at(3).weatherCodes, ["VCSH"]);
+  assert.equal(at(3).precipitation.rainForecast, false);
+  assert.deepEqual(at(4).conditional[0].conditions.weatherCodes, ["-SNRA", "BR"]);
+  assert.equal(at(4).precipitation.conditionalRainForecast, true);
+  assert.equal(at(4).precipitation.conditionalSnowForecast, true);
+  assert.deepEqual(at(5).conditional[0].conditions.weatherCodes, ["VCSH"]);
+  assert.equal(at(5).precipitation.conditionalRainForecast, false);
+  assert.deepEqual(at(6).weatherCodes, ["-TSRAGR"]);
+  assert.deepEqual(at(6).weather.symbols, ["⛈️", "🧊"]);
+  assert.deepEqual(at(7).weatherCodes, ["-TSRAGR"]);
+  assert.deepEqual(at(8).weatherCodes, []);
+  assert.ok(buckets.every((bucket) => bucket.precipitation.liquidEquivalentIn === null));
 });
 
 test("observed CAVOK retains its visibility bound and cloud semantics", () => {

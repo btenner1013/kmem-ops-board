@@ -71,7 +71,7 @@ test('LOWL observed rain and ceiling remain separate from METAR trend in live ch
  assert.equal(plan.pages[0].model.observations[0].clouds.ceilingFt,5000);
 });
 test('rain-cloud icon does not replace thunder or snow distinctions',()=>{
- for(const [wx,icon] of [['-RA','🌧️'],['DZ','🌧️'],['VCSH','🌧️'],['TSRA','⚡'],['-SN','❄']]){
+ for(const [wx,icon] of [['-RA','🌧️'],['DZ','💧'],['VCSH','🌧️'],['VCTS','🌩️'],['TSRA','⛈️'],['-SN','❄️']]){
   const model=buildMeteogramModel([{station:'KMEM',product:'METAR',timestamp:'2026-11-18T12:00:00Z',raw:`KMEM 181200Z 20010KT 6SM ${wx} BKN020 20/10 A2992`}],{station:'KMEM',now:new Date('2026-11-18T12:00:00Z')});
   assert.equal(model.observations[0].weather.icon,icon,wx);
  }

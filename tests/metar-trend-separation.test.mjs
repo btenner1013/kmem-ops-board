@@ -35,7 +35,7 @@ test('trend snow does not invent observed snowfall and remarks survive',()=>{
 });
 test('TAF change groups remain forecast blocks, not stripped as METAR trend',()=>{
  const d=decodeTafReport('TAF LOWL 171000Z 1710/1810 09005KT 9999 FEW050 TEMPO 1711/1713 3000 RA BR BKN005',{referenceTime:new Date('2026-11-17T10:00:00Z')});
- assert.equal(d.blocks.length,2);assert.equal(d.blocks[1].type,'TEMPORARY');assert.deepEqual(d.blocks[1].conditions.weather,['rain','mist']);
+ assert.equal(d.blocks.length,2);assert.equal(d.blocks[1].type,'TEMPORARY');assert.deepEqual(d.blocks[1].conditions.weather,['Rain','Mist']);
 });
 
 test('all observed graph fields are invariant under international trend additions',()=>{

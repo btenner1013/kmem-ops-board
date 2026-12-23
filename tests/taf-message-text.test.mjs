@@ -1,7 +1,119 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeMetarReport, decodeTafReport, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
+import { decodeMetarReport, decodeTafReport, decodeWeatherToken, formatDecodedTafText } from '../aviation-weather-lookup-core.js';
 const decode = (raw) => decodeTafReport(raw, { referenceTime: new Date('2026-11-18T09:00:00Z') });
+
+// Keep explicit expectations separate from the decoder's symbol table.
+const weatherExamples = [
+  ['VCSH','🌧️','Showers in the vicinity'],['VCTS','🌩️','Thunderstorms in the vicinity'],
+  ['VCTSRA','⛈️','Thunderstorms with rain in the vicinity'],['VCFG','🌫️','Fog in the vicinity'],
+  ['VCBLSN','❄️','Blowing snow in the vicinity'],['VCBLDU','🏜️','Blowing dust in the vicinity'],
+  ['VCBLSA','🏜️','Blowing sand in the vicinity'],['VCVA','🌋','Volcanic ash in the vicinity'],
+  ['VCDS','🏜️','Duststorm in the vicinity'],['VCSS','🏜️','Sandstorm in the vicinity'],
+  ['VCPO','🏜️','Dust or sand whirls in the vicinity'],['VCFC','🌪️','Funnel cloud in the vicinity'],
+  ['RA','🌧️','Rain'],['-RA','🌧️','Light rain'],['+RA','🌧️','Heavy rain'],['DZ','💧','Drizzle'],
+  ['SN','❄️','Snow'],['SG','❄️','Snow grains'],['IC','❄️','Ice crystals'],['GR','🧊','Hail'],
+  ['GS','🧊','Small hail or snow pellets'],['PL','🧊','Ice pellets'],['PE','🧊','Ice pellets'],
+  ['UP','❓','Unknown precipitation'],['BR','🌫️','Mist'],['FG','🌫️','Fog'],['FU','🌫️','Smoke'],
+  ['VA','🌋','Volcanic ash'],['DU','🏜️','Widespread dust'],['SA','🏜️','Sand'],['HZ','🌫️','Haze'],
+  ['PY','🌊','Spray'],['PO','🏜️','Dust or sand whirls'],['SQ','','Squalls'],['FC','🌪️','Funnel cloud'],
+  ['+FC','🌪️','Tornado or waterspout'],['SS','🏜️','Sandstorm'],['DS','🏜️','Duststorm'],
+  ['MIFG','🌫️','Shallow fog'],['PRFG','🌫️','Partial fog'],['BCFG','🌫️','Patches of fog'],
+  ['BLSN','❄️','Blowing snow'],['BLDU','🏜️','Blowing dust'],['BLPY','🌊','Blowing spray'],
+  ['DRSA','🏜️','Low drifting sand'],['DRSN','❄️','Low drifting snow'],['VIRGA','☁️','Virga'],
+  ['TS','🌩️','Thunderstorm'],['-TS','🌩️','Thunderstorm (-TS)'],['TSRA','⛈️','Thunderstorm with rain'],
+  ['-TSRA','⛈️','Thunderstorm with light rain'],['+TSRAGR','⛈️ 🧊','Thunderstorm with heavy rain and hail'],
+  ['TSSN','🌩️ ❄️','Thunderstorm with snow'],['TSGR','🌩️ 🧊','Thunderstorm with hail'],
+  ['-SHRA','🌧️','Light rain showers'],['-SHSN','❄️','Light snow showers'],['SHGS','🧊','Showers of small hail or snow pellets'],
+  ['FZRA','🧊 🌧️','Freezing rain'],['FZDZ','🧊 💧','Freezing drizzle'],['FZFG','🧊 🌫️','Freezing fog'],
+  ['-FZRAPL','🧊 🌧️','Light freezing rain and ice pellets'],['-FZRASN','🧊 🌧️ ❄️','Light freezing rain and snow'],
+  ['-SHRASN','🌧️ ❄️','Light rain and snow showers'],['+SHSNRA','❄️ 🌧️','Heavy snow and rain showers'],
+  ['RASN','🌧️ ❄️','Rain and snow'],['SNRA','❄️ 🌧️','Snow and rain'],['DZRA','💧 🌧️','Drizzle and rain'],
+  ['-RAFG','🌧️ 🌫️','Light rain and fog'],['BRRA','🌫️ 🌧️','Mist and rain'],['DZBR','💧 🌫️','Drizzle and mist'],
+];
+
+for (const [code,icons,text] of weatherExamples) {
+  test('WX lookup decodes '+code+' consistently in METAR, SPECI, TAF and copy text',()=>{
+    const prefix = icons ? icons+' ' : '';
+    for(const product of ['METAR','SPECI']){
+      const raw=product+' KTCM 180900Z 17010KT 3SM '+code+'=';
+      const decoded=decodeMetarReport(raw);
+      assert.equal(decoded.raw,raw);
+      assert.deepEqual(decoded.conditions.weatherCodes,[code]);
+      assert.deepEqual(decoded.conditions.weather,[text]);
+      assert.equal(decoded.lines.find(line=>line.label==='Present Weather').value,prefix+text);
+      assert.deepEqual(decoded.undecoded,[]);
+    }
+    const raw='TAF KTCM 180900Z 1809/1912 17010KT 3SM '+code+'=';
+    const taf=decode(raw);
+    assert.equal(taf.raw,raw);
+    assert.deepEqual(taf.blocks[0].conditions.weatherCodes,[code]);
+    assert.equal(formatDecodedTafText(taf).split('\n').filter(line=>line.includes('Weather:')).join('\n'),prefix+'Weather: '+text);
+    assert.deepEqual(taf.undecoded,[]);
+  });
+}
+
+test('all two- and three-part rain, snow, hail and pellet combinations retain order and distinct icons',()=>{
+  const marks={RA:'🌧️',SN:'❄️',PL:'🧊',GR:'🧊',GS:'🧊'};
+  const codes=Object.keys(marks);
+  for(const a of codes)for(const b of codes)for(const c of ['',...codes]){
+    const parts=[a,b,c].filter(Boolean);
+    if(new Set(parts).size!==parts.length)continue;
+    for(const sign of ['','-','+'])for(const descriptor of ['','SH','TS']){
+      const code=sign+descriptor+parts.join('');
+      const group=decodeWeatherToken(code);
+      assert.deepEqual(group.phenomena,parts,code);
+      assert.equal(group.qualifier,sign);
+      assert.equal(group.descriptor,descriptor);
+      const storm=descriptor==='TS';
+      const expected=storm?[parts.includes('RA')?'⛈️':'🌩️']:[];
+      for(const part of parts)if(!storm||part!=='RA')expected.push(marks[part]);
+      assert.deepEqual(group.icons,[...new Set(expected)],code);
+    }
+  }
+});
+
+test('KTCM BECMG keeps showers, icing aloft and later rain distinct',()=>{
+  const raw='TAF AMD KTCM 222340Z 2223/2403 20008KT 9999 BKN025 OVC030 QNH3023INS TEMPO 2223/2303 BKN015 BECMG 2303/2304 12005KT 9999 OVC035 QNH3011INS BECMG 2313/2314 15006KT 9999 VCSH BKN025 OVC040 610359 QNH3004INS BECMG 2322/2323 17012G18KT 8000 -RA OVC020 620409 QNH2995INS TX07/2321Z TN01/2223Z';
+  const taf=decodeTafReport(raw,{referenceTime:'2026-12-23T00:27:00Z'});
+  assert.deepEqual(taf.blocks.map(b=>b.conditions.weatherCodes),[[],[],[],['VCSH'],['-RA']]);
+  assert.deepEqual(taf.undecoded,[]);
+  assert.equal(taf.raw,raw);
+  const text=formatDecodedTafText(taf);
+  assert.match(text,/🌧️ Weather: Showers in the vicinity[\s\S]*🧊 Icing: Light mixed, 3,500–12,500 ft AGL[\s\S]*🌧️ Weather: Light rain[\s\S]*🧊 Icing: Light rime in cloud, 4,000–13,000 ft AGL/);
+});
+
+test('KMEM prevailing, TEMPO, PROB TEMPO, FM and BECMG keep independent groups and qualifiers',()=>{
+  const raw='TAF KMEM 222338Z 2300/2406 16014G22KT P6SM VCSH BKN035 OVC050 TEMPO 2300/2301 6SM -SHRA BR PROB30 TEMPO 2301/2303 3SM +TSRAGR BR BKN010CB FM230500 16015KT P6SM VCTS -SHRA BR BECMG 2312/2313 NSW SKC RMK RA TS';
+  const taf=decodeTafReport(raw,{referenceTime:'2026-12-23T00:27:00Z'});
+  assert.deepEqual(taf.blocks.map(b=>[b.type,b.conditions.weatherCodes]),[
+    ['INITIAL',['VCSH']],['TEMPORARY',['-SHRA','BR']],['PROB30 TEMPORARY',['+TSRAGR','BR']],
+    ['FROM',['VCTS','-SHRA','BR']],['BECOMING',[]]
+  ]);
+  assert.deepEqual(taf.undecoded,['RMK RA TS']);
+  assert.match(formatDecodedTafText(taf),/🌩️ Weather: Thunderstorms in the vicinity\n🌧️ Weather: Light rain showers\n🌫️ Weather: Mist/);
+  assert.match(formatDecodedTafText(taf),/No significant weather/);
+});
+
+test('recent weather, trends, comments, and incomplete groups do not become present weather',()=>{
+  const invalid=['VC','SH','FZ','BL','MIRA','-VCFG','VCVCSH','++TSRA','RAZZ','VCSHXX','RARA','+TSRAZZ','RAFGDZSN','CLOUD','620409'];
+  const metar=decodeMetarReport('METAR KMEM 180900Z 18010KT 10SM vcsh '+invalid.join(' ')+' RERA BKN045 TEMPO TSRA RMK VIRGA SN');
+  assert.deepEqual(metar.conditions.weatherCodes,['VCSH']);
+  assert.equal(metar.lines.find(line=>line.label==='Recent Weather').value,'🌧️ Rain');
+  assert.equal(metar.trendRaw,'TEMPO TSRA');
+  assert.deepEqual(metar.undecoded,[...invalid,'SN']);
+  assert.deepEqual(decode('TAF KTCM 180900Z 1809/1912 CAVOK 000000 6X0209 620400 51030').undecoded,['000000','6X0209','620400','51030']);
+});
+
+test('military TAF turbulence remains separate from weather and LLWS',()=>{
+  const taf=decode('TAF KTCM 180900Z 1809/1912 18008KT P6SM SKC 520003 510104 WS020/18040KT TEMPO 1810/1812 530205 FM181300 00000KT SKC 500000');
+  assert.ok(taf.blocks.every(b=>b.conditions.weatherCodes.length===0));
+  assert.deepEqual(taf.blocks.map(b=>b.conditions.layers.map(l=>l.value)),[
+    ['Occasional moderate in clear air, base below 100 ft AGL, 3,000 ft thick','Light, 1,000–5,000 ft AGL'],
+    ['Frequent moderate in clear air, 2,000–7,000 ft AGL'],['None']
+  ]);
+  assert.equal(taf.blocks[0].conditions.windShear.length,1);
+});
 test('text keeps dated local and UTC periods, gusts and probabilistic changes', () => {
   const text = formatDecodedTafText(decode('TAF KMEM 180900Z 1809/1912 36012G22KT P6SM SKC TEMPO 1810/1812 2SM -TSRA BKN020CB PROB30 1812/1814 1SM SN OVC010 FM181500 18008KT P6SM SCT040 BECMG 1900/1902 VRB03KT'));
   assert.match(text, /Surface wind: from N \(360° true\) at 12 kt, gusting 22 kt/);
@@ -12,8 +124,8 @@ test('text keeps dated local and UTC periods, gusts and probabilistic changes', 
   assert.match(text, /Temporary \(TEMPO\)/);
   assert.match(text, /30% chance/);
   assert.match(text, /Becoming/);
-  assert.match(text, /⛈️ Weather: Light thunderstorm rain/);
-  assert.match(text, /❄️ Weather: snow/);
+  assert.match(text, /⛈️ Weather: Thunderstorm with light rain/);
+  assert.match(text, /❄️ Weather: Snow/);
   assert.match(text, /☁️ Sky: Broken at 2000 ft; cumulonimbus/);
   assert.doesNotMatch(text, /☀|🌙/);
 });
@@ -167,12 +279,12 @@ test('decoded TAF and METAR mark gusts, squalls and LLWS without changing raw or
     assert.equal(forecast.split(icon).length - 1, 6);
     assert.match(forecast, /Initially.*board-wind-icon.*gusting 18 kt.*board-wind-icon.*Low-level wind shear:/s);
     assert.match(forecast, /Temporary \(TEMPO\).*🌧️ Weather: Light rain .*board-wind-icon.*squalls/s);
-    assert.match(forecast, /30% chance.*board-wind-icon.*gusting 28 kt.*board-wind-icon.*Low-level wind shear:.*⛈️ Weather: thunderstorm rain.*Weather: .*board-wind-icon.*squalls/s);
+    assert.match(forecast, /30% chance.*board-wind-icon.*gusting 28 kt.*board-wind-icon.*Low-level wind shear:.*⛈️ Weather: Thunderstorm with rain.*Weather: .*board-wind-icon.*Squalls/s);
     assert.doesNotMatch(forecast, /⚠️|💨|🌬/);
     const surface = nodes.find(n => n.tagName === 'dd' && markup(n).includes('gusting 21 kt'));
-    const squalls = nodes.find(n => n.tagName === 'dd' && markup(n).includes('squalls'));
+    const squalls = nodes.find(n => n.tagName === 'dd' && markup(n).includes('Squalls'));
     assert.ok(markup(surface).includes(`${icon} gusting 21 kt`));
-    assert.ok(markup(squalls).includes(`${icon} squalls`));
+    assert.ok(markup(squalls).includes(`${icon} Squalls`));
     await nodes.find(n => n.textContent === 'COPY TEXT').handlers.click();
     assert.equal(copied, formatDecodedTafText(decode(taf)));
   } finally {

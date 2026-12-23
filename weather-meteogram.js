@@ -6,7 +6,9 @@ import {
   formatTemperature,
   formatWind,
   formatMeteogramVisibility,
+  meteogramWeatherPresentation,
 } from "./weather-meteogram-core.js";
+import { decodeWeatherToken } from "./aviation-weather-lookup-core.js";
 import { meteogramSolarEvents, meteogramSolarPhase } from "./weather-meteogram-solar.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -711,6 +713,10 @@ export function meteogramVisualLabelMask(timeline, xPositions, minimumDistance =
   return visible;
 }
 
+function weatherLabelWidth(label, minimumDistance = 44) {
+  return clamp(String(label || "").length * 5.2 + 12, minimumDistance, 112);
+}
+
 export function meteogramWeatherLabelMask(timeline, xPositions, minimumDistance = 44) {
   const observations = Array.isArray(timeline) ? timeline : [];
   const positions = Array.isArray(xPositions) ? xPositions : [];
@@ -722,7 +728,7 @@ export function meteogramWeatherLabelMask(timeline, xPositions, minimumDistance 
       : scene.freezing || scene.hail ? 3000
         : scene.codes.length ? 2000
           : 0;
-    const width = clamp(Math.max(minimumDistance, String(label || "").length * 5.2 + 12), minimumDistance, 112);
+    const width = weatherLabelWidth(label, minimumDistance);
     return {
       index,
       x: Number(positions[index]),
@@ -810,29 +816,34 @@ export function buildMeteogramStickyTimeRulerMarkup(model = {}, settings = {}, d
 }
 
 function weatherColumnLabel(observation) {
+  const prevailing = observation.weatherCodes.join(" ");
   const overlays = forecastOverlays(observation);
   if (isForecast(observation) && overlays.length) {
     const conditionalLabels = overlays.flatMap((entry) => {
       const codes = entry.conditions?.weatherCodes || [];
       return codes.length ? [`${visualConditionalTypeLabel(entry)} ${codes.join("/")}`] : [];
     });
-    if (conditionalLabels.length) return conditionalLabels.join(" · ");
+    if (conditionalLabels.length) return [prevailing, ...conditionalLabels].filter(Boolean).join(" · ");
   }
-  if (observation.weatherCodes.length) return observation.weatherCodes.join(" ");
+  if (prevailing) return prevailing;
   if (observation.clouds.cavok) return "CAVOK";
   if (observation.clouds.clear) return observation.clouds.display || "CLR";
   const covers = [...new Set(observation.clouds.layers.map((layer) => layer.cover))];
   return covers.length ? covers.join("/") : "NO WX";
 }
 
-function weatherColumnIcon(observation) {
+function weatherColumnPresentation(observation) {
   const conditionalCodes = forecastOverlays(observation).flatMap((entry) => entry.conditions?.weatherCodes || []);
-  const joined = conditionalCodes.join(" ");
-  if (/TS/.test(joined)) return "⚡";
-  if (/SN|SG|PL/.test(joined)) return "❄";
-  if (/RA|DZ/.test(joined)) return "🌧️";
-  if (/FG|BR/.test(joined)) return "≋";
-  return observation.weather.icon;
+  const codes = [...(observation.weatherCodes || []), ...conditionalCodes];
+  return codes.length ? meteogramWeatherPresentation(codes, observation.clouds) : observation.weather;
+}
+
+function weatherColumnDescription(observation) {
+  const { groups } = meteogramWeatherSceneDefinition(observation);
+  if (!groups.length) return `${weatherColumnLabel(observation)} · ${observation.weather?.label || "—"}`;
+  return groups.map(({ conditional, provenance, codes, phenomena }) => (
+    `${conditional ? provenance + " " : ""}${codes.join(" ")} · ${phenomena.map((entry) => entry.meaning).join(" · ")}`
+  )).join(" | ");
 }
 
 function clearWeatherIconMarkup(observation, weatherCategory, station) {
@@ -853,10 +864,28 @@ function clearWeatherIconMarkup(observation, weatherCategory, station) {
   </g>`;
 }
 
-function weatherIconMarkup(observation, weatherCategory, station) {
+function weatherIconMarkup(observation, presentation, weatherCategory, station, availableWidth) {
   const clearIcon = clearWeatherIconMarkup(observation, weatherCategory, station);
   if (clearIcon) return clearIcon;
-  return `<text class="aviation-meteogram-weather-icon aviation-meteogram-weather-${weatherCategory}" data-weather-category="${weatherCategory}" x="0" y="88">${escapeMarkup(weatherColumnIcon(observation))}</text>`;
+  const attributes = `class="aviation-meteogram-weather-icon aviation-meteogram-weather-${weatherCategory}" data-weather-category="${weatherCategory}"`;
+  if (!presentation.symbols?.length) return `<text ${attributes} x="0" y="88">${escapeMarkup(presentation.icon)}</text>`;
+  const symbols = presentation.symbols;
+  // Keep the row between the TAF source tag and the raw code, including in the printed SVG.
+  const rows = symbols.length > 1 && availableWidth / symbols.length < 16 ? 2 : 1;
+  const columns = Math.ceil(symbols.length / rows);
+  const pitch = Math.min(availableWidth / columns, rows === 1 ? 28 : 17);
+  const size = Math.floor(Math.min(pitch * 0.82, rows === 1 ? 23 : 13));
+  return symbols.map((symbol, i) => {
+    const row = Math.floor(i / columns);
+    const count = Math.min(columns, symbols.length - row * columns);
+    const x = (i % columns - (count - 1) / 2) * pitch;
+    const y = rows === 1 ? 83 : 75 + row * 15;
+    if (symbol === "SQ" && typeof globalThis.boardWindIcon === "function") {
+      const wind = globalThis.boardWindIcon().replace("<svg ", `<svg width="${size}" height="${size}" style="width:${size}px;height:${size}px" `);
+      return `<g ${attributes} transform="translate(${x - size / 2} ${y - size / 2})">${wind}</g>`;
+    }
+    return `<text ${attributes} x="${x}" y="${y + size * 0.32}" style="font-size:${size}px">${escapeMarkup(symbol)}</text>`;
+  }).join("");
 }
 
 function solarEventAccessibleLabel(event, station) {
@@ -865,19 +894,8 @@ function solarEventAccessibleLabel(event, station) {
   return `${event.type.toUpperCase()} · ${local.date} ${local.time} ${local.zone} · ${zulu.date} ${compactTimeText(zulu, "Z")}`;
 }
 
-export function meteogramWeatherVisualCategory(observation = {}) {
-  const conditionalCodes = forecastOverlays(observation).flatMap((entry) => entry.conditions?.weatherCodes || []);
-  const prevailingCodes = Array.isArray(observation.weatherCodes) ? observation.weatherCodes : [];
-  const codes = conditionalCodes.length ? conditionalCodes : prevailingCodes;
-  const joined = codes.join(" ").toUpperCase();
-  if (/TS/.test(joined)) return "thunder";
-  if (/SQ|FC/.test(joined)) return "significant";
-  if (/FZRA|FZDZ|\bPL\b|\bIC\b|\bGR\b|\bGS\b/.test(joined)) return "ice";
-  if (/SN|SG/.test(joined)) return "snow";
-  if (/SH|VCSH/.test(joined)) return "showers";
-  if (/RA|DZ|UP/.test(joined)) return "rain";
-  if (/FG|BR/.test(joined)) return "fog";
-  if (/HZ|FU|VA|DU|SA|PY|PO|SS|DS/.test(joined)) return "obscuration";
+export function meteogramWeatherVisualCategory(observation = {}, presentation = weatherColumnPresentation(observation)) {
+  if (presentation?.category) return presentation.category;
   if (observation.clouds?.cavok || observation.clouds?.clear) return "clear";
   if (Array.isArray(observation.clouds?.layers) && observation.clouds.layers.length) return "cloud";
   return "other";
@@ -1243,7 +1261,7 @@ export function buildMeteogramAccessibleTableMarkup(model, settings = {}) {
     return `<tr>
       <th scope="row">${escapeMarkup(displayedTime)}</th>
       <td>${escapeMarkup(type)}</td>
-      <td>${escapeMarkup(`${weatherColumnLabel(observation)} · ${observation.weather?.label || "—"}`)}</td>
+      <td>${escapeMarkup(weatherColumnDescription(observation))}</td>
       <td>${escapeMarkup(temperatureSemantics)}</td>
       <td>${escapeMarkup(formatTemperature(observation.dewPointC, normalizedSettings.temperatureUnit))}</td>
       <td>${escapeMarkup(wind)}</td>
@@ -2088,53 +2106,31 @@ function cloudShapeMarkup(layer, width, baseY, idPrefix = "aviationMeteogram") {
   </g>`;
 }
 
-function weatherCodeMeaning(code) {
-  const value = String(code || "").toUpperCase();
-  const intensity = value.startsWith("-") ? "LIGHT " : value.startsWith("+") ? "HEAVY " : "";
-  const vicinity = value.includes("VC") ? "IN THE VICINITY: " : "";
-  const meanings = [];
-  if (value.includes("TS")) meanings.push("THUNDERSTORM");
-  if (value.includes("SH") && !value.includes("TS")) meanings.push("SHOWERS");
-  if (value.includes("FZ")) meanings.push("FREEZING");
-  if (value.includes("DZ")) meanings.push("DRIZZLE");
-  if (value.includes("RA")) meanings.push("RAIN");
-  if (value.includes("BLSN")) meanings.push("BLOWING SNOW");
-  else if (value.includes("DRSN")) meanings.push("DRIFTING SNOW");
-  else if (value.includes("SN")) meanings.push("SNOW");
-  if (value.includes("SG")) meanings.push("SNOW GRAINS");
-  if (value.includes("PL")) meanings.push("ICE PELLETS");
-  if (value.includes("GR")) meanings.push("HAIL");
-  if (value.includes("GS")) meanings.push("SMALL HAIL OR SNOW PELLETS");
-  if (value.includes("FG")) meanings.push("FOG");
-  if (value.includes("BR")) meanings.push("MIST");
-  if (value.includes("HZ")) meanings.push("HAZE");
-  return `${vicinity}${intensity}${meanings.join(" AND ") || value}`.trim();
-}
-
 function weatherPhenomenonDefinition(code, { conditional = false, provenance = "PREVAILING" } = {}) {
   const value = String(code || "").toUpperCase();
-  const density = value.startsWith("+") ? 3 : value.startsWith("-") ? 1 : 2;
-  const windDrivenSnow = /(?:BL|DR)SN/.test(value);
+  const { qualifier, descriptor, phenomena = [], text = value } = decodeWeatherToken(value) || {};
+  const density = qualifier === "+" ? 3 : qualifier === "-" ? 1 : 2;
+  const windDrivenSnow = ["BL", "DR"].includes(descriptor) && phenomena.includes("SN");
   return {
     code: value,
-    meaning: weatherCodeMeaning(value),
+    meaning: text.toUpperCase(),
     conditional,
     provenance,
     density,
-    vicinity: value.includes("VC"),
-    showers: value.includes("SH"),
-    thunder: value.includes("TS"),
-    freezing: /FZ(?:RA|DZ)/.test(value),
-    rain: value.includes("RA") || value.includes("VCSH"),
-    drizzle: value.includes("DZ"),
-    snow: !windDrivenSnow && /SN|SG/.test(value),
+    vicinity: qualifier === "VC",
+    showers: descriptor === "SH",
+    thunder: descriptor === "TS",
+    freezing: descriptor === "FZ",
+    rain: phenomena.includes("RA"),
+    drizzle: phenomena.includes("DZ"),
+    snow: !windDrivenSnow && (phenomena.includes("SN") || phenomena.includes("SG")),
     windDrivenSnow,
-    icePellets: value.includes("PL"),
-    hail: value.includes("GR"),
-    smallHail: value.includes("GS"),
-    fog: value.includes("FG"),
-    mist: value.includes("BR"),
-    haze: value.includes("HZ"),
+    icePellets: phenomena.includes("PL") || phenomena.includes("PE"),
+    hail: phenomena.includes("GR"),
+    smallHail: phenomena.includes("GS"),
+    fog: phenomena.includes("FG"),
+    mist: phenomena.includes("BR"),
+    haze: phenomena.includes("HZ"),
   };
 }
 
@@ -3016,7 +3012,8 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
 
   const weatherMarkup = timeline.map((observation, index) => {
     const bounds = cellBounds[index];
-    const weatherCategory = meteogramWeatherVisualCategory(observation);
+    const presentation = weatherColumnPresentation(observation);
+    const weatherCategory = meteogramWeatherVisualCategory(observation, presentation);
     const cluster = densityLayout.clusterByIndex[index];
     const clusterSummaryIndex = cluster?.thunderRepresentativeIndex ?? cluster?.representativeIndex;
     const clusterSummary = Boolean(cluster && clusterSummaryIndex === index);
@@ -3025,6 +3022,11 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
     const weatherLabel = clusterSummary && cluster.thunderIndexes.length
       ? `TS ×${cluster.thunderIndexes.length}`
       : weatherColumnLabel(observation);
+    const weatherWidth = Math.max(12, Math.min(
+      weatherLabelWidth(weatherLabel), (displayX - plotLeft) * 2, (width - displayX) * 2,
+      clusterSummary ? cluster.right - cluster.left : Infinity,
+    ) - 4);
+    const labelFit = weatherLabel.length * 5.2 > weatherWidth ? ` textLength="${weatherWidth}" lengthAdjust="spacingAndGlyphs"` : "";
     const title = clusterSummary
       ? `${cluster.firstTimeZ} through ${cluster.lastTimeZ} · shared dense-cluster weather cue · ${columnTitle(observation, normalizedSettings)}`
       : columnTitle(observation, normalizedSettings);
@@ -3032,8 +3034,8 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
     <title>${escapeMarkup(title)}</title>
     <rect class="aviation-meteogram-column-hover" x="${(bounds.left - displayX).toFixed(1)}" y="0" width="${cellWidthAt(index).toFixed(1)}" height="${height}"/>
     ${showWeather ? `${isForecast(observation) ? `<text class="aviation-meteogram-forecast-tag" x="0" y="65">${observation.becoming?.length ? "BECMG" : escapeMarkup(forecastBucketVisualSourceLabel(observation))}</text>` : ""}
-    ${weatherIconMarkup(observation, weatherCategory, model.station)}
-    <text class="aviation-meteogram-weather-code" x="0" y="109">${escapeMarkup(weatherLabel)}</text>` : ""}
+    ${weatherIconMarkup(observation, presentation, weatherCategory, model.station, weatherWidth)}
+    <text class="aviation-meteogram-weather-code" x="0" y="109"${labelFit}>${escapeMarkup(weatherLabel)}</text>` : ""}
   </g>`;
   }).join("");
 

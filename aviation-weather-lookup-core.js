@@ -159,18 +159,22 @@ function normalizedRaw(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
-const WEATHER_DESCRIPTORS = Object.freeze({
-  MI: "shallow", PR: "partial", BC: "patches", DR: "low drifting",
-  BL: "blowing", SH: "showers", TS: "thunderstorm", FZ: "freezing",
+// Decode each complete group once. Use the actual codes for the symbols and
+// meteogram, so translated wording can never change the reported weather.
+const WEATHER_PHENOMENA = Object.freeze({
+  DZ: ["drizzle", "💧"], RA: ["rain", "🌧️"], SN: ["snow", "❄️"], SG: ["snow grains", "❄️"],
+  IC: ["ice crystals", "❄️"], PL: ["ice pellets", "🧊"], PE: ["ice pellets", "🧊"],
+  GR: ["hail", "🧊"], GS: ["small hail or snow pellets", "🧊"], UP: ["unknown precipitation", "❓"],
+  BR: ["mist", "🌫️"], FG: ["fog", "🌫️"], FU: ["smoke", "🌫️"], HZ: ["haze", "🌫️"],
+  VA: ["volcanic ash", "🌋"], DU: ["widespread dust", "🏜️"], SA: ["sand", "🏜️"],
+  PY: ["spray", "🌊"], PO: ["dust or sand whirls", "🏜️"], SS: ["sandstorm", "🏜️"],
+  DS: ["duststorm", "🏜️"], FC: ["funnel cloud", "🌪️"], VIRGA: ["virga", "☁️"],
+  SQ: ["squalls", ""], // The display inserts the Board's wind SVG at the word.
 });
 
-const WEATHER_PHENOMENA = Object.freeze({
-  DZ: "drizzle", RA: "rain", SN: "snow", SG: "snow grains",
-  IC: "ice crystals", PL: "ice pellets", GR: "hail", GS: "small hail/snow pellets",
-  UP: "unknown precipitation", BR: "mist", FG: "fog", FU: "smoke",
-  VA: "volcanic ash", DU: "widespread dust", SA: "sand", HZ: "haze",
-  PY: "spray", PO: "dust/sand whirls", SQ: "squalls", FC: "funnel cloud/tornado/waterspout",
-  SS: "sandstorm", DS: "duststorm",
+const WEATHER_DESCRIPTORS = Object.freeze({
+  MI: "shallow", PR: "partial", BC: "patches of", DR: "low drifting",
+  BL: "blowing", FZ: "freezing",
 });
 
 function signedTemperature(value) {
@@ -198,6 +202,35 @@ function decodeTafWindShearToken(token) {
   return "Wind from " + match[2] + "° true at " + Number(match[3]) + " kt at " + height + " ft AGL";
 }
 
+// AFMAN 15-124, tables 1.4–1.7. These are layers aloft, independent
+// of surface precipitation, cloud bases and the TAF's LLWS group.
+function decodeTafLayer(token) {
+  if (token === "500000") return { label: "Turbulence", value: "None" };
+  const layer = token.match(/^([56])([1-9X])(\d{3})([1-9])$/);
+  if (!layer) return null;
+  const [, family, type, baseCode, depth] = layer;
+  const base = Number(baseCode) * 100;
+  if (base > 10000 && base % 1000 !== 0) return null;
+  const thickness = Number(depth) * 1000;
+  const altitude = base === 0 ? "base below 100 ft AGL, " + thickness.toLocaleString("en-US") + " ft thick"
+    : base.toLocaleString("en-US") + "–" + (base + thickness).toLocaleString("en-US") + " ft AGL";
+  if (family === "6") {
+    // Icing type zero varies by reporting convention. Leave it undecoded.
+    if (type === "X") return null;
+    const level = ["Light", "Moderate", "Severe"][Math.floor((Number(type) - 1) / 3)];
+    const kind = ["mixed", "rime in cloud", "clear in precipitation"][(Number(type) - 1) % 3];
+    return { label: "Icing", value: level + " " + kind + ", " + altitude };
+  }
+  let turbulence = type === "X" ? "Extreme" : "Light";
+  if (Number(type) >= 2) {
+    const frequency = Number(type) % 2 ? "Frequent" : "Occasional";
+    const intensity = Number(type) < 6 ? "moderate" : "severe";
+    const location = [2, 3, 6, 7].includes(Number(type)) ? "clear air" : "cloud";
+    turbulence = frequency + " " + intensity + " in " + location;
+  }
+  return { label: "Turbulence", value: turbulence + ", " + altitude };
+}
+
 function decodeVisibilityToken(tokens, index) {
   const token = String(tokens[index] || "").toUpperCase();
   if (token === "CAVOK") return { consumed: 1, value: "10 km or greater; no significant weather or cloud below 5,000 ft" };
@@ -218,18 +251,52 @@ function decodeVisibilityToken(tokens, index) {
   return null;
 }
 
-function decodeWeatherToken(tokenValue) {
-  const token = String(tokenValue || "").toUpperCase();
-  const match = token.match(/^(-|\+|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?((?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)+)?$/);
-  if (!match || (!match[2] && !match[3]) || (!match[3] && match[2] !== "TS")) return null;
-  const parts = [];
-  if (match[1] === "-") parts.push("Light");
-  if (match[1] === "+") parts.push("Heavy");
-  if (match[1] === "VC") parts.push("In the vicinity:");
-  if (match[2]) parts.push(WEATHER_DESCRIPTORS[match[2]]);
-  const phenomena = String(match[3] || "").match(/.{2}/g) || [];
-  parts.push(...phenomena.map((code) => WEATHER_PHENOMENA[code]).filter(Boolean));
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+export function decodeWeatherToken(tokenValue) {
+  const code = String(tokenValue || "").trim().toUpperCase();
+  const match = code.match(/^([+-]|VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(VIRGA|(?:[A-Z]{2}){0,3})$/);
+  if (!match) return null;
+  const [, qualifier = "", descriptor = "", body] = match;
+  const phenomena = body === "VIRGA" ? [body] : body.match(/../g) || [];
+  if (!body && descriptor !== "TS" && code !== "VCSH") return null;
+  if (phenomena.some((part) => !Object.hasOwn(WEATHER_PHENOMENA, part)) ||
+      new Set(phenomena).size !== phenomena.length) return null;
+  if (body === "VIRGA" && code !== body) return null;
+  if (qualifier === "-" && body === "FC") return null;
+  if (["TS", "SH"].includes(descriptor) && body && !/^(?:RA|SN|DZ|SG|GR|GS|IC|PL|PE|UP)/.test(body)) return null;
+  if (["MI", "PR", "BC"].includes(descriptor) && body !== "FG") return null;
+  if (["DR", "BL"].includes(descriptor) && !["SN", "DU", "SA", "PY"].includes(body)) return null;
+  if (descriptor === "FZ" && !/^(?:RA|DZ|FG|UP)/.test(body)) return null;
+
+  const nearby = qualifier === "VC";
+  const labels = phenomena.map((part) => part === "DU" && descriptor ? "dust" : WEATHER_PHENOMENA[part][0]);
+  let text = labels.length < 2 ? labels.join("") : labels.slice(0, -1).join(", ") + " and " + labels.at(-1);
+  const icons = new Set();
+  const stormRain = descriptor === "TS" && phenomena.includes("RA");
+  if (descriptor === "TS") icons.add(stormRain ? "⛈️" : "🌩️");
+  if (descriptor === "FZ") icons.add("🧊");
+  if (code === "VCSH") icons.add("🌧️");
+  for (const part of phenomena) {
+    const icon = WEATHER_PHENOMENA[part][1];
+    if (icon && !(stormRain && part === "RA")) icons.add(icon);
+  }
+
+  // FAA weather phraseology: intensity describes precipitation, and showers
+  // follows the precipitation type. +FC has a distinct meaning.
+  const intensity = qualifier === "-" ? "light " : qualifier === "+" ? "heavy " : "";
+  if (code === "+FC") text = "tornado or waterspout";
+  else if (descriptor === "TS") {
+    text = (nearby ? "thunderstorms" : "thunderstorm") + (text ? " with " + intensity + text : "");
+    // Some international forecasts use a signed TS without naming any precipitation.
+    if (!body && intensity) text += " (" + code + ")";
+  } else if (descriptor === "SH") {
+    if (body === "GS" || body === "UP") text = intensity + "showers of " + text;
+    else text = text ? intensity + text + " showers" : "showers";
+  } else {
+    const prefix = WEATHER_DESCRIPTORS[descriptor];
+    text = intensity + (prefix ? prefix + " " : "") + text;
+  }
+  if (nearby) text += " in the vicinity";
+  return { code, qualifier, descriptor, phenomena, text: text[0].toUpperCase() + text.slice(1), icons: [...icons] };
 }
 
 function decodeSkyToken(tokenValue) {
@@ -269,13 +336,19 @@ function decodeRvrToken(tokenValue) {
 }
 
 function decodeConditionTokens(tokens, { taf = false } = {}) {
-  const decoded = { winds: [], ...(taf ? { windShear: [] } : {}), visibility: [], rvr: [], weather: [], sky: [], pressure: [], flags: [], undecoded: [] };
+  const decoded = { winds: [], ...(taf ? { windShear: [], layers: [] } : { recentWeather: [] }),
+    visibility: [], rvr: [], weatherGroups: [], sky: [], pressure: [], flags: [], undecoded: [] };
   for (let index = 0; index < tokens.length; index += 1) {
     const token = String(tokens[index] || "").toUpperCase();
     if (!token || token === "=") continue;
     const windShear = taf ? decodeTafWindShearToken(token) : null;
     if (windShear) {
       decoded.windShear.push(windShear);
+      continue;
+    }
+    const layer = taf ? decodeTafLayer(token) : null;
+    if (layer) {
+      decoded.layers.push(layer);
       continue;
     }
     const wind = decodeWindToken(token);
@@ -301,8 +374,15 @@ function decodeConditionTokens(tokens, { taf = false } = {}) {
     }
     const weather = decodeWeatherToken(token);
     if (weather) {
-      decoded.weather.push(weather);
+      decoded.weatherGroups.push(weather);
       continue;
+    }
+    if (!taf && token.startsWith("RE")) {
+      const recent = decodeWeatherToken(token.slice(2));
+      if (recent && !recent.qualifier) {
+        decoded.recentWeather.push(recent);
+        continue;
+      }
     }
     const sky = decodeSkyToken(token);
     if (sky) {
@@ -320,6 +400,8 @@ function decodeConditionTokens(tokens, { taf = false } = {}) {
     else if (token === "NSW") decoded.flags.push("No significant weather");
     else decoded.undecoded.push(String(tokens[index]));
   }
+  decoded.weather = decoded.weatherGroups.map((group) => group.text);
+  decoded.weatherCodes = decoded.weatherGroups.map((group) => group.code);
   return decoded;
 }
 
@@ -360,15 +442,21 @@ function reportInput(value, options = {}) {
   };
 }
 
+function weatherPrefix(group) {
+  return group.icons.length ? group.icons.join(" ") + " " : "";
+}
+
 function appendConditionLines(lines, conditions) {
   const groups = [
     ["Wind", conditions.winds], ["Low-level wind shear", conditions.windShear || []], ["Visibility", conditions.visibility],
-    ["RVR", conditions.rvr], ["Present Weather", conditions.weather],
+    ["RVR", conditions.rvr], ["Present Weather", conditions.weatherGroups.map((group) => weatherPrefix(group) + group.text)],
+    ["Recent Weather", (conditions.recentWeather || []).map((group) => weatherPrefix(group) + group.text)],
     ["Sky", conditions.sky],
   ];
   for (const [label, values] of groups) {
     for (const value of values) lines.push({ label, value });
   }
+  for (const layer of conditions.layers || []) lines.push(layer);
   for (const pressure of conditions.pressure) lines.push(pressure);
   for (const flag of conditions.flags) lines.push({ label: "Qualifier", value: flag });
 }
@@ -381,6 +469,7 @@ function decodeRemarks(tokens) {
     const token = original.toUpperCase();
     if (token === "AO1") remarks.push({ code: original, meaning: "Automated station without precipitation discriminator" });
     else if (token === "AO2") remarks.push({ code: original, meaning: "Automated station with precipitation discriminator" });
+    else if (token === "VIRGA") remarks.push({ code: original, meaning: "Precipitation evaporating before reaching the ground" });
     else if (/^SLP\d{3}$/.test(token)) {
       const tenths = Number(token.slice(3));
       const pressure = tenths < 500 ? 1000 + tenths / 10 : 900 + tenths / 10;
@@ -444,10 +533,10 @@ export function decodeMetarReport(value, options = {}) {
   const timestamp = input.timestamp || resolveDayTime(
     Number(tokenParts[1]), Number(tokenParts[2]), Number(tokenParts[3]), input.referenceTime,
   );
-  const remainder = flat.slice(header[0].length).trim().split(/\s+/).filter(Boolean);
+  const remainder = flat.slice(header[0].length).replace(/=$/, "").trim().split(/\s+/).filter(Boolean);
   const remarkIndex = remainder.findIndex((token) => token.toUpperCase() === "RMK");
   const metarParts = splitMetarSections(flat);
-  const bodyTokens = metarParts.observationRaw.slice(header[0].length).trim().split(/\s+/).filter(Boolean);
+  const bodyTokens = metarParts.observationRaw.slice(header[0].length).replace(/=$/, "").trim().split(/\s+/).filter(Boolean);
   const remarkTokens = remarkIndex >= 0 ? remainder.slice(remarkIndex + 1) : [];
   if (header[2]) bodyTokens.unshift(header[2]);
 
@@ -793,6 +882,11 @@ export function decodeTafReport(value, options = {}) {
   for (let index = 0; index < tokens.length; index += 1) {
     const original = tokens[index];
     const token = original.toUpperCase();
+    if (token === "RMK") {
+      // Retain remarks verbatim without forecasting any codes in them.
+      current.tokens.push(tokens.slice(index).join(" "));
+      break;
+    }
     const temperature = parseTafTemperatureToken(original, issueTime || input.referenceTime, validity?.start, station);
     if (temperature) {
       temperatures.push(temperature);
@@ -905,17 +999,6 @@ function messageWind(value) {
   return `from ${from} (${bearing}° true) at ${match[2]}`;
 }
 
-function messageWeatherIcon(value) {
-  const text = String(value).toLowerCase();
-  if (/thunder/.test(text)) return "⛈️";
-  if (/funnel|tornado|waterspout/.test(text)) return "🌪️";
-  if (/freezing|ice pellets|hail/.test(text)) return "🧊";
-  if (/snow|ice crystals/.test(text)) return "❄️";
-  if (/rain|drizzle/.test(text)) return "🌧️";
-  if (/fog|mist|haze|smoke|dust|sand|ash/.test(text)) return "🌫️";
-  return "";
-}
-
 export function formatDecodedTafText(decoded) {
   if (!decoded || decoded.product !== "TAF") return "";
   const output = [String(decoded.title || "TAF").replace(/ — /g, " · "), "Decoded · for reference only"];
@@ -938,14 +1021,17 @@ export function formatDecodedTafText(decoded) {
     for (const shear of conditions.windShear || []) output.push("⚠️ Low-level wind shear: " + shear);
     for (const visibility of conditions.visibility || []) output.push(`👁 Visibility: ${visibility}`);
     for (const rvr of conditions.rvr || []) output.push(`RVR: ${rvr}`);
-    for (const weather of conditions.weather || []) {
-      const icon = messageWeatherIcon(weather);
-      output.push(`${icon ? `${icon} ` : ""}Weather: ${weather}`);
+    for (const group of conditions.weatherGroups || []) {
+      output.push(weatherPrefix(group) + "Weather: " + group.text);
     }
     for (const sky of conditions.sky || []) {
       // Do not use a sun/moon: a clear-sky report does not establish daylight.
       const icon = /^(Few|Scattered|Broken|Overcast|Vertical visibility)/.test(sky) ? "☁️ " : "";
       output.push(`${icon}Sky: ${sky}`);
+    }
+    for (const layer of conditions.layers || []) {
+      const icon = layer.label === "Icing" ? "🧊 " : layer.value === "None" ? "" : "⚠️ ";
+      output.push(icon + layer.label + ": " + layer.value);
     }
     for (const pressure of conditions.pressure || []) output.push(`${pressure.label}: ${pressure.value}`);
     for (const flag of conditions.flags || []) output.push(String(flag));

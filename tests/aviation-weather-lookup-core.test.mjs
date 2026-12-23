@@ -282,8 +282,7 @@ test("SPECI decoder tolerates mixed recognized and unknown groups without guessi
   assert.match(decoded.conditions.winds[1], /140° to 220°/);
   assert.equal(decoded.conditions.visibility[0], "1 1/2 statute miles");
   assert.match(decoded.conditions.rvr[0], /Runway 04: 2400 ft/);
-  assert.ok(decoded.conditions.weather.some((value) => /vicinity.*thunderstorm/i.test(value)));
-  assert.ok(decoded.conditions.weather.some((value) => /Heavy thunderstorm rain/i.test(value)));
+  assert.deepEqual(decoded.conditions.weather, ["Thunderstorms in the vicinity", "Thunderstorm with heavy rain"]);
   assert.match(decoded.conditions.sky[0], /Broken at 2000 ft; cumulonimbus/);
   assert.equal(decoded.temperatureC, -2);
   assert.equal(decoded.dewPointC, -5);

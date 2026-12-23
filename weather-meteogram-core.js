@@ -1,5 +1,6 @@
 import {
   decodeTafReport,
+  decodeWeatherToken,
   splitMetarSections,
   isValidIcao,
   normalizeIcao,
@@ -166,24 +167,36 @@ function parseClouds(rawBody) {
 }
 
 function parseWeatherCodes(rawBody) {
-  const codes = [];
-  const tokenPattern = /^(?:(?:\+|-)?TS|VC(?:TS|SH)|(?:\+|-|VC)?(?:MI|PR|BC|DR|BL|SH|TS|FZ)?(?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS){1,3})$/;
-  for (const token of rawBody.split(/\s+/)) {
-    const code = String(token || "").toUpperCase();
-    if (!tokenPattern.test(code)) continue;
-    if (code && !codes.includes(code)) codes.push(code);
-  }
-  return codes;
+  // An ICAO identifier such as SARA can itself look like two phenomena.
+  const body = rawBody.replace(/^(?:(?:METAR|SPECI)\s+)?(?:COR\s+)?[A-Z0-9]{4}\s+(?:COR\s+)?\d{6}Z\b/i, "").replace(/=$/, "");
+  return body.split(/\s+/).map(decodeWeatherToken).filter(Boolean).map(({ code }) => code);
 }
 
-function weatherPresentation(codes, clouds) {
-  const joined = codes.join(" ");
-  if (/TS/.test(joined)) return { icon: "⚡", label: /RA/.test(joined) ? "THUNDER + RAIN" : "THUNDER" };
-  if (/SN|SG|PL/.test(joined)) return { icon: "❄", label: "WINTRY PRECIP" };
-  if (/RA|DZ/.test(joined)) return { icon: "🌧️", label: "RAIN" };
-  if (/VCSH/.test(joined)) return { icon: "🌧️", label: "VICINITY SHOWERS" };
-  if (/FG|BR/.test(joined)) return { icon: "≋", label: /FG/.test(joined) ? "FOG" : "MIST" };
-  if (/HZ|FU|DU|SA/.test(joined)) return { icon: "◫", label: "OBSCURATION" };
+function weatherCategory(groups) {
+  const descriptors = groups.map((group) => group.descriptor);
+  const phenomena = groups.flatMap((group) => group.phenomena);
+  const has = (...codes) => codes.some((code) => phenomena.includes(code));
+  if (descriptors.includes("TS")) return "thunder";
+  if (has("SQ", "FC")) return "significant";
+  if (descriptors.includes("FZ") || has("PL", "PE", "IC", "GR", "GS")) return "ice";
+  if (has("SN", "SG")) return "snow";
+  if (descriptors.includes("SH")) return "showers";
+  if (has("RA", "DZ")) return "rain";
+  if (has("FG", "BR")) return "fog";
+  if (has("HZ", "FU", "VA", "DU", "SA", "PY", "PO", "SS", "DS")) return "obscuration";
+  return "other";
+}
+
+export function meteogramWeatherPresentation(codes, clouds) {
+  if (codes.length) {
+    const groups = codes.map(decodeWeatherToken).filter(Boolean);
+    // SQ uses the same vector wind mark as the lookup, with the code as its text fallback.
+    const symbols = [...new Set(groups.flatMap(({ icons, phenomena }) => (
+      phenomena.includes("SQ") ? [...icons, "SQ"] : icons
+    )))];
+    const label = groups.map(({ text }) => text.toUpperCase()).join(" · ");
+    return { symbols, icon: symbols.join(" ") || "·", label: label || codes.join(" "), category: weatherCategory(groups) };
+  }
   if (clouds.cavok) return { icon: "◒", label: "CAVOK" };
   if (clouds.clear) return { icon: "☀", label: "CLEAR" };
   if (clouds.layers.some((layer) => ["BKN", "OVC", "VV"].includes(layer.cover))) return { icon: "☁", label: "CLOUDY" };
@@ -191,36 +204,15 @@ function weatherPresentation(codes, clouds) {
   return { icon: "·", label: "NO WX CODE" };
 }
 
-function decodedWeatherCode(value) {
-  const text = String(value || "").trim().toLowerCase();
-  if (!text) return "";
-  let prefix = "";
-  if (text.startsWith("light ")) prefix = "-";
-  else if (text.startsWith("heavy ")) prefix = "+";
-  else if (text.startsWith("in the vicinity:")) prefix = "VC";
-  const descriptor = [
-    ["thunderstorm", "TS"], ["showers", "SH"], ["freezing", "FZ"],
-    ["blowing", "BL"], ["low drifting", "DR"], ["patches", "BC"],
-    ["partial", "PR"], ["shallow", "MI"],
-  ].find(([phrase]) => text.includes(phrase))?.[1] || "";
-  let remaining = text;
-  const phenomena = [];
-  for (const [phrase, code] of [
-    ["small hail/snow pellets", "GS"], ["funnel cloud/tornado/waterspout", "FC"],
-    ["unknown precipitation", "UP"], ["widespread dust", "DU"],
-    ["dust/sand whirls", "PO"], ["volcanic ash", "VA"],
-    ["snow grains", "SG"], ["ice crystals", "IC"], ["ice pellets", "PL"],
-    ["sandstorm", "SS"], ["duststorm", "DS"], ["drizzle", "DZ"],
-    ["rain", "RA"], ["snow", "SN"], ["hail", "GR"], ["mist", "BR"],
-    ["fog", "FG"], ["smoke", "FU"], ["sand", "SA"], ["haze", "HZ"],
-    ["spray", "PY"], ["squalls", "SQ"],
-  ]) {
-    if (!remaining.includes(phrase)) continue;
-    phenomena.push(code);
-    remaining = remaining.replaceAll(phrase, " ");
-  }
-  const code = `${prefix}${descriptor}${phenomena.join("")}`;
-  return code || text.toUpperCase().replace(/\s+/g, " ");
+function localPrecipitation(codes) {
+  // A nearby shower or windblown snow does not establish falling precipitation at the field.
+  const falling = codes.map(decodeWeatherToken)
+    .filter((group) => group && group.qualifier !== "VC" && !["BL", "DR"].includes(group.descriptor))
+    .flatMap((group) => group.phenomena);
+  return {
+    rain: falling.some((code) => ["RA", "DZ"].includes(code)),
+    snow: falling.some((code) => ["SN", "SG", "PL", "PE", "GS"].includes(code)),
+  };
 }
 
 function parsedDecodedWind(values) {
@@ -349,10 +341,8 @@ function forecastConditionPatch(conditions, { prevailing = false } = {}) {
     patch.clouds = parsedDecodedClouds(source.sky, visibility?.cavok === true);
   }
   const hasNoSignificantWeather = (source.flags || []).some((flag) => /No significant weather/i.test(flag)) || visibility?.cavok;
-  if ((Array.isArray(source.weather) && source.weather.length) || hasNoSignificantWeather || prevailing) {
-    patch.weatherCodes = hasNoSignificantWeather
-      ? []
-      : (source.weather || []).map(decodedWeatherCode).filter(Boolean);
+  if (source.weatherCodes?.length || hasNoSignificantWeather || prevailing) {
+    patch.weatherCodes = hasNoSignificantWeather ? [] : [...(source.weatherCodes || [])];
   }
   const pressure = parsedDecodedPressure(source.pressure);
   if (pressure) Object.assign(patch, pressure);
@@ -922,12 +912,14 @@ export function buildTafForecastBuckets(tafReport, {
     const conditional = conditionalForecasts(decoded, validZ);
     const becoming = becomingForecasts(decoded, validZ);
     const weatherCodes = [...state.weatherCodes];
+    const falling = localPrecipitation(weatherCodes);
+    const possible = localPrecipitation(conditional.flatMap((entry) => entry.conditions.weatherCodes || []));
     const precipitation = {
       ...blankPrecipitationState(),
-      rainForecast: weatherCodes.some((code) => /RA|DZ/.test(code)),
-      snowForecast: weatherCodes.some((code) => /SN|SG|PL|GS/.test(code)),
-      conditionalRainForecast: conditional.some((entry) => entry.conditions.weatherCodes?.some((code) => /RA|DZ/.test(code))),
-      conditionalSnowForecast: conditional.some((entry) => entry.conditions.weatherCodes?.some((code) => /SN|SG|PL|GS/.test(code))),
+      rainForecast: falling.rain,
+      snowForecast: falling.snow,
+      conditionalRainForecast: possible.rain,
+      conditionalSnowForecast: possible.snow,
     };
     const value = {
       ...state,
@@ -972,7 +964,7 @@ export function buildTafForecastBuckets(tafReport, {
         },
       },
     };
-    value.weather = weatherPresentation(weatherCodes, value.clouds);
+    value.weather = meteogramWeatherPresentation(weatherCodes, value.clouds);
     return value;
   });
 
@@ -984,8 +976,7 @@ export function buildTafForecastBuckets(tafReport, {
 
 function parsePrecipitation(raw, weatherCodes, observedZ) {
   const normalized = normalizedRaw(raw);
-  const rainObserved = weatherCodes.some((code) => /RA|DZ/.test(code));
-  const snowObserved = weatherCodes.some((code) => /SN|SG|PL|GS/.test(code));
+  const { rain: rainObserved, snow: snowObserved } = localPrecipitation(weatherCodes);
   const precipitationNotAvailable = /\bPNO\b/.test(normalized);
   const hourly = precipitationNotAvailable ? null : normalized.match(/\bP(\d{4})\b/);
   const liquidTrace = Boolean(hourly && hourly[1] === "0000");
@@ -1110,7 +1101,7 @@ export function parseMeteogramObservation(report) {
     precipitation: parsePrecipitation(`${rawBody} ${metarParts.remarksRaw ? `RMK ${metarParts.remarksRaw}` : ""}`, weatherCodes, observed.toISOString()),
     revised: false,
   };
-  value.weather = weatherPresentation(weatherCodes, clouds);
+  value.weather = meteogramWeatherPresentation(weatherCodes, clouds);
   value.signature = observationSignature(value);
   value.completeness = completenessScore(value);
   return value;
