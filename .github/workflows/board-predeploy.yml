@@ -1,0 +1,33 @@
+name: Check Ops Board before release
+
+on:
+  pull_request:
+    paths:
+      - "*.html"
+      - "*.css"
+      - "*.js"
+      - "*.py"
+      - "package.json"
+      - "package-lock.json"
+      - "tests/**"
+      - ".github/workflows/board-predeploy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check-board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: npm ci --ignore-scripts
+      - run: npm run predeploy

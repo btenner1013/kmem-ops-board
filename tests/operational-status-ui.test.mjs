@@ -34,26 +34,40 @@ vm.runInContext(
 );
 
 const ATIS_NOW_MS = Date.parse("2026-09-08T22:00:00Z");
-const atisDisplayContext = vm.createContext({
-  getBoardNowMs: () => ATIS_NOW_MS,
-  parseUpdatedZ: (value) => {
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date : null;
-  },
-  isBadText: (value, badWords) => {
-    const text = String(value || "").toUpperCase();
-    return !text.trim() || badWords.some((word) => text.includes(word));
-  },
-});
-vm.runInContext(
-  `${sourceBetween("function atisPhoneticForLetter", "function setClosedRunwayDisplay")}` +
-    "globalThis.atisDisplayState=atisDisplayState;" +
-    "globalThis.atisRunwayDisplayState=atisRunwayDisplayState;" +
-    "globalThis.atisFlowDisplayState=atisFlowDisplayState;" +
-    "globalThis.atisCatchupNeeded=atisCatchupNeeded;" +
-    "globalThis.productionRawWeatherUrl=productionRawWeatherUrl;",
-  atisDisplayContext,
-);
+const atisDisplaySource =
+  sourceBetween("function parseUpdatedZ", "function isWeatherStale") +
+  sourceBetween("function isBadText", "function parseAtisTime") +
+  sourceBetween("function safeValue", "function escapeHtml") +
+  sourceBetween("function formatFlowHtml", "function windDirArrowFromDegrees") +
+  sourceBetween("function atisPhoneticForLetter", "function readWindShearAtis") +
+  sourceBetween("function atisIdentityInReport", "function setClosedRunwayDisplay");
+const atisDisplayContext = vm.createContext({ getBoardNowMs: () => ATIS_NOW_MS });
+vm.runInContext(atisDisplaySource, atisDisplayContext);
+
+function atisDocument() {
+  const element = () => ({
+    dataset: {}, children: [], classList: { add() {} },
+    set textContent(value) { this.children = []; this.text = value; },
+    get textContent() { return this.text; },
+    setAttribute(name, value) { this[name] = value; },
+    appendChild(child) { this.children.push(child); },
+    querySelector(selector) { return this.children.find(child => "." + child.className === selector); },
+  });
+  const ids = ["atisLetter", "arrRwy", "depRwy", "flow", "local", "localDate", "zulu", "zuluDate", "feedHealth"];
+  const nodes = Object.fromEntries(ids.map(id => [id, element()]));
+  return { nodes, getElementById: id => nodes[id], createElement: element };
+}
+
+function renderAtis(data) {
+  atisDisplayContext.document = atisDocument();
+  atisDisplayContext.setAtisDisplay(data);
+  return atisDisplayContext.document.nodes;
+}
+
+function assertRetainedWarning(node, description) {
+  assert.equal(node["aria-label"], description);
+  assert.equal(node.title, description);
+}
 
 function retainedAtisFixture(ageMinutes, overrides = {}) {
   const observed = new Date(ATIS_NOW_MS - ageMinutes * 60_000);
@@ -156,15 +170,15 @@ test("ATIS footer reports unavailable for missing timestamp or unusable report",
   );
 });
 
-test("ATIS footer stays yellow from warning through stale without losing status or age", () => {
+test("ATIS footer keeps the warning status and age while the header carries the caution color", () => {
   for (const [age, overrides, expectedStatus, expectedClass, expectedDetail] of [
     [59, {}, "OK", "feed-ok", ""],
-    [60, {}, "WARN", "feed-warn", "60M"],
-    [89, {}, "WARN", "feed-warn", "89M"],
-    [90, {}, "STALE", "feed-warn", "90M"],
-    [180, {}, "STALE", "feed-warn", "180M"],
-    [1440, {}, "STALE", "feed-warn", "1440M"],
-    [20, { atisFetchStatus: "STALE_SOURCE" }, "STALE", "feed-warn", "20M"],
+    [60, {}, "WARN", "atis-footer-neutral", "60M"],
+    [89, {}, "WARN", "atis-footer-neutral", "89M"],
+    [90, {}, "STALE", "atis-footer-neutral", "90M"],
+    [180, {}, "STALE", "atis-footer-neutral", "180M"],
+    [1440, {}, "STALE", "atis-footer-neutral", "1440M"],
+    [20, { atisFetchStatus: "STALE_SOURCE" }, "STALE", "atis-footer-neutral", "20M"],
     [null, { atisFetchStatus: "SOURCE_TIME_UNKNOWN" }, "UNAVAILABLE", "feed-warn", ""],
     [180, { atisFetchStatus: "FAILED_NO_LAST_GOOD" }, "UNAVAILABLE", "feed-warn", ""],
   ]) {
@@ -172,7 +186,7 @@ test("ATIS footer stays yellow from warning through stale without losing status 
     assert.equal(state.status, expectedStatus);
     assert.equal(state.detail, expectedDetail);
     assert.equal(
-      context.healthPart("ATIS", state.status, state.detail),
+      context.healthPart("ATIS", state.status, state.detail).replace(/\s+/g, " "),
       `<span class="feed-token ${expectedClass}">ATIS ${expectedStatus}${expectedDetail ? ` ${expectedDetail}` : ""}</span>`,
     );
   }
@@ -212,15 +226,10 @@ test("other feed status colors remain unchanged including stale and error", () =
   }
 });
 
-test("stale ATIS letter, runways, flow, and their cues use yellow caution styles", () => {
-  for (const [kind, cue] of [["letter", "status"], ["runway", "cue"], ["flow", "cue"]]) {
-    assert.match(
-      indexHtml,
-      new RegExp(`\\.atis-${kind}-last-reported-stale \\.atis-${kind}-value,\\s*` +
-        `\\.atis-${kind}-last-reported-stale \\.atis-${kind}-${cue}\\{color:var\\(--warning\\)\\}`),
-      `${kind} stale value and cue must both be yellow`,
-    );
-  }
+test("the ATIS header has a yellow age warning and retained runway and flow values are subdued", () => {
+  assert.match(indexHtml, /\.atis-letter-status\{[^}]*display:block;[^}]*color:var\(--warning\)/);
+  assert.match(indexHtml, /\.atis-footer-neutral\{color:#aaa\}/);
+  assert.match(indexHtml, /:is\(\.atis-runway-last-reported,\.atis-runway-last-reported-stale,\.atis-flow-last-reported,\.atis-flow-last-reported-stale\) :is\(\.atis-runway-value,\.atis-flow-value,\.atis-flow-value \*\)\{color:#ccc!important;text-shadow:none!important\}/);
   assert.doesNotMatch(indexHtml, /\.atis-[^{]*\{[^}]*var\(--closed\)/);
   assert.match(indexHtml, /\.feed-warn\{color:var\(--warning\)\}/);
   assert.doesNotMatch(indexHtml, /\.feed-warn[^{}]*\{[^}]*animation:blink/);
@@ -476,7 +485,7 @@ test("main board keeps a validated last-reported ATIS visible across warning and
     {
       display: "GOLF",
       mode: "last-reported",
-      cue: "LAST REPORTED · NOT OPERATIONAL-CURRENT · 60 MIN OLD",
+      cue: "ATIS NOT CURRENT · 60 MIN OLD",
       ageLabel: "60 MIN OLD",
     },
   );
@@ -491,10 +500,96 @@ test("main board keeps a validated last-reported ATIS visible across warning and
     {
       display: "GOLF",
       mode: "last-reported-stale",
-      cue: "LAST REPORTED · NOT OPERATIONAL-CURRENT · STALE · 3H OLD",
+      cue: "ATIS STALE · 3H OLD",
       ageLabel: "3H OLD",
     },
   );
+
+  for (const [age, mode, cue] of [
+    [60, "last-reported", "ATIS NOT CURRENT · 60 MIN OLD"],
+    [89, "last-reported", "ATIS NOT CURRENT · 89 MIN OLD"],
+    [90, "last-reported-stale", "ATIS STALE · 90 MIN OLD"],
+    [180, "last-reported-stale", "ATIS STALE · 3H OLD"],
+  ]) {
+    // The source can still claim to be current when a cached report ages in place.
+    const { atisLetter } = renderAtis(retainedAtisFixture(age, {
+      atisLetter: "G", atisSourceIsCurrent: true, atisFetchStatus: "OK",
+    }));
+    assert.equal(atisLetter.className, `atis-letter atis-letter-${mode}`);
+    assert.equal(atisLetter.children[0].textContent, "ATIS: GOLF");
+    assert.equal(atisLetter.children[1].className, "atis-letter-status");
+    assert.equal(atisLetter.children[1].textContent, cue);
+    assertRetainedWarning(atisLetter, "Last reported ATIS GOLF; not operational-current. Operational ATIS fields remain suppressed.");
+  }
+});
+
+test("one cached METAR and ATIS age across their cutoffs without changing the reports or erasing a delivery error", () => {
+  const data = Object.freeze(retainedAtisFixture(60, {
+    metar: "METAR KMEM 082100Z 29004KT 10SM SCT065 38/18 A3004",
+    metarObservedZ: "2026-09-08T21:00:17Z", metarAgeMinutes: 2, metarFetchStatus: "OK",
+    atisObservedZ: "2026-09-08T21:00:17Z", atisAgeMinutes: 2,
+    atisLetter: "G", atisSourceIsCurrent: true, atisFetchStatus: "OK",
+    arrRunways: "18L", depRunways: "18C", flow: "SOUTH ↓",
+    atisReportedArrRunways: "18L", atisReportedDepRunways: "18C", atisReportedFlow: "SOUTH ↓",
+  }));
+  let now;
+  const document = atisDocument();
+  const { atisLetter, arrRwy, depRwy, flow, feedHealth } = document.nodes;
+  const clock = vm.createContext({
+    document, window: { kmemWeatherData: data, innerWidth: 1920 },
+    getBoardNowMs: () => now, getBoardNow: () => new Date(now),
+    setClosedRunwayDisplay() {}, updateStaleWarning() {}, setVisibilityLabel() {},
+    setObservationAge() {}, updateWindShear() {}, fitClockPanels() {},
+  });
+  vm.runInContext(
+    atisDisplaySource +
+    sourceBetween("function parseAviationTime", "function observationAgeSource") +
+    sourceBetween("function feedClassForStatus", "function parseCaoDate") +
+    'let lastClockHealthRefresh="";' + sourceBetween("function updateClock", "function startBoardClock"),
+    clock,
+  );
+  const tick = seconds => {
+    now = Date.parse(data.atisObservedZ) + seconds * 1000;
+    clock.updateClock({ nowMs: now });
+  };
+  tick(3299);
+  assert.match(feedHealth.innerHTML, />METAR OK</);
+  tick(3300);
+  assert.match(feedHealth.innerHTML, />METAR WARN 55M</);
+  tick(3599);
+  assert.equal(atisLetter.children.length, 1);
+  assert.match(feedHealth.innerHTML, />ATIS OK</);
+  assert.equal(arrRwy.title, "Current ATIS GOLF arrival runways 18L");
+  assert.equal(depRwy.title, "Current ATIS GOLF departure runways 18C");
+  assert.equal(flow.title, "Current ATIS GOLF flow SOUTH ↓");
+
+  tick(3600);
+  assert.equal(atisLetter.children[1].textContent, "ATIS NOT CURRENT · 60 MIN OLD");
+  assert.match(feedHealth.innerHTML, />ATIS WARN 60M</);
+  assertRetainedWarning(arrRwy, "Last reported ATIS GOLF arrival runways 18L; not operational-current");
+  assertRetainedWarning(depRwy, "Last reported ATIS GOLF departure runways 18C; not operational-current");
+  assertRetainedWarning(flow, "Last reported ATIS GOLF flow SOUTH ↓; not operational-current");
+  tick(4499);
+  assert.match(feedHealth.innerHTML, />METAR WARN /);
+  tick(4500);
+  assert.match(feedHealth.innerHTML, />METAR STALE 75M</);
+  tick(5399);
+  assert.match(feedHealth.innerHTML, />ATIS WARN /);
+  tick(5400);
+  assert.equal(atisLetter.children[1].textContent, "ATIS STALE · 90 MIN OLD");
+  assert.match(feedHealth.innerHTML, />ATIS STALE 90M</);
+  assert.match(feedHealth.innerHTML, />METAR STALE 90M</);
+  for (const node of [arrRwy, depRwy, flow]) assert.match(node.className, /last-reported-stale$/);
+
+  clock.window.kmemWeatherFetchFailed = true;
+  feedHealth.innerHTML = "weather.json BAD";
+  tick(5460);
+  assert.equal(feedHealth.innerHTML, "weather.json BAD");
+  assert.equal(atisLetter.children[1].textContent, "ATIS STALE · 91 MIN OLD");
+  clock.window.kmemWeatherFetchFailed = false;
+  tick(5520);
+  assert.match(feedHealth.innerHTML, />ATIS STALE 92M</);
+  assert.match(feedHealth.innerHTML, />METAR STALE 92M</);
 });
 
 test("main board does not fabricate ATIS when no validated report is retained", () => {
@@ -557,7 +652,7 @@ test("validated last-reported Lima keeps its runway evidence visible without pro
     {
       value: "18L / 18R",
       mode: "last-reported",
-      cue: "LIMA · LAST RPTD · NOT CURRENT",
+      cue: "",
       atis: "LIMA",
     },
   );
@@ -566,16 +661,21 @@ test("validated last-reported Lima keeps its runway evidence visible without pro
     {
       value: "18C",
       mode: "last-reported",
-      cue: "LIMA · LAST RPTD · NOT CURRENT",
+      cue: "",
       atis: "LIMA",
     },
   );
 
+  const { atisLetter, arrRwy, depRwy } = renderAtis(lima);
+  assert.equal(atisLetter.children[1].textContent, "ATIS NOT CURRENT · 67 MIN OLD");
+  assert.equal(arrRwy.className, "ops-value atis-runway-display atis-runway-last-reported");
+  assert.equal(depRwy.className, "ops-value atis-runway-display atis-runway-last-reported");
+  assertRetainedWarning(arrRwy, "Last reported ATIS LIMA arrival runways 18L / 18R; not operational-current");
+  assertRetainedWarning(depRwy, "Last reported ATIS LIMA departure runways 18C; not operational-current");
+
   const updateSource = sourceBetween("function updateDetails", "function fitRawWeatherFontSize");
-  assert.match(updateSource, /setAtisRunwayDisplay\("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival"\)/);
-  assert.match(updateSource, /setAtisRunwayDisplay\("depRwy",data,"depRunways","atisReportedDepRunways","departure"\)/);
+  assert.match(updateSource, /setAtisDisplay\(data\)/);
   assert.match(updateSource, /setClosedRunwayDisplay\(data\)/);
-  assert.match(updateSource, /setAtisFlowDisplay\(data\)/);
   assert.match(indexHtml, /\.atis-runway-display\{overflow:visible;text-overflow:clip;overflow-wrap:normal\}/);
   assert.match(indexHtml, /\.atis-runway-cue\{[^}]*white-space:normal;[^}]*text-wrap:balance/);
 });
@@ -606,7 +706,7 @@ test("FLOW retains validated last-reported ATIS context without becoming operati
     {
       value: "SOUTH ↓",
       mode: "last-reported",
-      cue: "GOLF · LAST RPTD · NOT CURRENT",
+      cue: "",
       atis: "GOLF",
     },
   );
@@ -623,10 +723,16 @@ test("FLOW retains validated last-reported ATIS context without becoming operati
     {
       value: "MIXED",
       mode: "last-reported-stale",
-      cue: "GOLF · LAST RPTD · NOT CURRENT",
+      cue: "",
       atis: "GOLF",
     },
   );
+  const warningFlow = renderAtis(warned).flow;
+  assert.equal(warningFlow.className, "ops-value atis-flow-display atis-flow-last-reported");
+  assertRetainedWarning(warningFlow, "Last reported ATIS GOLF flow SOUTH ↓; not operational-current");
+  const staleFlow = renderAtis(stale).flow;
+  assert.equal(staleFlow.className, "ops-value atis-flow-display atis-flow-last-reported-stale");
+  assertRetainedWarning(staleFlow, "Last reported ATIS GOLF flow MIXED; not operational-current");
 });
 
 test("FLOW fails closed when retained ATIS evidence or the reported flow is invalid", () => {

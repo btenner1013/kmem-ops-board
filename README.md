@@ -456,14 +456,35 @@ git fetch origin main
 git log --oneline --left-right HEAD...origin/main
 ```
 
-After editing/testing:
+Run the Board checks before releasing a code change. Use Node.js 24, Python 3.11 or newer,
+and an installed Chrome, Chromium or Edge browser. Set `CHROME_PATH` if the executable is
+outside the usual locations. Run `npm ci --ignore-scripts` in the development checkout
+on first use and after a lockfile change. The display and scheduled updater require no npm install.
+
+```cmd
+npm run predeploy
+```
+
+The default command runs the JavaScript and Python suites and an offline browser test.
+It never pushes. Pull requests that change Board source or tests run the same checks.
+To run the browser test alone, use `npm run test:weather-browser`. It replays the December 24
+KMEM observation on desktop and on a phone in both orientations. It checks the displayed
+weather, METAR and ATIS aging, loss of both feeds, recovery from saved data and reconnection.
+
+After reviewing the diff, commit only the intended files. For an authorized release, use the
+publication command from the branch containing the reviewed commit.
 
 ```cmd
 git add <only the reviewed files>
 git commit -m "Describe change here"
 git fetch origin main
-git push origin main
+npm run predeploy -- --publish
 ```
+
+Publication checks the Board origin and clean working tree, reruns all checks, and pushes only
+the tested commit to `main` if the checkout is still clean and HEAD is unchanged. A failed check
+or rejected push stops the release. If the weather updater advanced `main`, integrate its latest
+commits and rerun the release command. The command does not run or reschedule the updater.
 
 Then hard refresh the live board:
 
