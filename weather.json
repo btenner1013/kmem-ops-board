@@ -1,5 +1,5 @@
 {
-  "metar": "METAR KMEM 240154Z 29015G24KT 10SM -RA FEW020 BKN026 OVC048 04/01 A2977 RMK AO2 PK WND 29035/0122 RAB39 SLP080 P0000 T00390011 $",
+  "metar": "SPECI KMEM 240234Z 29016G25KT 10SM BKN030 OVC036 04/M02 A2980 RMK AO2 PK WND 27035/0215 RAE06 P0000 T00391022 $",
   "taf": "TAF KMEM 240122Z 2401/2506 29014G27KT P6SM SCT030 BKN040 \n  TEMPO 2401/2402 -SHRA BKN020 \n  FM240400 29012G20KT P6SM SCT030 BKN040 \n  FM240700 29009G16KT P6SM FEW035 \n  FM241200 28007KT P6SM SKC \n  FM241600 27012G20KT P6SM SKC",
   "atisText": "MEM ATIS INFO U 0234Z SPECIAL. 29016G25KT 10SM BKN030 OVC036 04/M02 A2980 (TWO NINER EIGHT ZERO) RMK AO2 PK WND 27035/0215 RAE06 P0000 T00391022. ILS APCH IN USE RY 36L, 36R, 27. SIMUL DEPS IN USE RY 36L 36C 36R, DEPG RWYS 27. NOTICE TO AIRMEN. RY 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. RWY 36L CONDITION CODES, , 5 , , 5 , , 5 , AT 0155Z, RWY 36C CONDITION CODES, , 5 , , 5 , , 5 , AT 0155Z, RWY 36R CONDITION CODES, , 5 , , 5 , , 5 , AT 0155Z, RWY 27 CONDITION CODES, , 5 , , 5 , , 5 , AT 0155Z. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ...ADVS YOU HAVE INFO U",
   "atisLetter": "U",
@@ -8,35 +8,29 @@
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
-  "metarObservedZ": "2026-12-24T01:54:00Z",
-  "metarAgeMinutes": 42,
+  "metarObservedZ": "2026-12-24T02:34:00Z",
+  "metarAgeMinutes": 12,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 2,
   "atisObservedZ": "2026-12-24T02:34:00Z",
-  "atisAgeMinutes": 2,
+  "atisAgeMinutes": 12,
   "atisReportIdentity": "U:0234Z",
-  "atisSelectedSource": "ATIS_INFO_API",
+  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
     "ATIS_RELAY"
   ],
-  "atisLiveCandidateCount": 2,
+  "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
       "identity": "U:0234Z",
       "observedZ": "2026-12-24T02:34:00Z",
       "sources": [
-        "ATIS_INFO_API"
-      ]
-    },
-    {
-      "identity": "T:0154Z",
-      "observedZ": "2026-12-24T01:54:00Z",
-      "sources": [
+        "ATIS_INFO_API",
         "ATIS_RELAY"
       ]
     }
@@ -56,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2026-12-23T23:45:49Z",
+  "trendReferenceTimestampZ": "2026-12-23T23:55:49Z",
   "trendSampleCount": 21,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -66,10 +60,10 @@
     "visibility": "ATIS",
     "ceiling": "ATIS"
   },
-  "metarAltimeterRaw": 29.77,
+  "metarAltimeterRaw": 29.8,
   "metarVisibilitySm": 10.0,
   "metarVisibilityDisplay": "10 SM",
-  "metarCeilingFt": 2600,
+  "metarCeilingFt": 3000,
   "atisAltimeterRaw": 29.8,
   "atisVisibilitySm": 10.0,
   "atisVisibilityDisplay": "10 SM",
@@ -96,8 +90,8 @@
   "altimeterTrendText": "RISING",
   "ceilingFt": 3000,
   "ceilingDisplay": "3000 FT",
-  "ceilingTrend": "\u2193",
-  "ceilingTrendText": "FALLING",
+  "ceilingTrend": "\u2192",
+  "ceilingTrendText": "STEADY",
   "visibilitySm": 10.0,
   "visibilityDisplay": "10 SM",
   "visibilityTrend": "\u2192",
@@ -126,59 +120,19 @@
   "lightningPulse": false,
   "lightningSource": "NONE",
   "lightningLogText": "No current METAR/ATIS lightning or thunder cues. TAF thunder belongs in WX ALERT / TAF TREND.",
-  "wxAlerts": [
-    {
-      "code": "-RA",
-      "label": "LIGHT RAIN",
-      "emoji": "\ud83c\udf27\ufe0f",
-      "category": "rain",
-      "sources": [
-        "METAR"
-      ],
-      "severity": "info",
-      "displayTone": "blue",
-      "flash": false,
-      "pulse": false,
-      "priority": 60,
-      "text": "-RA METAR",
-      "displayText": "\ud83c\udf27\ufe0f -RA METAR",
-      "tafWindow": "",
-      "tafStartKey": -1,
-      "tafGroupType": "",
-      "forecastTiming": ""
-    }
-  ],
-  "wxAlertText": "\ud83c\udf27\ufe0f -RA METAR",
-  "wxAlertLogText": "-RA METAR",
-  "wxAlertVisible": true,
-  "wxPrimaryAlert": {
-    "code": "-RA",
-    "label": "LIGHT RAIN",
-    "emoji": "\ud83c\udf27\ufe0f",
-    "category": "rain",
-    "sources": [
-      "METAR"
-    ],
-    "severity": "info",
-    "displayTone": "blue",
-    "flash": false,
-    "pulse": false,
-    "priority": 60,
-    "text": "-RA METAR",
-    "displayText": "\ud83c\udf27\ufe0f -RA METAR",
-    "tafWindow": "",
-    "tafStartKey": -1,
-    "tafGroupType": "",
-    "forecastTiming": ""
-  },
+  "wxAlerts": [],
+  "wxAlertText": "NONE",
+  "wxAlertLogText": "NONE",
+  "wxAlertVisible": false,
+  "wxPrimaryAlert": null,
   "wxSecondaryAlert": null,
-  "wxAlertTone": "blue",
+  "wxAlertTone": "none",
   "wxAlertFlash": false,
   "wxAlertPulse": false,
-  "tafTrend": "WX ALERT | \ud83c\udf27\ufe0f -RA METAR",
+  "tafTrend": "WX ALERT | NONE",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-24 02:36:00.000",
+  "bwcUpdatedZ": "2026-12-24 02:42:00.000",
   "bwcNexrad": "MODERATE",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
@@ -193,7 +147,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-24T02:36:58Z",
+  "bwcLatestAttemptZ": "2026-12-24T02:46:02Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -204,7 +158,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-24 02:37:02Z",
+  "milNotamUpdatedZ": "2026-12-24 02:46:06Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -241,7 +195,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-24 02:37:02Z",
+  "milNotamAttemptZ": "2026-12-24 02:46:06Z",
   "ficonNotams": [
     {
       "number": "12/327",
@@ -319,13 +273,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-24 02:35Z",
+  "allFeedsUpdatedZ": "2026-12-24 02:45Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-24 02:35:57Z"
+    "lastWorkflowTimestampZ": "2026-12-24 02:45:55Z"
   }
 }
