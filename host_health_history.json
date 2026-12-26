@@ -8,7 +8,7 @@
   "retentionBoundaryGap": null,
   "archiveStartedUtc": "2026-09-09T05:35:56Z",
   "coverageStartUtc": "2026-09-09T05:35:56Z",
-  "updatedUtc": "2026-12-26T13:53:05Z",
+  "updatedUtc": "2026-12-26T14:11:00Z",
   "partialHistory": true,
   "thresholds": {
     "healthyMinutes": 15,
@@ -21,7 +21,7 @@
       "healthState": "STALE",
       "roleState": "PREFERRED_HOST_NOT_PUBLISHING",
       "reason": "HEARTBEAT_EXCEEDED_FAILOVER_THRESHOLD",
-      "heartbeatAgeMinutes": 706.981,
+      "heartbeatAgeMinutes": 724.886,
       "lastObservedHealthState": "STALE",
       "lastHeartbeatUtc": "2026-12-26T02:06:07Z",
       "lastSuccessfulUpdaterRunUtc": "2026-12-26T02:06:07Z",
@@ -36,15 +36,15 @@
       "healthState": "HEALTHY",
       "roleState": "ACTIVE_PUBLISHER",
       "reason": "HEARTBEAT_CURRENT",
-      "heartbeatAgeMinutes": 0.015,
+      "heartbeatAgeMinutes": 0.003,
       "lastObservedHealthState": "HEALTHY",
-      "lastHeartbeatUtc": "2026-12-26T13:53:05Z",
-      "lastSuccessfulUpdaterRunUtc": "2026-12-26T13:53:05Z",
-      "lastSuccessfulPushUtc": "2026-12-26T13:53:05Z",
-      "lastKnownSourceSha": "b4880083913afa341bab54c614cc6165420d3342",
+      "lastHeartbeatUtc": "2026-12-26T14:11:00Z",
+      "lastSuccessfulUpdaterRunUtc": "2026-12-26T14:11:00Z",
+      "lastSuccessfulPushUtc": "2026-12-26T14:11:00Z",
+      "lastKnownSourceSha": "fab74ea5bcd3bc2bc77c1bbd605f0fc4800aff99",
       "lastError": null,
       "taskState": "UNKNOWN",
-      "evidenceUpdatedUtc": "2026-12-26T13:53:05Z"
+      "evidenceUpdatedUtc": "2026-12-26T14:11:00Z"
     }
   },
   "current": {
@@ -52,26 +52,26 @@
       "role": "BACKUP",
       "sinceUtc": "2026-12-26T02:31:09Z",
       "sinceTimestampBasis": "LEASE_ACQUIRED_UTC",
-      "lastSuccessfulPublishUtc": "2026-12-26T13:53:05Z",
-      "lastSuccessfulPushUtc": "2026-12-26T13:53:05Z",
+      "lastSuccessfulPublishUtc": "2026-12-26T14:11:00Z",
+      "lastSuccessfulPushUtc": "2026-12-26T14:11:00Z",
       "reason": "PRIMARY_HEARTBEAT_STALE",
       "rootCauseKnown": false
     },
     "boardDelivery": {
       "state": "CONTINUOUS",
-      "lastSuccessfulPublishUtc": "2026-12-26T13:53:05Z",
+      "lastSuccessfulPublishUtc": "2026-12-26T14:11:00Z",
       "publisher": "BACKUP",
-      "ageMinutes": 0.015,
+      "ageMinutes": 0.003,
       "reason": "BOARD_PUBLISH_CURRENT"
     },
     "lease": {
       "state": "RELEASED",
       "activeOwner": null,
       "lastOwner": "BACKUP",
-      "acquiredUtc": "2026-12-26T13:52:52Z",
-      "expiresUtc": "2026-12-26T13:53:05Z",
-      "releasedUtc": "2026-12-26T13:53:05Z",
-      "observedUtc": "2026-12-26T13:53:05Z"
+      "acquiredUtc": "2026-12-26T14:10:21Z",
+      "expiresUtc": "2026-12-26T14:11:00Z",
+      "releasedUtc": "2026-12-26T14:11:00Z",
+      "observedUtc": "2026-12-26T14:11:00Z"
     }
   },
   "intervals": [
@@ -1610,9 +1610,61 @@
       "host": "BACKUP",
       "state": "HEALTHY",
       "startUtc": "2026-12-26T13:40:50Z",
-      "endUtc": null,
+      "endUtc": "2026-12-26T14:08:06Z",
       "reason": "HEARTBEAT_CURRENT",
       "sourceSha": "5db73688415cdcef565ccb7dec2cb4910c80ccdf",
+      "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "endTimestampBasis": "HEALTHY_THRESHOLD_DERIVED",
+      "endTimestampCertainty": "DERIVED_FROM_HEARTBEAT_AND_CONFIGURED_THRESHOLD"
+    },
+    {
+      "track": "BOARD_DELIVERY",
+      "host": null,
+      "state": "CONTINUOUS",
+      "startUtc": "2026-12-26T13:40:50Z",
+      "endUtc": "2026-12-26T14:08:06Z",
+      "reason": "BOARD_PUBLISH_CURRENT",
+      "sourceSha": "5db73688415cdcef565ccb7dec2cb4910c80ccdf",
+      "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "endTimestampBasis": "BOARD_PUBLISH_DELAY_THRESHOLD_DERIVED",
+      "endTimestampCertainty": "DERIVED_FROM_PUBLISH_TIMESTAMPS_AND_THRESHOLD"
+    },
+    {
+      "track": "BACKUP",
+      "host": "BACKUP",
+      "state": "DELAYED",
+      "startUtc": "2026-12-26T14:08:06Z",
+      "endUtc": "2026-12-26T14:11:00Z",
+      "reason": "HEARTBEAT_EXCEEDED_HEALTHY_THRESHOLD",
+      "sourceSha": "b4880083913afa341bab54c614cc6165420d3342",
+      "startTimestampBasis": "HEALTHY_THRESHOLD_DERIVED",
+      "startTimestampCertainty": "DERIVED_FROM_HEARTBEAT_AND_CONFIGURED_THRESHOLD",
+      "endTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "endTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+    },
+    {
+      "track": "BOARD_DELIVERY",
+      "host": null,
+      "state": "DELAYED",
+      "startUtc": "2026-12-26T14:08:06Z",
+      "endUtc": "2026-12-26T14:11:00Z",
+      "reason": "BOARD_PUBLISH_DELAYED",
+      "sourceSha": "b4880083913afa341bab54c614cc6165420d3342",
+      "startTimestampBasis": "BOARD_PUBLISH_DELAY_THRESHOLD_DERIVED",
+      "startTimestampCertainty": "DERIVED_FROM_PUBLISH_TIMESTAMPS_AND_THRESHOLD",
+      "endTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "endTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+    },
+    {
+      "track": "BACKUP",
+      "host": "BACKUP",
+      "state": "HEALTHY",
+      "startUtc": "2026-12-26T14:11:00Z",
+      "endUtc": null,
+      "reason": "HEARTBEAT_CURRENT",
+      "sourceSha": "fab74ea5bcd3bc2bc77c1bbd605f0fc4800aff99",
       "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
       "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     },
@@ -1620,10 +1672,10 @@
       "track": "BOARD_DELIVERY",
       "host": null,
       "state": "CONTINUOUS",
-      "startUtc": "2026-12-26T13:40:50Z",
+      "startUtc": "2026-12-26T14:11:00Z",
       "endUtc": null,
       "reason": "BOARD_PUBLISH_CURRENT",
-      "sourceSha": "5db73688415cdcef565ccb7dec2cb4910c80ccdf",
+      "sourceSha": "fab74ea5bcd3bc2bc77c1bbd605f0fc4800aff99",
       "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
       "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     }
@@ -4674,6 +4726,50 @@
       "reason": "BOARD_PUBLISH_CURRENT",
       "publisher": "BACKUP",
       "sourceSha": "5db73688415cdcef565ccb7dec2cb4910c80ccdf",
+      "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "BACKUP_DELAYED",
+      "timestampUtc": "2026-12-26T14:08:06Z",
+      "host": "BACKUP",
+      "reason": "HEARTBEAT_EXCEEDED_HEALTHY_THRESHOLD",
+      "publisher": "BACKUP",
+      "sourceSha": "b4880083913afa341bab54c614cc6165420d3342",
+      "timestampBasis": "HEALTHY_THRESHOLD_DERIVED",
+      "timestampCertainty": "DERIVED_FROM_HEARTBEAT_AND_CONFIGURED_THRESHOLD",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "BOARD_DELAYED",
+      "timestampUtc": "2026-12-26T14:08:06Z",
+      "host": null,
+      "reason": "BOARD_PUBLISH_DELAYED",
+      "publisher": "BACKUP",
+      "sourceSha": "b4880083913afa341bab54c614cc6165420d3342",
+      "timestampBasis": "BOARD_PUBLISH_DELAY_THRESHOLD_DERIVED",
+      "timestampCertainty": "DERIVED_FROM_PUBLISH_TIMESTAMPS_AND_THRESHOLD",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "BACKUP_DELAY_RECOVERED",
+      "timestampUtc": "2026-12-26T14:11:00Z",
+      "host": "BACKUP",
+      "reason": "HEARTBEAT_CURRENT",
+      "publisher": "BACKUP",
+      "sourceSha": "fab74ea5bcd3bc2bc77c1bbd605f0fc4800aff99",
+      "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "BOARD_DELAY_RECOVERED",
+      "timestampUtc": "2026-12-26T14:11:00Z",
+      "host": null,
+      "reason": "BOARD_PUBLISH_CURRENT",
+      "publisher": "BACKUP",
+      "sourceSha": "fab74ea5bcd3bc2bc77c1bbd605f0fc4800aff99",
       "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
       "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
       "leaseOwner": null
