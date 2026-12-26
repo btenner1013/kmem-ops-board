@@ -285,13 +285,24 @@ or malformed heartbeat data must be observed locally for the same grace period.
 An active lease always blocks both roles. The 10-minute backend cadence is
 unchanged.
 
-After BACKUP completes, it yields a 12-minute handoff window so PRIMARY gets the
-next scheduled opportunity after the lease is released. If PRIMARY does not
-return, BACKUP becomes eligible again. An invalid or malformed lease fails closed
+During sustained heartbeat failover, BACKUP measures the 12-minute PRIMARY
+handoff window from the previous verified run's `runStartedUtc`, recorded after
+sync and before waiting or generating. On the next 10-minute trigger it normally
+waits just over two minutes without holding a lease, then fetches and checks
+ownership again. This gives a returning PRIMARY time to reclaim without adding
+the previous wait and generation time to every cycle. Failed or unverified runs
+keep the completion-based window. The separate NOTAM handoff and recovery probe
+rules still apply. An invalid or malformed lease fails closed
 for one 20-minute local quarantine; only the same unchanged value can then be
 replaced through the normal atomic push race. A parseable expired lease is
 recoverable immediately. The 20-minute lease covers observed normal cycles of
 roughly 80–103 seconds while the generator itself is bounded below lease expiry.
+
+Use the provider request start and end times in `updater.log` to bound when this
+host first saw an observation. The source may have published it earlier. The
+weather selection, local commit and confirmed push each log their own UTC times.
+The heartbeat is prepared before the push and does not establish when a browser
+served or displayed the report.
 
 Install a role-specific task only after inspecting existing updater tasks:
 

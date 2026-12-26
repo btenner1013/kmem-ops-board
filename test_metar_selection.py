@@ -303,6 +303,7 @@ class MetarRecheckTests(unittest.TestCase):
             u.fetch_current_metar([u.KMEM_AWC_METAR_URL], self.Now.now())
         lines = [call.args[0] for call in log.call_args_list]
         self.assertIn("METAR first AWC start=2026-12-14T20:55:00Z end=2026-12-14T20:55:00Z outcome=VALID observed=2026-12-14T19:54:00Z", lines)
+        self.assertIn("METAR availability source=AWC observed=2026-12-14T19:54:00Z available_by=2026-12-14T20:55:00Z", lines)
         with mock.patch("builtins.print") as log:
             self.recheck(self.old, self.old)
         lines = [call.args[0] for call in log.call_args_list]

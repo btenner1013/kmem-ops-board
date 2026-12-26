@@ -86,3 +86,25 @@ test("a missing observation cannot be inferred from forecast, remarks, or the UN
     assert.equal(board.determineFlightCategoryFromData(report, report.metar), "--");
   }
 });
+
+test("Dec 26 Golf retains a confirmed SCT250 ceiling independently of feed age",()=>{
+  const golf={...quebec,allFeedsUpdatedZ:"2026-12-26 08:52Z",
+    metar:"METAR KMEM 260754Z 17007KT 10SM SCT250 03/M03 A3031 RMK AO2 SLP267 T00331033 $",
+    atisText:"MEM ATIS INFO G 0754Z. 17007KT 10SM SCT250 03/M03 A3031",
+    metarObservedZ:"2026-12-26T07:54:00Z",atisObservedZ:"2026-12-26T07:54:00Z",
+    atisReportIdentity:"G:0754Z",atisReportedLetter:"G",atisAgeMinutes:59,metarAgeMinutes:59,
+    metarFetchStatus:"WARN_SOURCE",atisCeilingFt:null,metarCeilingFt:null};
+  for(const time of ["09:04","09:25"]){
+    const data=selectWeatherSnapshot(null,golf,Date.parse("2026-12-26T"+time+":00Z"));
+    assert.equal(data,golf);
+    assert.equal(board.confirmedUnlimitedCeiling(data,data.metar),true);
+    assert.equal(board.determineFlightCategoryFromData(data,data.metar),"VFR");
+    assert.equal(board.visibilityForDisplay(data,null).display,"10 SM");
+  }
+  const selected={...golf,obsSource:"MIXED",obsFieldSources:{...golf.obsFieldSources,ceiling:"METAR"}};
+  for(const sky of ["SCT250","FEW040","SKC","CLR","SCT025 FEW060","","VV///","FEW040 SKC///","BKN015","SCT250 OVC020"]){
+    const raw=golf.metar.replace("SCT250",sky);
+    assert.equal(board.confirmedUnlimitedCeiling({...selected,metar:raw},raw),
+      ["SCT250","FEW040","SKC","CLR","SCT025 FEW060"].includes(sky),sky);
+  }
+});

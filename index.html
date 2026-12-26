@@ -1671,13 +1671,14 @@ function confirmedUnlimitedCeiling(data,metar){
       .replace(/\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b/g,"CLR").replace(/\b(FEW|SCT)\s+(\d{3})/g,"$1$2");
     if(/\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b/.test(body))return false;
   }else{
-    if((source&&source!=="NONE")||data?.atisCeilingFt!=null||!matchesSelectedObservation(data,"METAR","CeilingFt",null))return false;
+    if((source&&source!=="NONE"&&source!=="METAR")||(source!=="METAR"&&data?.atisCeilingFt!=null)||
+        !matchesSelectedObservation(data,"METAR","CeilingFt",null))return false;
     body=metarObservationBody(metar);
   }
   const tokens=body.split(/[\s.,;=]+/);
   const clear=/^(?:CLR|SKC|NSC|NCD|CAVOK|(?:FEW|SCT)\d{3}(?:CB|TCU)?)$/;
   return tokens.some(token=>clear.test(token))&&
-    !tokens.some(token=>/^(?:BKN|OVC|VV|FEW|SCT|\/{3,}$)/.test(token)&&!clear.test(token));
+    !tokens.some(token=>/^(?:BKN|OVC|VV|FEW|SCT|CLR|SKC|NSC|NCD|CAVOK|\/{3,}$)/.test(token)&&!clear.test(token));
 }
 
 function retainedVisibilityForDisplay(data){
@@ -4112,7 +4113,7 @@ document.addEventListener("DOMContentLoaded",function(){
   }
 });
 
-function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages"}={}){
+function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages",saved=false}={}){
   window.kmemWeatherFetchFailed=false;
 
   const metar=data.metar||"METAR unavailable";
@@ -4135,18 +4136,32 @@ function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages"}={}){
   updateSourceHealth(data,updatedZ);
   if(resetCountdown)refreshRemaining=WEATHER_REFRESH_SECONDS;
   document.dispatchEvent(new Event("kmem:weather-snapshot"));
+  // Only count a visible frame of the selected snapshot. A saved copy may
+  // be replaced before the browser has a chance to paint it.
+  const appliedZ=new Date().toISOString();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(window.kmemWeatherData!==data||document.hidden)return;
+    console.debug("KMEM WX display", {client:"Board",delivery,saved,appliedZ,displayZ:new Date().toISOString(),
+      generatedZ:data.workflowMetadata?.lastWorkflowTimestampZ||updatedZ,
+      metarZ:data.metarObservedZ,atisZ:data.atisObservedZ,atis:data.atisReportIdentity});
+  }));
 }
 
 async function fetchWeatherSnapshot(url,timeout,delivery){
   if(!url)return null;
+  const startZ=new Date().toISOString();
   const controller=new AbortController();
   const timeoutId=setTimeout(()=>controller.abort(),timeout);
   try{
     const response=await fetch(url,{cache:"no-store",signal:controller.signal});
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
-    return await response.json();
+    const data=await response.json();
+    console.debug("KMEM WX fetch",{client:"Board",delivery,startZ,endZ:new Date().toISOString(),
+      generatedZ:data?.workflowMetadata?.lastWorkflowTimestampZ||data?.allFeedsUpdatedZ,
+      metarZ:data?.metarObservedZ,atisZ:data?.atisObservedZ,atis:data?.atisReportIdentity});
+    return data;
   }catch(error){
-    console.warn(`KMEM weather snapshot from ${delivery} failed`,error);
+    console.warn(`KMEM weather snapshot from ${delivery} failed`,{startZ,endZ:new Date().toISOString()},error);
     return null;
   }finally{
     clearTimeout(timeoutId);
@@ -4167,7 +4182,7 @@ async function loadWeatherJson({resetCountdown=true}={}){
     const saved=readSavedWeatherSnapshot();
     const shown=window.kmemWeatherData;
     if(saved?.data&&selectWeatherSnapshot(shown,saved.data,getBoardNowMs())===saved.data){
-      applyWeatherSnapshot(saved.data,{resetCountdown:false,delivery:saved.delivery==="repository"?"repository":"pages"});
+      applyWeatherSnapshot(saved.data,{resetCountdown:false,delivery:saved.delivery==="repository"?"repository":"pages",saved:true});
     }
     const cacheKey=Date.now();
     const [pages,repository]=await Promise.all([

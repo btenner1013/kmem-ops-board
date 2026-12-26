@@ -335,6 +335,9 @@ def log_metar_attempt(stage, source, started, finished, observed=None, error=Non
         if observed:
             fields.append(f"observed={zulu_iso(observed)}")
     print(" ".join(fields))
+    if observed and error is None:
+        # Receipt is an upper bound. The provider may have posted it earlier.
+        print(f"METAR availability source={source} observed={zulu_iso(observed)} available_by={zulu_iso(finished)}")
 
 
 def fetch_current_metar(urls, now_z=None, diagnostics=None, previous_data=None):
@@ -631,8 +634,18 @@ def atis_provider_recheck_allowed(error):
     return not retry_after and error.code in {408, 500, 502, 503, 504}
 
 
+def log_atis_attempt(stage, source, started, finished, reports=(), error=None):
+    """Keep response times distinct from the header time and subprocess log flush."""
+    identities = sorted({identity for report in reports if (identity := atis_report_identity(report))})
+    outcome = type(error).__name__ if error else ("VALID" if identities else "NO_VALID_REPORT")
+    status = f" http={error.code}" if isinstance(error, urllib.error.HTTPError) else ""
+    print(f"D-ATIS {stage} {source} start={zulu_iso(started)} end={zulu_iso(finished)} outcome={outcome}{status}")
+    for identity in identities:
+        print(f"D-ATIS availability source={source} identity={identity} available_by={zulu_iso(finished)}")
+
+
 def fetch_atis_info_api_candidates(
-    icao="KMEM", metadata=None, cache_buster=None, blocked_providers=None, allow_mirror=True,
+    icao="KMEM", metadata=None, cache_buster=None, blocked_providers=None, allow_mirror=True, stage="first",
 ):
     """Fetch all parseable reports from structured D-ATIS API sources.
 
@@ -652,12 +665,15 @@ def fetch_atis_info_api_candidates(
         "Pragma": "no-cache",
     }
     reports = []
-    for url in candidates:
+    for index, url in enumerate(candidates):
+        source = "ATIS_INFO_API" if index == 0 else "ATIS_INFO_MIRROR"
+        started = datetime.now(timezone.utc)
         try:
             request = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(request, timeout=15) as response:
                 raw = response.read().decode("utf-8", errors="ignore")
         except Exception as err:
+            log_atis_attempt(stage, source, started, datetime.now(timezone.utc), error=err)
             print(f"D-ATIS JSON API miss {url}: {err}")
             if not atis_provider_recheck_allowed(err):
                 if blocked_providers is not None:
@@ -665,7 +681,9 @@ def fetch_atis_info_api_candidates(
                 # The mirror belongs to the same provider and shares its backoff.
                 break
             continue
+        finished = datetime.now(timezone.utc)
         if not raw or not raw.strip():
+            log_atis_attempt(stage, source, started, finished)
             print(f"D-ATIS JSON API empty response from {url}; trying next.")
             continue
         print(f"D-ATIS JSON API response from {url}: {raw[:200]}")
@@ -676,6 +694,7 @@ def fetch_atis_info_api_candidates(
         if data is not None:
             found_metadata = {}
             found = _atis_candidates_from_json(data, found_metadata)
+            log_atis_attempt(stage, source, started, finished, found)
             if found:
                 print(f"D-ATIS fetch found {len(found)} report(s) in D-ATIS JSON API ({url})")
                 for candidate in found:
@@ -689,6 +708,7 @@ def fetch_atis_info_api_candidates(
                 print(f"D-ATIS JSON API JSON at {url} had no recognized ATIS field; trying next.")
             continue
         candidate = extract_atis_text(raw)
+        log_atis_attempt(stage, source, started, finished, [candidate] if is_good_atis(candidate) else [])
         if is_good_atis(candidate):
             print(f"D-ATIS fetch OK from D-ATIS JSON API plain-text ({url})")
             if candidate not in reports:
@@ -753,12 +773,13 @@ def fetch_current_atis(
         report_variants.setdefault(report, set()).update(normalized_hints or {"COMBINED"})
 
     def fetch_pass(cache_buster, recheck=False):
+        stage = "recheck" if recheck else "first"
         if "ATIS_INFO_API" not in blocked_providers:
             api_metadata = {}
             try:
                 api_reports = fetch_atis_info_api_candidates(
                     "KMEM", metadata=api_metadata, cache_buster=cache_buster,
-                    blocked_providers=blocked_providers, allow_mirror=not recheck,
+                    blocked_providers=blocked_providers, allow_mirror=not recheck, stage=stage,
                 )
             except Exception as err:
                 print(f"D-ATIS JSON API provider failed: {err}")
@@ -773,17 +794,19 @@ def fetch_current_atis(
         for url in relay_urls[:1] if recheck else relay_urls:
             if recheck:
                 url = _atis_cache_busted_url(url, cache_buster)
+            started = datetime.now(timezone.utc)
             try:
                 raw = fetch_url(url, attempts=1, timeout_seconds=10)
             except Exception as err:
+                log_atis_attempt(stage, "ATIS_RELAY", started, datetime.now(timezone.utc), error=err)
                 print(f"D-ATIS relay provider failed for {url}: {err}")
                 if not atis_provider_recheck_allowed(err):
                     blocked_providers.add("ATIS_RELAY")
                     break
                 continue
-            if not raw or not raw.strip():
-                continue
-            atis_text = atis_text_from_html(raw)
+            finished = datetime.now(timezone.utc)
+            atis_text = atis_text_from_html(raw) if raw and raw.strip() else ""
+            log_atis_attempt(stage, "ATIS_RELAY", started, finished, [atis_text] if is_good_atis(atis_text) else [])
             if is_good_atis(atis_text):
                 print(f"D-ATIS fetch OK from {url}")
                 add_report(atis_text, "ATIS_RELAY")

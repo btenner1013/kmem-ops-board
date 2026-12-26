@@ -967,6 +967,60 @@ class RemoteLeaseTests(GitFixture):
         self.assertEqual(final_status["activeRole"], "BACKUP")
         self.assertLess((parse_utc(final_status["heartbeatUtc"]) - FIXED_NOW), timedelta(minutes=13))
 
+    def test_backup_wait_refetches_and_defers_to_a_resumed_primary(self):
+        start = FIXED_NOW - timedelta(minutes=10)
+        completed = FIXED_NOW - timedelta(minutes=7)
+        status = {
+            "activeRole": "BACKUP", "publishReason": "HEARTBEAT_FAILOVER",
+            "codeSyncStatus": "CURRENT", "updateStatus": "OK", "runStartedUtc": format_utc(start),
+            "heartbeatUtc": format_utc(completed), "lastSuccessfulUpdateUtc": format_utc(completed),
+            "runCompletedUtc": format_utc(completed),
+        }
+        weather = {"workflowMetadata": {
+            "lastWorkflowActor": "KMEM_BACKUP_UPDATER", "lastWorkflowTimestampZ": format_utc(completed),
+        }}
+        self.push_writer_change(STATUS_FILE, json.dumps(status))
+        self.push_writer_change(WEATHER_FILE, json.dumps(weather))
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        repo.sync()
+        clock = [FIXED_NOW]
+
+        def primary_returns(seconds):
+            self.assertEqual(seconds, 121)
+            clock[0] += timedelta(seconds=seconds)
+            self.push_writer_change(STATUS_FILE, json.dumps({
+                "activeRole": "PRIMARY", "heartbeatUtc": format_utc(clock[0]),
+            }))
+
+        wait = mock.Mock(side_effect=primary_returns)
+        standby = UpdaterCoordinator(repo, "BACKUP", self.runtime, now_fn=lambda: clock[0], sleep_fn=wait)
+        with mock.patch.object(standby, "acquire_lease") as acquire:
+            self.assertEqual(standby.run_once(), 0)
+            wait.assert_called_once()
+            acquire.assert_not_called()
+        self.assertEqual(repo.read_json("origin/main", STATUS_FILE)["activeRole"], "PRIMARY")
+        self.assertEqual(repo.read_json("origin/main", WEATHER_FILE), weather)
+
+    def test_backup_cannot_regenerate_over_primary_return_after_lease(self):
+        previous = {"activeRole": "PRIMARY", "heartbeatUtc": format_utc(FIXED_NOW - timedelta(minutes=26))}
+        self.push_writer_change(STATUS_FILE, json.dumps(previous))
+        repo = GitRepository(self.primary, fetch_attempts=1)
+        repo.sync()
+        standby = UpdaterCoordinator(repo, "BACKUP", self.runtime, now_fn=lambda: FIXED_NOW)
+        ownership = standby.acquire_lease()
+        self.assertIsNotNone(ownership)
+        self.addCleanup(ownership.scratch.close)
+        GitRepository(self.writer).sync()
+        resumed = {"activeRole": "PRIMARY", "heartbeatUtc": format_utc(FIXED_NOW)}
+        self.push_writer_change(STATUS_FILE, json.dumps(resumed))
+        with mock.patch.object(standby, "_run_generator", wraps=standby._run_generator) as generate:
+            with self.assertRaises(GitSafetyError) as error:
+                standby.publish_owned_cycle(ownership, FIXED_NOW)
+            self.assertEqual(error.exception.code, "REMOTE_MOVED_DURING_RUN")
+            generate.assert_called_once()
+        self.assertEqual(repo.read_json("origin/main", STATUS_FILE), resumed)
+        self.assertEqual(repo.read_json("origin/main", WEATHER_FILE), {})
+
     def test_successful_full_cycle_publishes_status_releases_lease_and_syncs_local_main(self):
         repo = GitRepository(self.primary, fetch_attempts=1)
         coordinator = UpdaterCoordinator(
@@ -976,7 +1030,13 @@ class RemoteLeaseTests(GitFixture):
             now_fn=lambda: FIXED_NOW,
             python_executable=sys.executable,
         )
-        self.assertEqual(coordinator.run_once(), 0)
+        with self.assertLogs("kmem-updater", level="INFO") as journal:
+            self.assertEqual(coordinator.run_once(), 0)
+        lines = "\n".join(journal.output)
+        self.assertIn("Weather selected role=PRIMARY generatedUtc=2026-08-28T04:00:00Z", lines)
+        self.assertIn("metarObservedUtc=UNKNOWN atisObservedUtc=UNKNOWN", lines)
+        self.assertLess(lines.index("Publication committed"), lines.index("pushConfirmedUtc="))
+        self.assertIn("pushConfirmedUtc=2026-08-28T04:00:00Z weatherUpdated=True", lines)
         repo.fetch()
         self.assertEqual(repo.sha("HEAD"), repo.sha("origin/main"))
         self.assertEqual(repo.status_lines(), [])
@@ -2106,10 +2166,60 @@ class NotamAwareFailoverTests(unittest.TestCase):
             # Own last publication red -> ordinary handoff window applies again.
             red_weather = self.weather(10.1, "SCRIPT_FAILED")
             self.assertFalse(backup._backup_should_run(status, red_weather))
-            # Own last publication was a heartbeat-driven takeover -> unchanged rules.
+            # Ten minutes since completion, but still inside this run's handoff.
             plain, plain_weather = self.backup_ok(10, publishReason="HEARTBEAT_FAILOVER")
             self.assertFalse(backup._backup_should_run(plain, plain_weather))
             self.assertTrue(backup._backup_should_run(*self.backup_ok(13, publishReason="HEARTBEAT_FAILOVER")))
+
+    def test_dec_26_heartbeat_takeovers_use_the_pre_wait_start_not_completion(self):
+        # Git snapshots 18cb2711, fab74ea5, 60ecb69d, c594410e. The scheduled
+        # :00:20 check previously returned without fetching any weather.
+        for hour, generated, published, old_delay in (
+            (12, "52:44", "52:53", 274), (13, "52:56", "53:05", 286),
+            (14, "53:10", "53:27", 308), (17, "53:03", "53:23", 304),
+        ):
+            with self.subTest(hour=hour), tempfile.TemporaryDirectory() as directory:
+                prefix = f"2026-12-26T{hour}:"
+                start = parse_utc(prefix + "50:20Z")
+                clock = [start + timedelta(minutes=10)]
+                backup = self.coordinator("BACKUP", Path(directory) / "runtime", now_fn=lambda: clock[0])
+                status = {
+                    "activeRole": "BACKUP", "publishReason": "HEARTBEAT_FAILOVER",
+                    "codeSyncStatus": "CURRENT", "updateStatus": "OK", "runStartedUtc": format_utc(start),
+                    "heartbeatUtc": prefix + published + "Z", "lastSuccessfulUpdateUtc": prefix + published + "Z",
+                    "runCompletedUtc": prefix + published + "Z",
+                }
+                weather = {"workflowMetadata": {
+                    "lastWorkflowActor": "KMEM_BACKUP_UPDATER",
+                    "lastWorkflowTimestampZ": prefix + generated + "Z",
+                }}
+                prior_delay = 721 - (clock[0] - parse_utc(status["heartbeatUtc"])).total_seconds()
+                self.assertEqual(prior_delay, old_delay)
+                self.assertGreater(prior_delay, kmem_updater.BACKUP_HANDOFF_MAX_WAIT_SECONDS)
+                self.assertFalse(backup._backup_should_run(status, weather))
+                wait = backup._backup_recheck_wait_seconds(status, weather)
+                self.assertEqual(wait, 121)
+                clock[0] += timedelta(seconds=wait)
+                self.assertTrue(backup._backup_should_run(status, weather))
+                self.assertEqual(backup.publish_reason, "HEARTBEAT_FAILOVER")
+                self.assertFalse(backup.feed_takeover_active)
+
+    def test_backup_handoff_never_shortens_on_unproven_or_special_publications(self):
+        with tempfile.TemporaryDirectory() as directory:
+            backup = self.coordinator("BACKUP", Path(directory) / "runtime")
+            status, weather = self.backup_ok(9, publishReason="HEARTBEAT_FAILOVER",
+                                             runStartedUtc=format_utc(FIXED_NOW - timedelta(minutes=13)))
+            self.assertTrue(backup._backup_should_run(status, weather))
+            # An ordinary heartbeat takeover is independent of the NOTAM probe.
+            self.assertTrue(backup._backup_should_run(status, self.weather(9, "SCRIPT_FAILED")))
+            for changes in ({"updateStatus": "ERROR"}, {"codeSyncStatus": "BLOCKED_DIRTY_WORKTREE"},
+                            {"runStartedUtc": "invalid"}, {"runCompletedUtc": None},
+                            {"lastSuccessfulUpdateUtc": "2020-01-01T00:00Z"},
+                            {"publishReason": "FORCED_FAILOVER"}, {"publishReason": "SCHEDULED"}):
+                with self.subTest(changes=changes):
+                    self.assertFalse(backup._backup_should_run({**status, **changes}, weather))
+            for invalid in (None, self.weather(20), self.weather(9, actor="KMEM_PRIMARY_UPDATER")):
+                self.assertFalse(backup._backup_should_run(status, invalid))
 
     def test_cooldown_limits_feed_rule_only_and_never_heartbeat_failover(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2575,19 +2685,19 @@ class NotamFailoverScheduleSimulationTests(unittest.TestCase):
         def cycle(self):
             world = self.world
             coordinator = self.coordinator
-            start = world.now
             self.cycles += 1
             coordinator.cycle_started_monotonic = None
             coordinator.feed_takeover_active = False
             coordinator.publish_reason = "SCHEDULED"
             coordinator._discard_probe_result()
             self.spend(self.fetch_minutes)
+            start = world.now  # run_once records this after sync, before either wait
             snapshot = self.snapshot()
             if self.role == "BACKUP":
                 if world.lease_active():
                     return
                 if not coordinator._backup_should_run(snapshot.status, snapshot.weather):
-                    wait = coordinator._backup_recheck_wait_seconds(snapshot.status)
+                    wait = coordinator._backup_recheck_wait_seconds(snapshot.status, snapshot.weather)
                     if wait is None:
                         return
                     coordinator.sleep_fn(wait)
@@ -2792,9 +2902,52 @@ class NotamFailoverScheduleSimulationTests(unittest.TestCase):
                     for earlier, later in zip(backup_publishes, backup_publishes[1:])
                 ]
                 self.assertTrue(gaps)
-                self.assertGreaterEqual(min(gaps), 10.0, f"active BACKUP pulled too frequently: {gaps}")
+                # The first activation may have waited up to five minutes for
+                # PRIMARY's 25-minute cutoff. The next eligible slot waits two
+                # minutes for reclaim instead, so only this transition can
+                # shorten to seven minutes. No five-minute publishing loop.
+                self.assertGreaterEqual(gaps[0], 7.0, f"first handoff too short: {gaps}")
+                self.assertTrue(all(gap == 10.0 for gap in gaps[1:]), gaps)
                 self.assertLessEqual(max(gaps), 15.0, f"active BACKUP publication gap: {gaps}")
                 self.tearDown()
+
+    def test_sustained_heartbeat_failover_publishes_each_slot_despite_jitter_and_variable_generation(self):
+        self.seed_primary_publish(minutes_ago=26)
+        standby = self.host("BACKUP", 0, fetch_minutes=0, generation_minutes=0, nms_ok=lambda _: True)
+        for slot in range(36):
+            # Timing includes a long first read, late sync, then short and
+            # long generators. No prior wait can accumulate into later slots.
+            self.world.advance_to(FIXED_NOW + timedelta(minutes=10 * slot))
+            standby.fetch_minutes = (20, 21, 5, 43, 4, 26)[slot % 6] / 60
+            standby.generation_minutes = (18, 79, 16, 22, 102, 31)[slot % 6] / 60
+            standby.trigger()
+            self.assertEqual(len(self.world.publishes), slot + 1)
+            completed, role, _, _, reason = self.world.publishes[-1]
+            self.assertEqual((role, reason), ("BACKUP", "HEARTBEAT_FAILOVER"))
+            self.assertLess(completed, FIXED_NOW + timedelta(minutes=10 * slot + 5))
+        for hour in range(6):
+            begin = FIXED_NOW + timedelta(hours=hour)
+            self.assertEqual(sum(begin <= row[0] < begin + timedelta(hours=1)
+                                 for row in self.world.publishes), 6)
+        self.assertFalse(standby.skips)
+
+    def test_heartbeat_failover_yields_to_primary_at_same_slot_or_five_minute_offset(self):
+        for offset in (0, 5):
+            with self.subTest(primary_offset=offset):
+                self.seed_primary_publish(minutes_ago=26)
+                self.host("BACKUP", 0, fetch_minutes=0.05, generation_minutes=0.5, nms_ok=lambda _: True)
+                primary = self.host("PRIMARY", 30 + offset, fetch_minutes=0.1, generation_minutes=0.5,
+                                    nms_ok=lambda _: True, probe_minutes=0.6)
+                self.run_minutes(90)
+                roles = [p[1] for p in self.world.publishes]
+                first_primary = roles.index("PRIMARY")
+                self.assertEqual(roles[:first_primary], ["BACKUP"] * (3 if not offset else 4))
+                self.assertTrue(all(role == "PRIMARY" for role in roles[first_primary:]))
+                self.assertEqual(len(primary.probes), 1)
+                self.assertTrue(primary.probes[0][1])
+                self.world = self.World()
+                self.repo = self.WorldRepo(self.world)
+                self.hosts = []
 
     def test_ten_minute_backup_rechecks_near_threshold_before_next_trigger(self):
         # No task re-registration is required for this safety net: an invocation

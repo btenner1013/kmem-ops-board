@@ -664,13 +664,12 @@ class BackupPublication:
     notam_age_minutes: Optional[float] = None
 
 
-def evaluate_backup_publication(
+def _backup_run_evidence(
     status: Optional[dict],
     weather: Optional[dict],
     now: datetime,
 ) -> BackupPublication:
-    """Prove, from status.json and weather.json read at the SAME commit, that BACKUP's
-    latest run generated successfully AND retrieved NOTAMs in that run.
+    """Check a successful BACKUP weather run at one commit, independent of NOTAM health.
 
     A status-only error heartbeat paired with a retained older weather artifact
     must not qualify, so every timestamp is tied back to the run window.
@@ -706,17 +705,50 @@ def evaluate_backup_publication(
     window_end = run_completed + timedelta(seconds=60)
     if generated_at is None or not (window_start <= generated_at <= window_end):
         return BackupPublication(False, "WEATHER_NOT_FROM_BACKUP_RUN", heartbeat.age_minutes)
+    return BackupPublication(True, "BACKUP_RUN_OK", heartbeat.age_minutes)
+
+
+def evaluate_backup_publication(
+    status: Optional[dict],
+    weather: Optional[dict],
+    now: datetime,
+) -> BackupPublication:
+    """PRIMARY yields only if the same successful BACKUP run also retrieved NOTAMs."""
+    run = _backup_run_evidence(status, weather, now)
+    if not run.qualifies:
+        return run
+    window_start = parse_utc(status["runStartedUtc"]) - timedelta(seconds=60)
+    window_end = parse_utc(status["runCompletedUtc"]) + timedelta(seconds=60)
 
     feed = classify_published_notam_feed(weather, now)
     if feed.status != "OK":
-        return BackupPublication(False, "BACKUP_NOTAM_PULL_NOT_OK", heartbeat.age_minutes, feed.age_minutes)
+        return BackupPublication(False, "BACKUP_NOTAM_PULL_NOT_OK", run.heartbeat_age_minutes, feed.age_minutes)
     notam_at = parse_utc(weather.get("milNotamUpdatedZ"))
     if notam_at is None or not (window_start <= notam_at <= window_end):
         # OK status carried from an earlier run is retained data, not this run's pull.
-        return BackupPublication(False, "BACKUP_NOTAMS_RETAINED_NOT_FRESH", heartbeat.age_minutes, feed.age_minutes)
+        return BackupPublication(False, "BACKUP_NOTAMS_RETAINED_NOT_FRESH", run.heartbeat_age_minutes, feed.age_minutes)
     if not feed.ok:
-        return BackupPublication(False, "BACKUP_NOTAMS_STALE", heartbeat.age_minutes, feed.age_minutes)
-    return BackupPublication(True, "BACKUP_PUBLICATION_QUALIFIES", heartbeat.age_minutes, feed.age_minutes)
+        return BackupPublication(False, "BACKUP_NOTAMS_STALE", run.heartbeat_age_minutes, feed.age_minutes)
+    return BackupPublication(True, "BACKUP_PUBLICATION_QUALIFIES", run.heartbeat_age_minutes, feed.age_minutes)
+
+
+def backup_handoff_anchor(status: dict, weather: Optional[dict], now: datetime) -> datetime:
+    """Anchor normal standby succession to the previous pre-wait check, never its finish.
+
+    Repeatedly waiting 12 minutes after completion adds every previous wait and
+    generation to the next delay. With 10-minute triggers the third delay then
+    exceeds the three-minute recheck budget. Keep the full handoff window from
+    the original run start. Unverified, failed and other takeover modes retain
+    their completion-based protection.
+    """
+    heartbeat = parse_utc(status["heartbeatUtc"])
+    if (status.get("publishReason") == "HEARTBEAT_FAILOVER"
+            and status.get("codeSyncStatus") == "CURRENT"
+            and _backup_run_evidence(status, weather, now).qualifies):
+        started = parse_utc(status["runStartedUtc"])
+        if heartbeat - started <= timedelta(seconds=WORKER_TIMEOUT_SECONDS):
+            return started
+    return heartbeat
 
 
 def parse_notam_handoff(status: Optional[dict], now: datetime) -> Optional[tuple[datetime, datetime]]:
@@ -1239,7 +1271,7 @@ class UpdaterCoordinator:
         now = self.now_fn()
         state = classify_host_heartbeat(status, now)
         age = "--" if state.display_age is None else f"{state.display_age}M"
-        LOGGER.info("PRIMARY heartbeat state=%s age=%s", state.state, age)
+        LOGGER.info("%s heartbeat state=%s age=%s", state.role, state.state, age)
 
         if state.role == "BACKUP" and state.age_minutes is not None:
             self.observation.reset()
@@ -1264,10 +1296,11 @@ class UpdaterCoordinator:
                     "decision=NOTAM_TAKEOVER_NOT_CONTINUED reason=%s - ordinary handoff window applies.",
                     own.reason,
                 )
-            if state.age_minutes <= BACKUP_HANDOFF_MINUTES:
+            anchor = backup_handoff_anchor(status, weather, now)
+            if now - anchor <= timedelta(minutes=BACKUP_HANDOFF_MINUTES):
                 LOGGER.info(
-                    "Recent BACKUP heartbeat - waiting through %s-minute PRIMARY handoff window.",
-                    BACKUP_HANDOFF_MINUTES,
+                    "Recent BACKUP heartbeat - waiting through %s-minute PRIMARY handoff window anchor=%s.",
+                    BACKUP_HANDOFF_MINUTES, format_utc(anchor),
                 )
                 return False
             LOGGER.info("PRIMARY did not resume during handoff window; BACKUP remains eligible.")
@@ -1340,10 +1373,11 @@ class UpdaterCoordinator:
             self.publish_reason = "HEARTBEAT_FAILOVER"
         return eligible
 
-    def _backup_recheck_wait_seconds(self, status: Optional[dict]) -> Optional[float]:
+    def _backup_recheck_wait_seconds(self, status: Optional[dict], weather: Optional[dict] = None) -> Optional[float]:
         if self.force_failover:
             return None
-        state = classify_host_heartbeat(status, self.now_fn())
+        now = self.now_fn()
+        state = classify_host_heartbeat(status, now)
         if state.age_minutes is None:
             return None
         if state.role == "PRIMARY" and state.state == "DELAYED":
@@ -1353,7 +1387,8 @@ class UpdaterCoordinator:
             return None
         if state.role != "BACKUP":
             return None
-        remaining = ((BACKUP_HANDOFF_MINUTES - state.age_minutes) * 60.0) + 1.0
+        anchor = backup_handoff_anchor(status, weather, now)
+        remaining = BACKUP_HANDOFF_MINUTES * 60 - (now - anchor).total_seconds() + 1.0
         if 0 < remaining <= BACKUP_HANDOFF_MAX_WAIT_SECONDS:
             return remaining
         return None
@@ -1742,6 +1777,16 @@ class UpdaterCoordinator:
             return False, "WEATHER_METADATA_INVALID"
         if _published_weather_contains_local_identity(parsed_weather):
             return False, "WEATHER_PII_DETECTED"
+        # The generator's per-provider request start/end lines are the evidence
+        # for first sighting. Neither an observation time nor the time at which
+        # buffered generator output is replayed is a provider availability time.
+        metar = parse_utc(parsed_weather.get("metarObservedZ"))
+        atis = parse_utc(parsed_weather.get("atisObservedZ"))
+        LOGGER.info(
+            "Weather selected role=%s generatedUtc=%s metarObservedUtc=%s atisObservedUtc=%s",
+            self.role, format_utc(metadata_timestamp),
+            format_utc(metar) if metar else "UNKNOWN", format_utc(atis) if atis else "UNKNOWN",
+        )
         return True, ""
 
     def _status_payload(
@@ -1796,6 +1841,11 @@ class UpdaterCoordinator:
         changed = self.repo.changed_paths(expected_sha, remote_sha)
         if not changed.issubset(set(GENERATED_FILES)):
             LOGGER.error("Remote source changed during updater lease; publication stopped.")
+            return False, remote_sha
+        if self.role == "BACKUP" and STATUS_FILE in changed:
+            # Never regenerate over a new PRIMARY heartbeat, even if a status
+            # writer left our lease document unchanged.
+            LOGGER.warning("Publisher status changed during BACKUP lease; publication stopped.")
             return False, remote_sha
         remote_lease = self.repo.read_json("origin/main", LEASE_FILE)
         owns_remote = remote_lease == lease and lease_is_active(lease, self.now_fn())
@@ -2068,10 +2118,17 @@ class UpdaterCoordinator:
                 scratch.close()
                 raise GitSafetyError("FINAL_COMMIT_FAILED", "Final updater candidate produced no commit.")
 
+            LOGGER.info(
+                "Publication committed role=%s sha=%s statusUtc=%s committedUtc=%s weatherUpdated=%s",
+                self.role, short_sha(final_sha), format_utc(now), format_utc(self.now_fn()), generation_ok,
+            )
             trace.checkpoint("PUSH")
             if self._push_publication(ownership, expected_sha, final_sha, attempt):
                 trace.finish()
-                LOGGER.info("Generated update pushed sha=%s", short_sha(final_sha))
+                LOGGER.info(
+                    "Generated update pushed sha=%s role=%s pushConfirmedUtc=%s weatherUpdated=%s",
+                    short_sha(final_sha), self.role, format_utc(self.now_fn()), generation_ok,
+                )
                 if handoff_offer:
                     offered_at = parse_utc(handoff_offer.get("offeredUtc"))
                     expires_at = parse_utc(handoff_offer.get("expiresUtc"))
@@ -2127,7 +2184,7 @@ class UpdaterCoordinator:
                 LOGGER.info("Active remote lease found; BACKUP exits.")
                 return self.skipped_cycle_result()
             if not self._backup_should_run(snapshot.status, snapshot.weather):
-                wait_seconds = self._backup_recheck_wait_seconds(snapshot.status)
+                wait_seconds = self._backup_recheck_wait_seconds(snapshot.status, snapshot.weather)
                 if wait_seconds is None:
                     return self.skipped_cycle_result()
                 LOGGER.info(

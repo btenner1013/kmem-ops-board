@@ -988,6 +988,18 @@ class AtisRecheckTests(unittest.TestCase):
                 self.assertEqual([url.hostname for url, _ in self.requests], self.PROVIDERS)
                 wait.assert_not_called()
 
+    def test_per_endpoint_times_do_not_turn_a_failed_fetch_into_source_availability(self):
+        with mock.patch.object(u, "datetime", self.CycleTime), mock.patch("builtins.print") as log:
+            selected, _, wait = self.fetch([TimeoutError(), "", "", self.current, self.current])
+        self.assertEqual(selected, u.extract_atis_text(self.current))
+        wait.assert_called_once()
+        lines = [call.args[0] for call in log.call_args_list]
+        self.assertIn("D-ATIS first ATIS_INFO_API start=2026-12-14T20:55:00Z end=2026-12-14T20:55:00Z outcome=TimeoutError", lines)
+        self.assertEqual(len([line for line in lines if line.startswith("D-ATIS availability ")]), 2)
+        for provider in ("ATIS_INFO_API", "ATIS_RELAY"):
+            self.assertIn(f"D-ATIS recheck {provider} start=2026-12-14T20:55:00Z end=2026-12-14T20:55:00Z outcome=VALID", lines)
+            self.assertIn(f"D-ATIS availability source={provider} identity=B:2054Z available_by=2026-12-14T20:55:00Z", lines)
+
     def test_both_providers_recover_in_one_pass_and_keep_both_variants(self):
         arrival = json.dumps({"type": "arrival", "datis": self.current})
         departure = self.current.replace("MEM ATIS", "MEM DEP ATIS")
