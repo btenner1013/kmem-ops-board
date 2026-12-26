@@ -5,18 +5,18 @@
   "atisLetter": "T",
   "atisPhonetic": "TANGO",
   "atisDisplay": "TANGO",
-  "metarFetchStatus": "OK",
+  "metarFetchStatus": "WARN_SOURCE",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
   "metarObservedZ": "2026-12-26T19:54:00Z",
-  "metarAgeMinutes": 48,
+  "metarAgeMinutes": 58,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 2,
   "atisObservedZ": "2026-12-26T19:54:00Z",
-  "atisAgeMinutes": 48,
+  "atisAgeMinutes": 58,
   "atisReportIdentity": "T:1954Z",
   "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
@@ -174,7 +174,7 @@
   "tafTrend": "WX ALERT | \ud83d\udca8 LLWS PSBL 27 DEC 02-12Z",
   "bwc": "MODERATE",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2026-12-26 20:42:00.000",
+  "bwcUpdatedZ": "2026-12-26 20:48:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "MODERATE",
   "bwcBamRisk": "LOW",
@@ -189,7 +189,7 @@
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2026-12-26T20:42:33Z",
+  "bwcLatestAttemptZ": "2026-12-26T20:52:37Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -200,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2026-12-26 20:42:37Z",
+  "milNotamUpdatedZ": "2026-12-26 20:52:40Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -237,11 +237,24 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2026-12-26 20:42:37Z",
+  "milNotamAttemptZ": "2026-12-26 20:52:40Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
-  "runwayClosureNotams": [],
-  "runwayClosureNotamCount": 0,
+  "runwayClosureNotams": [
+    {
+      "number": "12/335",
+      "classification": "RWY_CLOSURE",
+      "severity": "red",
+      "text": "RWY 18R/36L CLSD",
+      "displayText": "RWY 18R/36L CLSD",
+      "effectiveStart": "202612281400",
+      "effectiveEnd": "202612282030",
+      "lastUpdated": "2026-12-26T20:49:00.000Z",
+      "source": "FAA_NMS_STAGING",
+      "rawText": "RWY 18R/36L CLSD"
+    }
+  ],
+  "runwayClosureNotamCount": 1,
   "constructionStatusNotams": [],
   "constructionStatusNotamCount": 0,
   "taxiRestrictionNotams": [
@@ -259,13 +272,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2026-12-26 20:42Z",
+  "allFeedsUpdatedZ": "2026-12-26 20:52Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_BACKUP_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2026-12-26 20:42:26Z"
+    "lastWorkflowTimestampZ": "2026-12-26 20:52:27Z"
   }
 }
