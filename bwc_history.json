@@ -10,7 +10,7 @@
   "retentionDays": 365,
   "continuityMinutes": 90,
   "collectionStartedZ": "2026-08-30T04:15:42.295283Z",
-  "archiveUpdatedZ": "2026-12-26T17:53:21.163217Z",
+  "archiveUpdatedZ": "2026-12-26T18:10:44.868058Z",
   "runs": [
     {
       "kind": "STATE",
@@ -50374,6 +50374,24 @@
       "source": "USAHAS",
       "basis": "NEXRAD",
       "basisClass": "OBSERVED_OPERATIONAL"
+    },
+    {
+      "kind": "STATE",
+      "state": "MODERATE",
+      "rawAhasRisk": "MODERATE",
+      "startZ": "2026-12-26T18:06:00Z",
+      "firstObservedZ": "2026-12-26T18:06:00Z",
+      "lastObservedZ": "2026-12-26T18:06:00Z",
+      "observationsZ": [
+        "2026-12-26T18:06:00Z"
+      ],
+      "firstRecordedZ": "2026-12-26T18:10:44.868058Z",
+      "lastRecordedZ": "2026-12-26T18:10:44.868058Z",
+      "confirmationCount": 1,
+      "startReason": "STATE_CHANGE",
+      "source": "USAHAS",
+      "basis": "SOAR",
+      "basisClass": "MODEL_OPERATIONAL"
     }
   ]
 }
