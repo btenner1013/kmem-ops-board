@@ -8,7 +8,7 @@
   "retentionBoundaryGap": null,
   "archiveStartedUtc": "2026-09-09T05:35:56Z",
   "coverageStartUtc": "2026-09-09T05:35:56Z",
-  "updatedUtc": "2026-12-28T12:32:43Z",
+  "updatedUtc": "2026-12-28T12:36:07Z",
   "partialHistory": true,
   "thresholds": {
     "healthyMinutes": 15,
@@ -18,25 +18,25 @@
   "hosts": {
     "PRIMARY": {
       "role": "PRIMARY",
-      "healthState": "STALE",
-      "roleState": "PREFERRED_HOST_NOT_PUBLISHING",
-      "reason": "HEARTBEAT_EXCEEDED_FAILOVER_THRESHOLD",
-      "heartbeatAgeMinutes": 3506.61,
-      "lastObservedHealthState": "STALE",
-      "lastHeartbeatUtc": "2026-12-26T02:06:07Z",
-      "lastSuccessfulUpdaterRunUtc": "2026-12-26T02:06:07Z",
-      "lastSuccessfulPushUtc": "2026-12-26T02:06:07Z",
-      "lastKnownSourceSha": "c5b1830adbf6e84ab212085d2bf8c29a69a35de8",
-      "lastError": null,
-      "taskState": "UNKNOWN",
-      "evidenceUpdatedUtc": "2026-12-26T02:06:07Z"
-    },
-    "BACKUP": {
-      "role": "BACKUP",
       "healthState": "HEALTHY",
       "roleState": "ACTIVE_PUBLISHER",
       "reason": "HEARTBEAT_CURRENT",
-      "heartbeatAgeMinutes": 0.01,
+      "heartbeatAgeMinutes": 0.008,
+      "lastObservedHealthState": "HEALTHY",
+      "lastHeartbeatUtc": "2026-12-28T12:36:07Z",
+      "lastSuccessfulUpdaterRunUtc": "2026-12-28T12:36:07Z",
+      "lastSuccessfulPushUtc": "2026-12-28T12:36:07Z",
+      "lastKnownSourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
+      "lastError": null,
+      "taskState": "UNKNOWN",
+      "evidenceUpdatedUtc": "2026-12-28T12:36:07Z"
+    },
+    "BACKUP": {
+      "role": "BACKUP",
+      "healthState": "UNKNOWN",
+      "roleState": "STANDBY_NOT_OBSERVED",
+      "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
+      "heartbeatAgeMinutes": 3.408,
       "lastObservedHealthState": "HEALTHY",
       "lastHeartbeatUtc": "2026-12-28T12:32:43Z",
       "lastSuccessfulUpdaterRunUtc": "2026-12-28T12:32:43Z",
@@ -49,29 +49,29 @@
   },
   "current": {
     "publisher": {
-      "role": "BACKUP",
-      "sinceUtc": "2026-12-26T02:31:09Z",
+      "role": "PRIMARY",
+      "sinceUtc": "2026-12-28T12:35:49Z",
       "sinceTimestampBasis": "LEASE_ACQUIRED_UTC",
-      "lastSuccessfulPublishUtc": "2026-12-28T12:32:43Z",
-      "lastSuccessfulPushUtc": "2026-12-28T12:32:43Z",
-      "reason": "PRIMARY_HEARTBEAT_STALE",
+      "lastSuccessfulPublishUtc": "2026-12-28T12:36:07Z",
+      "lastSuccessfulPushUtc": "2026-12-28T12:36:07Z",
+      "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "rootCauseKnown": false
     },
     "boardDelivery": {
       "state": "CONTINUOUS",
-      "lastSuccessfulPublishUtc": "2026-12-28T12:32:43Z",
-      "publisher": "BACKUP",
-      "ageMinutes": 0.01,
+      "lastSuccessfulPublishUtc": "2026-12-28T12:36:07Z",
+      "publisher": "PRIMARY",
+      "ageMinutes": 0.008,
       "reason": "BOARD_PUBLISH_CURRENT"
     },
     "lease": {
       "state": "RELEASED",
       "activeOwner": null,
-      "lastOwner": "BACKUP",
-      "acquiredUtc": "2026-12-28T12:32:22Z",
-      "expiresUtc": "2026-12-28T12:32:43Z",
-      "releasedUtc": "2026-12-28T12:32:43Z",
-      "observedUtc": "2026-12-28T12:32:43Z"
+      "lastOwner": "PRIMARY",
+      "acquiredUtc": "2026-12-28T12:35:49Z",
+      "expiresUtc": "2026-12-28T12:36:07Z",
+      "releasedUtc": "2026-12-28T12:36:07Z",
+      "observedUtc": "2026-12-28T12:36:07Z"
     }
   },
   "intervals": [
@@ -405,22 +405,26 @@
       "host": "PRIMARY",
       "state": "STALE",
       "startUtc": "2026-12-26T02:31:08Z",
-      "endUtc": null,
+      "endUtc": "2026-12-28T12:36:07Z",
       "reason": "HEARTBEAT_EXCEEDED_FAILOVER_THRESHOLD",
       "sourceSha": "c5b1830adbf6e84ab212085d2bf8c29a69a35de8",
       "startTimestampBasis": "FAILOVER_THRESHOLD_DERIVED",
-      "startTimestampCertainty": "DERIVED_FROM_HEARTBEAT_AND_CONFIGURED_THRESHOLD"
+      "startTimestampCertainty": "DERIVED_FROM_HEARTBEAT_AND_CONFIGURED_THRESHOLD",
+      "endTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "endTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     },
     {
       "track": "PUBLISHER",
       "host": null,
       "state": "BACKUP",
       "startUtc": "2026-12-26T02:31:09Z",
-      "endUtc": null,
+      "endUtc": "2026-12-28T12:35:49Z",
       "reason": "PRIMARY_HEARTBEAT_STALE",
       "sourceSha": "7b6a9f4abd808e0d7b5007aa3cc44cbbda239ea8",
       "startTimestampBasis": "LEASE_ACQUIRED_UTC",
-      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "endTimestampBasis": "LEASE_ACQUIRED_UTC",
+      "endTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     },
     {
       "track": "BACKUP",
@@ -2078,11 +2082,13 @@
       "host": "BACKUP",
       "state": "HEALTHY",
       "startUtc": "2026-12-26T18:10:47Z",
-      "endUtc": null,
+      "endUtc": "2026-12-28T12:36:07Z",
       "reason": "HEARTBEAT_CURRENT",
       "sourceSha": "c594410e08d16238d95e489516f0be826ced2e94",
       "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
-      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "endTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "endTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     },
     {
       "track": "BOARD_DELIVERY",
@@ -2092,6 +2098,39 @@
       "endUtc": null,
       "reason": "BOARD_PUBLISH_CURRENT",
       "sourceSha": "c594410e08d16238d95e489516f0be826ced2e94",
+      "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+    },
+    {
+      "track": "PUBLISHER",
+      "host": null,
+      "state": "PRIMARY",
+      "startUtc": "2026-12-28T12:35:49Z",
+      "endUtc": null,
+      "reason": "PREFERRED_PRIMARY_PUBLISHING",
+      "sourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
+      "startTimestampBasis": "LEASE_ACQUIRED_UTC",
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+    },
+    {
+      "track": "BACKUP",
+      "host": "BACKUP",
+      "state": "UNKNOWN",
+      "startUtc": "2026-12-28T12:36:07Z",
+      "endUtc": null,
+      "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
+      "sourceSha": "01e6df1bd87b43bec9ef3213423fa321748402cf",
+      "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
+    },
+    {
+      "track": "PRIMARY",
+      "host": "PRIMARY",
+      "state": "HEALTHY",
+      "startUtc": "2026-12-28T12:36:07Z",
+      "endUtc": null,
+      "reason": "HEARTBEAT_CURRENT",
+      "sourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
       "startTimestampBasis": "PUBLISHED_HEARTBEAT_UTC",
       "startTimestampCertainty": "EXACT_SOURCE_TIMESTAMP"
     }
@@ -5538,6 +5577,50 @@
       "reason": "BOARD_PUBLISH_CURRENT",
       "publisher": "BACKUP",
       "sourceSha": "c594410e08d16238d95e489516f0be826ced2e94",
+      "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "ACTIVE_PRIMARY",
+      "timestampUtc": "2026-12-28T12:35:49Z",
+      "host": null,
+      "reason": "PREFERRED_PRIMARY_PUBLISHING",
+      "publisher": "PRIMARY",
+      "sourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
+      "timestampBasis": "LEASE_ACQUIRED_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "PRIMARY_HANDOFF",
+      "timestampUtc": "2026-12-28T12:35:49Z",
+      "host": "PRIMARY",
+      "reason": "PREFERRED_PRIMARY_PUBLISHING",
+      "publisher": "PRIMARY",
+      "sourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
+      "timestampBasis": "LEASE_ACQUIRED_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": "PRIMARY"
+    },
+    {
+      "eventType": "PRIMARY_RECOVERED",
+      "timestampUtc": "2026-12-28T12:36:07Z",
+      "host": "PRIMARY",
+      "reason": "HEARTBEAT_CURRENT",
+      "publisher": "PRIMARY",
+      "sourceSha": "ff814a97327d7867d9e1c3e6e7d87c101fa9739e",
+      "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
+      "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
+      "leaseOwner": null
+    },
+    {
+      "eventType": "BACKUP_UNKNOWN",
+      "timestampUtc": "2026-12-28T12:36:07Z",
+      "host": "BACKUP",
+      "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
+      "publisher": "PRIMARY",
+      "sourceSha": "01e6df1bd87b43bec9ef3213423fa321748402cf",
       "timestampBasis": "PUBLISHED_HEARTBEAT_UTC",
       "timestampCertainty": "EXACT_SOURCE_TIMESTAMP",
       "leaseOwner": null
