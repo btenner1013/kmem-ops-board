@@ -315,9 +315,11 @@ function boardWeatherHarness(storage=new Map()){
       requests.push(delivery);
       return {ok:serving[delivery]!==null,status:503,json:async()=>serving[delivery]};
     },
-    applyWeatherSnapshot(data,{delivery}){
+    applyWeatherSnapshot(data,{delivery,notams}){
       applications.push({data,delivery});
       c.window.kmemWeatherData=data;
+      c.window.kmemNotamData=notams;
+      c.window.kmemWeatherDelivery=delivery;
       c.window.kmemWeatherFetchFailed=false;
     },
     updateStaleWarning(){},updateSourceHealth(){},
@@ -325,6 +327,7 @@ function boardWeatherHarness(storage=new Map()){
   });
   vm.runInContext(
     sourceBetween("function isProductionBoard","function setAtisDisplay")+
+    sourceBetween("function notamNumberFromItem","function collectInactiveNotamTargets")+
     sourceBetween("async function fetchWeatherSnapshot","async function fetchBoardHeartbeat")+
     `let weatherFetchInFlight=false,weatherFetchResetsCountdown=false,fullRefreshPending=false,refreshRemaining=300;
     const WEATHER_REFRESH_SECONDS=300,WEATHER_FETCH_TIMEOUT_MS=100,REPOSITORY_WEATHER_FETCH_TIMEOUT_MS=100,WEATHER_SNAPSHOT_STORAGE_KEY="weather";
@@ -366,4 +369,31 @@ test("Board can start with valid Pages and only applies a later valid whole snap
   h.serving.repository=repoSnapshot;
   assert.equal(await h.c.refresh({resetCountdown:false}),true);
   assert.deepEqual(h.applications.at(-1),{data:repoSnapshot,delivery:"repository"});
+});
+
+test("a later weather publish cannot remove a closure using an earlier or unconfirmed NOTAM acquisition",async()=>{
+  const active={...pagesSnapshot,milNotamFetchStatus:"OK",milNotamRawStatus:"Success",milNotamSource:"FAA_NMS_STAGING",
+    milNotamUpdatedZ:"2026-12-13 20:24:45Z",runwayClosureNotamCount:1,
+    runwayClosureNotams:[{number:"12/335",text:"RWY 18R/36L CLSD",effectiveStart:"202612131400",effectiveEnd:"202612132130"}]};
+  const clear={...active,...repoSnapshot,runwayClosureNotams:[],runwayClosureNotamCount:0,milNotamUpdatedZ:"2026-12-13 20:29:16Z"};
+  for(const bad of [{milNotamUpdatedZ:"2026-12-13 20:14:03Z"},{milNotamUpdatedZ:"2026-12-13 21:35:00Z"},
+    {milNotamFetchStatus:"FAILED"},{milNotamSource:"CACHE"},{milNotamRawStatus:"ERROR"},
+    {runwayClosureNotamCount:1},{runwayClosureNotams:null},{runwayClosureNotams:[{}],runwayClosureNotamCount:1}]){
+    const first=boardWeatherHarness();
+    const later={...clear,...bad};
+    Object.assign(first.serving,{pages:active,repository:later});
+    assert.equal(await first.c.refresh(),true);
+    assert.equal(first.c.window.kmemWeatherData,later);
+    assert.equal(first.c.window.kmemNotamData,active);
+    const reload=boardWeatherHarness(first.storage);
+    Object.assign(reload.serving,{pages:later,repository:null});
+    assert.equal(await reload.c.refresh(),true);
+    assert.deepEqual(reload.c.window.kmemNotamData,active);
+    assert.deepEqual(reload.c.window.kmemWeatherData,later);
+    reload.serving.repository=clear;
+    assert.equal(await reload.c.refresh(),true);
+    assert.equal(reload.c.window.kmemNotamData,clear);
+    assert.deepEqual(reload.c.window.kmemWeatherData,later);
+    assert.deepEqual(JSON.parse(reload.storage.get("weather")).notams,clear);
+  }
 });

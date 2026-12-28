@@ -1548,8 +1548,8 @@ function updateClock(current){
   if(signature!==lastClockHealthRefresh){
     lastClockHealthRefresh=signature;
     if(data){
-      setAtisDisplay(data);
-      setClosedRunwayDisplay(data);
+      setAtisDisplay(data,window.kmemNotamDisplay);
+      if(window.kmemNotamDisplay?.runwayClosureNotams?.length)setMilNotamsDisplay(window.kmemNotamDisplay);
       const updatedZ=data.allFeedsUpdatedZ||data.lastUpdatedZ||"Pending";
       updateStaleWarning(updatedZ);
       if(!window.kmemWeatherFetchFailed)updateSourceHealth(data,updatedZ);
@@ -2537,29 +2537,22 @@ function normalizeAtisRunwayDisplay(value){
   return text.replace(/\s*\/\s*/g," / ");
 }
 
-function atisRunwayDisplayState(data,currentField,reportedField){
-  const atisState=atisDisplayState(data||{});
-  if(atisState.mode==="current"){
-    const value=normalizeAtisRunwayDisplay(data?.[currentField]);
-    return {value,mode:value==="--"?"unavailable":"current",cue:"",atis:atisState.display};
-  }
-  if(atisState.mode==="last-reported"||atisState.mode==="last-reported-stale"){
-    const value=normalizeAtisRunwayDisplay(data?.[reportedField]);
-    if(value==="--")return {value:"--",mode:"unavailable",cue:"",atis:atisState.display};
-    return {
-      value,
-      mode:atisState.mode,
-      cue:"",
-      atis:atisState.display,
-    };
-  }
-  return {value:"--",mode:"unavailable",cue:"",atis:"--"};
+function normalizeRunwayEnd(end){
+  return end.replace(/^(\d)(?=[LCR]?$)/,"0$1");
 }
 
-function setAtisRunwayDisplay(id,data,currentField,reportedField,kind){
+function atisRunwayDisplayState(data,currentField,reportedField,blockedEnds=resolveRunwayClosureSummary(data).blockedEnds){
+  const atisState=atisDisplayState(data||{});
+  const field=atisState.mode==="current"?currentField:reportedField;
+  const listed=atisState.mode==="unavailable"?"--":normalizeAtisRunwayDisplay(data?.[field]);
+  const value=listed.split(" / ").filter(end=>!blockedEnds.has(normalizeRunwayEnd(end))).join(" / ")||"--";
+  return {value,mode:value==="--"?"unavailable":atisState.mode,cue:"",atis:atisState.display};
+}
+
+function setAtisRunwayDisplay(id,data,currentField,reportedField,kind,blockedEnds){
   const el=document.getElementById(id);
   if(!el)return;
-  const state=atisRunwayDisplayState(data||{},currentField,reportedField);
+  const state=atisRunwayDisplayState(data||{},currentField,reportedField,blockedEnds);
   const description=state.mode==="current"
     ? `Current ATIS ${state.atis} ${kind} runways ${state.value}`
     : state.mode==="unavailable"
@@ -2666,10 +2659,12 @@ function productionRawWeatherUrl(runtimeLocation,cacheKey,sourceUrl){
   return isProductionBoard(runtimeLocation)?`${sourceUrl}?t=${encodeURIComponent(String(cacheKey??Date.now()))}`:"";
 }
 
-function setAtisDisplay(data){
+function setAtisDisplay(data,notams=data){
   // The board clock can age a cached report even when no new snapshot arrives.
-  setAtisRunwayDisplay("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival");
-  setAtisRunwayDisplay("depRwy",data,"depRunways","atisReportedDepRunways","departure");
+  const closure=resolveRunwayClosureSummary(data,notams);
+  setAtisRunwayDisplay("arrRwy",data,"arrRunways","atisReportedArrRunways","arrival",closure.blockedEnds);
+  setAtisRunwayDisplay("depRwy",data,"depRunways","atisReportedDepRunways","departure",closure.blockedEnds);
+  setClosedRunwayDisplay(closure);
   setAtisFlowDisplay(data);
   const el=document.getElementById("atisLetter");
   if(!el)return;
@@ -2706,10 +2701,9 @@ function setAtisDisplay(data){
   el.dataset.presentationSignature=signature;
 }
 
-function setClosedRunwayDisplay(data){
+function setClosedRunwayDisplay({closed,detail,disagreement}){
   const el=document.getElementById("closedRwy");
   const note=document.getElementById("closedRwyNote");
-  const {closed,detail,disagreement}=resolveRunwayClosureSummary(data);
   el.className="ops-value";
   const tone=closed==="NONE"?"closed-none":closed==="OPEN"?"closed-open":
     closed==="NONE REPORTED"||closed==="--"?"closed-unconfirmed":"closed-active";
@@ -2720,46 +2714,47 @@ function setClosedRunwayDisplay(data){
   note.dataset.disagreement=String(disagreement);
 }
 
-function resolveRunwayClosureSummary(data){
+function resolveRunwayClosureSummary(data,notams=data){
   const pairs=["18R/36L","18C/36C","18L/36R","09/27"];
   const pairOf=new Map(pairs.flatMap(pair=>pair.split("/").map(end=>[end,pair])));
   const endCode=String.raw`(?:0?[1-9]|[12]\d|3[0-6])[LCR]?`;
-  const normalizeEnd=end=>end.replace(/^(\d)(?=[LCR]?$)/,"0$1");
-  const toPairs=ends=>new Set(ends.map(end=>pairOf.get(normalizeEnd(end))).filter(Boolean));
+  const toPairs=ends=>new Set(ends.map(end=>pairOf.get(normalizeRunwayEnd(end))).filter(Boolean));
   const atisEnds=value=>normalizeAtisRunwayDisplay(value).match(/\d{1,2}[LCR]?/g)||[];
   const atisState=atisDisplayState(data);
   const atisNow=atisState.mode==="current";
   const observed=atisNow?validatedAtisObservedMs(data):null;
-  const atisDeclared=(states)=>atisNow?Array.from(
+  const retainedAtis=atisState.mode!=="unavailable";
+  const atisDeclared=(states)=>retainedAtis?Array.from(
     String(data.atisText||"").toUpperCase().matchAll(new RegExp(
       String.raw`(?:^|[.;!])\s*(?:RY|RYS|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*(?:[/,]|\bAND\b)\s*`+endCode+String.raw`)*)\s+(?:(?:IS|ARE|HAS|HAVE)\s+)?(?:NOW\s+)?(?:`+states+String.raw`)(?=\s*(?:[.;!]|$))`,"g",
     )),match=>match[1].match(/\d{1,2}[LCR]?/g)||[],
   ).flat():[];
+  // With a retained ATIS, closedRunways can be a copy of the NOTAM at
+  // publish time. Only the independently reported ATIS field outlives it.
+  const atisClosed=data.atisReportedClosedRunways==null?data.closedRunways:
+    retainedAtis?data.atisReportedClosedRunways:null;
   const atisClosures=toPairs([
-    ...atisEnds(atisNow?(data.atisReportedClosedRunways??data.closedRunways):data.closedRunways),
+    ...atisEnds(atisClosed),
     ...atisDeclared("CLSD|CLOSED"),
   ]);
-  const reopenedByAtis=toPairs(atisDeclared("OPEN|REOPENED"));
+  const reopenedByAtis=toPairs(atisNow?atisDeclared("OPEN|REOPENED"):[]);
   const notamByPair=new Map();
-  const hasNotamList=Array.isArray(data.runwayClosureNotams);
-  const notamsUsable=hasNotamList&&String(data.milNotamFetchStatus||"").toUpperCase()==="OK";
+  const hasNotamList=Array.isArray(notams.runwayClosureNotams);
   const now=getBoardNow().getTime();
-  const notamAge=(now-(parseUpdatedZ(String(data.milNotamUpdatedZ||""))?.getTime()??NaN))/60000;
-  const notamSource=String(data.milNotamSource||"");
-  const currentNotams=notamsUsable&&notamAge>=-5&&notamAge<=90&&
-    Boolean(notamSource)&&!/CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(notamSource);
+  const notamAge=(now-(parseUpdatedZ(String(notams.milNotamUpdatedZ||""))?.getTime()??NaN))/60000;
+  const notamSource=String(notams.milNotamSource||"");
+  const currentNotams=notamAcquiredMs(notams,now)!==null&&notamAge<=90;
   const currentAtis=observed!==null&&now>=observed&&now-observed<60*60000&&
     String(data.atisFetchStatus||"").toUpperCase()==="OK"&&data.lastKnownGoodUsed?.atis!==true;
   const canReopen=currentAtis&&currentNotams;
-  const records=filterInactiveNotamRecords(data.runwayClosureNotams,collectInactiveNotamTargets(data));
-  const closurePattern=new RegExp(String.raw`\b(?:RY|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:\s*[/,]\s*`+endCode+String.raw`)*)\s+(?:CLSD|CLOSED)\b`);
+  const records=filterInactiveNotamRecords(notams.runwayClosureNotams,collectInactiveNotamTargets(notams));
+  const closurePattern=new RegExp(String.raw`\b(?:RYS?|RWYS?|RUNWAYS?)\s+(`+endCode+String.raw`(?:(?:\s*(?:[/,]|\bAND\b)\s*|\s+)`+endCode+String.raw`)*)\s+(?:CLSD|CLOSED)\b`,"g");
   for(const item of splitNotamsByState(records).current){
-    const text=String(item.text||item.displayText||notamFullTextFromItem(item)).toUpperCase();
-    const match=text.match(closurePattern);
-    if(!match)continue;
+    const text=notamActionText(item).toUpperCase();
+    const ends=Array.from(text.matchAll(closurePattern),match=>match[1].match(/\d{1,2}[LCR]?/g)||[]).flat();
     const start=parseNotamDateValue(item.effectiveStart||item.start||item.validFrom||item.effectiveFrom);
     const end=parseNotamDateValue(item.effectiveEnd||item.end||item.validTo||item.effectiveTo);
-    for(const pair of toPairs(match[1].match(/\d{1,2}[LCR]?/g)||[])){
+    for(const pair of toPairs(ends)){
       if(!notamByPair.has(pair))notamByPair.set(pair,[]);
       notamByPair.get(pair).push(start&&end?start.getTime():null);
     }
@@ -2784,7 +2779,6 @@ function resolveRunwayClosureSummary(data){
   // A current NOTAM list is enough when ATIS is stale or missing. A partial
   // report can say what it reports, but must not look like an all-clear.
   const retainedNotams=hasNotamList&&Number.isFinite(notamAge)&&notamAge>=-5&&Boolean(notamSource);
-  const retainedAtis=atisState.mode!=="unavailable";
   const emptyState=reopened.length?"OPEN":currentNotams?"NONE":
     retainedAtis||retainedNotams?"NONE REPORTED":"--";
   const fallback=closed.size||reopened.length||currentNotams?"":
@@ -2797,6 +2791,8 @@ function resolveRunwayClosureSummary(data){
     sourceLabel,
     detail,
     disagreement:reopened.length>0,
+    // An explicit ATIS reopening is still disputed until the NOTAM clears.
+    blockedEnds:new Set([...closed,...reopened].flatMap(pair=>pair.split("/"))),
   };
 }
 
@@ -3398,7 +3394,7 @@ function updateSourceHealth(data,updatedZ){
   const ahasFeed=ahasFeedState(data);
   addPart("AHAS",ahasFeed.status,ahasFeed.detail);
 
-  const notamFeed=notamFeedState(data);
+  const notamFeed=notamFeedState(window.kmemNotamDisplay||data);
   addPart("NOTAMS",notamFeed.status,notamFeed.detail);
 
   const updated=parseUpdatedZ(updatedZ);
@@ -3705,7 +3701,7 @@ function parseNotamDateValue(value){
   const text=String(value).trim().toUpperCase();
   if(!text||text==="UFN"||text==="FURTHER NOTICE"||text==="UNTIL FURTHER NOTICE")return null;
 
-  let m=text.match(/\b(\d{12}|\d{10})\b/);
+  let m=text.match(/\b(\d{12}|\d{10})Z?\b/);
   if(m){
     let token=m[1];
     if(token.length===10)token="20"+token;
@@ -3882,6 +3878,10 @@ function setMilNotamsDisplay(data){
   ];
 
   const scrollHtml=scrollParts.filter(Boolean).join("\n\n");
+  // Re-evaluate effective windows on the minute without restarting the crawl.
+  const signature=[source,updated,fetchStatus,rawStatus,scrollHtml].join("|");
+  if(crawl.lastNotamPresentation===signature)return;
+  crawl.lastNotamPresentation=signature;
 
   panel.classList.remove("mil-notam-active","mil-notam-none","mil-notam-placeholder");
 
@@ -3983,12 +3983,13 @@ function visibilityConditionClass(data,fallbackVis){
 }
 
 function updateDetails(data){
+  const notams=window.kmemNotamDisplay||data;
   const metar=data.metar||"";
   const fallbackCeiling=parseCeilingFeet(metar);
   const fallbackVisibility=parseVisibilitySM(metar);
   const visibility=visibilityForDisplay(data,fallbackVisibility);
 
-  setAtisDisplay(data);
+  setAtisDisplay(data,notams);
 
   const altimeterDisplay=data.altimeter||parseAltimeter(metar);
   const ceiling=selectedCeilingFeet(data,fallbackCeiling);
@@ -4004,7 +4005,6 @@ function updateDetails(data){
   setDetailValue("visibility",safeValue(visibilityDisplay),visibilityConditionClass(data,fallbackVisibility));
 
   setObservationAge(data);
-  setClosedRunwayDisplay(data);
   setWindDisplay(data);
   setTempDpDisplay(data);
 
@@ -4013,7 +4013,7 @@ function updateDetails(data){
   setRcrDisplay(data);
   setTafTrend(data);
   updateWindShear(data);
-  setMilNotamsDisplay(data);
+  setMilNotamsDisplay(notams);
 }
 
 function fitRawWeatherFontSize(){
@@ -4113,7 +4113,7 @@ document.addEventListener("DOMContentLoaded",function(){
   }
 });
 
-function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages",saved=false}={}){
+function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages",saved=false,notams=data}={}){
   window.kmemWeatherFetchFailed=false;
 
   const metar=data.metar||"METAR unavailable";
@@ -4123,6 +4123,12 @@ function applyWeatherSnapshot(data,{resetCountdown=true,delivery="pages",saved=f
   document.getElementById("weather").textContent=formatRawWeatherText(metar,taf,data);
 
   window.kmemWeatherData=data;
+  window.kmemNotamData=notams;
+  // Keep failed acquisition status visible when retaining a previous list.
+  window.kmemNotamDisplay=notams!==data&&notamAcquiredMs(data,getBoardNowMs())===null
+    ? {...notams,milNotamFetchStatus:data.milNotamFetchStatus==="OK"?"USED_LAST_GOOD":data.milNotamFetchStatus,
+      milNotamRawStatus:data.milNotamRawStatus}
+    : notams;
   window.kmemWeatherDelivery=delivery;
   if(window.kmemRenderLightningClosureOverlay) window.kmemRenderLightningClosureOverlay();
 
@@ -4173,6 +4179,36 @@ function readSavedWeatherSnapshot(){
   catch{return null;}
 }
 
+function notamAcquiredMs(data,now){
+  const list=data?.runwayClosureNotams;
+  const source=String(data?.milNotamSource||"").trim();
+  const stamp=String(data?.milNotamUpdatedZ||"").replace(" ","T");
+  const time=Date.parse(stamp);
+  if(!Array.isArray(list)||list.some(item=>!item||typeof item!=="object"||Array.isArray(item)||
+    (!notamActionText(item).trim()&&!notamInactiveTarget(item)))||
+    (data.runwayClosureNotamCount!=null&&data.runwayClosureNotamCount!==list.length)||
+    !source||/CACHE|STALE|LAST.?KNOWN|FALLBACK/i.test(source)||
+    String(data.milNotamFetchStatus).toUpperCase()!=="OK"||
+    (data.milNotamRawStatus!=null&&String(data.milNotamRawStatus).toUpperCase()!=="SUCCESS")||
+    !stamp.endsWith("Z")||!Number.isFinite(time)||time>now+5*60000)return null;
+  return time;
+}
+
+// Acquisition is independent of the weather publish time. Keep the entire
+// NOTAM group, including any cancellation/replacement records, together.
+function selectNotamSnapshot(weather,candidates,now){
+  let best=weather;
+  let latest=notamAcquiredMs(weather,now)??-Infinity;
+  for(const candidate of candidates){
+    const time=notamAcquiredMs(candidate,now);
+    if(time!==null&&time>latest){
+      best=candidate;
+      latest=time;
+    }
+  }
+  return best;
+}
+
 async function loadWeatherJson({resetCountdown=true}={}){
   if(weatherFetchInFlight)return false;
   weatherFetchInFlight=true;
@@ -4182,7 +4218,9 @@ async function loadWeatherJson({resetCountdown=true}={}){
     const saved=readSavedWeatherSnapshot();
     const shown=window.kmemWeatherData;
     if(saved?.data&&selectWeatherSnapshot(shown,saved.data,getBoardNowMs())===saved.data){
-      applyWeatherSnapshot(saved.data,{resetCountdown:false,delivery:saved.delivery==="repository"?"repository":"pages",saved:true});
+      const now=getBoardNowMs();
+      const notams=selectNotamSnapshot(saved.data,[window.kmemNotamData,selectWeatherSnapshot(null,saved.notams,now)],now);
+      applyWeatherSnapshot(saved.data,{resetCountdown:false,delivery:saved.delivery==="repository"?"repository":"pages",saved:true,notams});
     }
     const cacheKey=Date.now();
     const [pages,repository]=await Promise.all([
@@ -4200,14 +4238,18 @@ async function loadWeatherJson({resetCountdown=true}={}){
     const current=window.kmemWeatherData;
     const afterPages=selectWeatherSnapshot(current,validPages,now);
     const selected=selectWeatherSnapshot(afterPages,validRepository,now);
-    if(selected!==current){
-      const delivery=selected===validRepository?"repository":"pages";
-      applyWeatherSnapshot(selected,{resetCountdown,delivery});
+    const previousNotams=window.kmemNotamData||current;
+    const notams=selectNotamSnapshot(selected,[previousNotams,validPages,validRepository],now);
+    if(selected!==current||notams!==previousNotams){
+      const delivery=selected===current?window.kmemWeatherDelivery:selected===validRepository?"repository":"pages";
+      applyWeatherSnapshot(selected,{resetCountdown,delivery,notams});
       if(delivery==="repository")console.debug("KMEM weather using repository snapshot",selected.allFeedsUpdatedZ||selected.lastUpdatedZ);
       try{
         const stored=readSavedWeatherSnapshot();
-        if(selectWeatherSnapshot(stored?.data,selected,now)===selected){
-          localStorage.setItem(WEATHER_SNAPSHOT_STORAGE_KEY,JSON.stringify({data:selected,delivery}));
+        const winner=selectWeatherSnapshot(stored?.data,selected,now);
+        if(winner===selected||JSON.stringify(winner)===JSON.stringify(selected)){
+          const newest=selectNotamSnapshot(selected,[notams,selectWeatherSnapshot(null,stored?.notams,now)],now);
+          localStorage.setItem(WEATHER_SNAPSHOT_STORAGE_KEY,JSON.stringify({data:selected,delivery,notams:newest===selected?undefined:newest}));
         }
       }catch(error){console.debug("KMEM weather snapshot storage unavailable",error);}
     }else{
@@ -4237,15 +4279,11 @@ async function loadWeatherJson({resetCountdown=true}={}){
     }
     document.getElementById("weather").innerHTML='<span class="warn">Unable to load weather.json</span>';
     document.getElementById("category").textContent="--";
-    document.getElementById("atisLetter").textContent="ATIS: --";
     document.getElementById("altimeter").textContent="--";
     document.getElementById("ceiling").textContent="--";
     document.getElementById("visibility").textContent="--";
     setObservationAge(null);
-    setAtisRunwayDisplay("arrRwy",{},"arrRunways","atisReportedArrRunways","arrival");
-    setAtisRunwayDisplay("depRwy",{},"depRunways","atisReportedDepRunways","departure");
-    setClosedRunwayDisplay({});
-    setAtisFlowDisplay({});
+    setAtisDisplay({});
     if(document.getElementById("wind"))document.getElementById("wind").textContent="--";
     if(document.getElementById("tempDp"))document.getElementById("tempDp").textContent="--";
 

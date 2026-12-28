@@ -9,6 +9,7 @@ const context=vm.createContext({isBadText:(value,badWords)=>!String(value).trim(
 vm.runInContext([
   source('atisPhoneticForLetter','setClosedRunwayDisplay'),
   source('resolveRunwayClosureSummary','formatAhasBwcDateTime'),
+  source('notamAcquiredMs','selectNotamSnapshot'),
   source('notamNumberFromItem','notamItemHtml'),
 ].join('\n')+'\nglobalThis.summary=resolveRunwayClosureSummary;',context);
 const notice=(text, fields={})=>({text,number:'12/116',effectiveStart:'202612081400',effectiveEnd:'202612082030',...fields});
@@ -20,9 +21,20 @@ const fixture=(overrides={})=>({
   atisReportedArrRunways:'36L / 36C',atisReportedDepRunways:'36L / 36C',closedRunways:'NONE',
   runwayClosureNotams:[notice('RWY 09/27 CLSD'),notice('RWY 18L/36R CLSD',{number:'12/107'})],...overrides,
 });
-const summary=(overrides)=>({...context.summary(fixture(overrides))});
+function visibleSummary(data){
+  const {blockedEnds,...display}=context.summary(data);
+  const listed=(display.closed+" "+display.detail).match(/\d{2}[LCR]?\/\d{2}[LCR]?/g)||[];
+  assert.deepEqual([...blockedEnds].sort(),listed.flatMap(pair=>pair.split('/')).sort());
+  return display;
+}
+const summary=(overrides)=>visibleSummary(fixture(overrides));
 test('ATIS silence falls back to both actual KMEM closure NOTAMs',()=>{
   assert.deepEqual(summary(),{closed:'18L/36R · 09/27',sourceLabel:'NOTAM',detail:'',disagreement:false});
+});
+test('multiple closure clauses block every named pair and ignore equipment references',()=>{
+  const data=fixture({runwayClosureNotams:[notice('RY 18R CLSD. RWYS 9 27 CLOSED. RWY 18C ALS OTS.',
+    {effectiveStart:'2612081400Z',effectiveEnd:'2612082030Z'})]});
+  assert.deepEqual([...context.summary(data).blockedEnds].sort(),['09','18R','27','36L']);
 });
 test('arrival and departure assignments do not explicitly reopen any runway',()=>{
   assert.deepEqual(summary({atisReportedArrRunways:'36R',atisReportedDepRunways:'27'}),{
@@ -118,7 +130,7 @@ test('ATIS or retained reports without a verified NOTAM list do not show green N
 });
 
 test('a cold start without either source shows a dash, not an all-clear',()=>{
-  assert.deepEqual({...context.summary({})},{
+  assert.deepEqual(visibleSummary({}),{
     closed:'--',sourceLabel:'',detail:'NO USABLE ATIS OR NOTAM DATA',disagreement:false,
   });
 });

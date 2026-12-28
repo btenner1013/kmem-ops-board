@@ -40,8 +40,10 @@ const atisDisplaySource =
   sourceBetween("function safeValue", "function escapeHtml") +
   sourceBetween("function formatFlowHtml", "function windDirArrowFromDegrees") +
   sourceBetween("function atisPhoneticForLetter", "function readWindShearAtis") +
-  sourceBetween("function atisIdentityInReport", "function setClosedRunwayDisplay");
-const atisDisplayContext = vm.createContext({ getBoardNowMs: () => ATIS_NOW_MS });
+  sourceBetween("function atisIdentityInReport", "function formatAhasBwcDateTime") +
+  sourceBetween("function notamAcquiredMs", "function selectNotamSnapshot") +
+  sourceBetween("function notamNumberFromItem", "function notamItemHtml");
+const atisDisplayContext = vm.createContext({ getBoardNowMs: () => ATIS_NOW_MS, getBoardNow: () => new Date(ATIS_NOW_MS) });
 vm.runInContext(atisDisplaySource, atisDisplayContext);
 
 function atisDocument() {
@@ -53,7 +55,7 @@ function atisDocument() {
     appendChild(child) { this.children.push(child); },
     querySelector(selector) { return this.children.find(child => "." + child.className === selector); },
   });
-  const ids = ["atisLetter", "arrRwy", "depRwy", "flow", "local", "localDate", "zulu", "zuluDate", "feedHealth"];
+  const ids = ["atisLetter", "arrRwy", "depRwy", "closedRwy", "closedRwyNote", "flow", "local", "localDate", "zulu", "zuluDate", "feedHealth"];
   const nodes = Object.fromEntries(ids.map(id => [id, element()]));
   return { nodes, getElementById: id => nodes[id], createElement: element };
 }
@@ -363,7 +365,7 @@ test("NOTAM footer and CAO share one classifier without borrowing weather freshn
 
   assert.match(
     footerSource,
-    /const notamFeed=notamFeedState\(data\);\s*addPart\("NOTAMS",notamFeed\.status,notamFeed\.detail\)/,
+    /const notamFeed=notamFeedState\(window\.kmemNotamDisplay\|\|data\);\s*addPart\("NOTAMS",notamFeed\.status,notamFeed\.detail\)/,
   );
   assert.match(caoSource, /const feed=notamFeedState\(\{/);
   assert.match(displaySource, /const updated=data\.milNotamUpdatedZ\|\|"--";/);
@@ -538,7 +540,7 @@ test("one cached METAR and ATIS age across their cutoffs without changing the re
   const clock = vm.createContext({
     document, window: { kmemWeatherData: data, innerWidth: 1920 },
     getBoardNowMs: () => now, getBoardNow: () => new Date(now),
-    setClosedRunwayDisplay() {}, updateStaleWarning() {}, setVisibilityLabel() {},
+    updateStaleWarning() {}, setVisibilityLabel() {},
     setObservationAge() {}, updateWindShear() {}, fitClockPanels() {},
   });
   vm.runInContext(
@@ -674,10 +676,112 @@ test("validated last-reported Lima keeps its runway evidence visible without pro
   assertRetainedWarning(depRwy, "Last reported ATIS LIMA departure runways 18C; not operational-current");
 
   const updateSource = sourceBetween("function updateDetails", "function fitRawWeatherFontSize");
-  assert.match(updateSource, /setAtisDisplay\(data\)/);
-  assert.match(updateSource, /setClosedRunwayDisplay\(data\)/);
+  assert.match(updateSource, /setAtisDisplay\(data,notams\)/);
+  assert.match(atisDisplaySource, /setClosedRunwayDisplay\(closure\)/);
   assert.match(indexHtml, /\.atis-runway-display\{overflow:visible;text-overflow:clip;overflow-wrap:normal\}/);
   assert.match(indexHtml, /\.atis-runway-cue\{[^}]*white-space:normal;[^}]*text-wrap:balance/);
+});
+
+// Runway-relevant fields from 1d04db48 (Bravo) and bc603645 (Delta).
+function dec28Runways(bravo) {
+  const letter=bravo?"B":"D", hhmm=bravo?"1854":"1954";
+  const arr="36L / 36R / 27", dep=bravo?"36C / 36R / 27":"36L / 36C / 36R / 27";
+  const closure=bravo?"18R / 36L":"NONE";
+  return {
+    atisText:"MEM ATIS INFO "+letter+" "+hhmm+"Z. SIMUL VISUAL APCHS IN USE RY 36L, 36R, 27. "+
+      (bravo?"DEPG RWYS 36C, 36R, 27. NOTICE TO AIRMEN. RWY 18R, 36L CLSD. ":
+        "SIMUL DEPS IN USE RY 36L 36C 36R, DEPG RWYS 27. NOTICE TO AIRMEN. ")+
+      "RY 36L, 36C ALS OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. ADVS YOU HAVE INFO "+letter,
+    atisLetter:letter,atisReportedLetter:letter,atisReportIdentity:letter+":"+hhmm+"Z",
+    atisObservedZ:bravo?"2026-12-28T18:54:00Z":"2026-12-28T19:54:00Z",
+    atisSourceIsCurrent:true,atisFetchStatus:"OK",flow:"MIXED",atisReportedFlow:"MIXED",
+    arrRunways:arr,atisReportedArrRunways:arr,depRunways:dep,atisReportedDepRunways:dep,
+    closedRunways:closure,atisReportedClosedRunways:closure,
+    milNotamUpdatedZ:bravo?"2026-12-28 19:46:06Z":"2026-12-28 19:56:52Z",
+    milNotamFetchStatus:"OK",milNotamSource:"FAA_NMS_STAGING",
+    runwayClosureNotams:[{number:"12/335",text:"RWY 18R/36L CLSD",effectiveStart:"202612281400",effectiveEnd:"202612282030"}],
+  };
+}
+
+function dec28Panel(){
+  let now;
+  const document=atisDocument();
+  const c=vm.createContext({document,getBoardNowMs:()=>now,getBoardNow:()=>new Date(now)});
+  vm.runInContext(atisDisplaySource,c);
+  return (time,data,notams=data)=>{
+    now=Date.parse("2026-12-28T"+time+"Z");
+    c.setAtisDisplay(data,notams);
+    const {arrRwy,depRwy,closedRwy,closedRwyNote}=document.nodes;
+    return {arr:arrRwy.children[0].textContent,dep:depRwy.children[0].textContent,
+      closed:closedRwy.textContent,note:closedRwyNote.textContent, ...document.nodes};
+  };
+}
+
+test("Dec 28 Bravo and Delta withhold 36L from both rows and accessible labels without editing the reports",()=>{
+  const show=dec28Panel();
+  for(const bravo of [true,false]){
+    const data=dec28Runways(bravo), before=structuredClone(data);
+    const panel=show(bravo?"19:51:00":"20:04:00",data);
+    assert.equal(panel.closed,"18R/36L");
+    assert.equal(panel.arr,"36R / 27");
+    assert.equal(panel.dep,"36C / 36R / 27");
+    for(const node of [panel.arrRwy,panel.depRwy]){
+      assert.doesNotMatch(node.title,/36L|18R/);
+      assert.equal(node["aria-label"],node.title);
+      assert.match(node.className,/atis-runway-current/);
+    }
+    assert.match(panel.flow.title,/MIXED/);
+    assert.deepEqual(data,before);
+  }
+});
+
+test("only an independently reported ATIS closure survives NOTAM expiry, including a retained ATIS",()=>{
+  for(const bravo of [true,false]){
+    for(const retained of [true,false]){
+      const show=dec28Panel(),data=dec28Runways(bravo);
+      if(retained)Object.assign(data,{atisSourceIsCurrent:false,atisFetchStatus:"WARN_SOURCE",atisLetter:"--",
+        arrRunways:"--",depRunways:"--",closedRunways:"18R / 36L"});
+      assert.equal(show("20:29:59",data).arr,"36R / 27");
+      const after=show("20:30:00",data);
+      assert.equal(after.arr,bravo?"36R / 27":data.atisReportedArrRunways);
+      assert.equal(after.dep,data.atisReportedDepRunways);
+      assert.equal(after.closed,bravo?"18R/36L":"NONE");
+      if(retained)assert.match(after.arrRwy.className,/last-reported/);
+    }
+  }
+});
+
+test("explicit reopening stays disputed, then cancellation or replacement releases only the affected pair",()=>{
+  const show=dec28Panel(),data=dec28Runways(false);
+  data.atisText+=". RWY 36L REOPENED.";
+  let panel=show("20:04:00",data);
+  assert.equal(panel.closed,"OPEN");
+  assert.equal(panel.note,"18R/36L: OPEN PER ATIS · NOTAM CLSD");
+  assert.equal(panel.arr,"36R / 27");
+  assert.equal(panel.dep,"36C / 36R / 27");
+  for(const action of ["NOTAMC","NOTAMR"]){
+    const notams={...data,milNotams:[{number:"12/336",text:action+" 12/335"}],
+      runwayClosureNotams:[...data.runwayClosureNotams,{...data.runwayClosureNotams[0],number:"12/337",text:"RY 09/27 CLOSED"}]};
+    panel=show("20:05:00",data,notams);
+    assert.equal(panel.closed,"09/27");
+    assert.equal(panel.note,"");
+    assert.equal(panel.arr,"36L / 36R");
+    assert.equal(panel.dep,"36L / 36C / 36R");
+  }
+});
+
+test("reciprocal ends, future start, parallel runways and fully blocked lists use the same decision",()=>{
+  const show=dec28Panel(),data=dec28Runways(false);
+  data.arrRunways="9 / 18R";
+  data.depRunways="27 / 36L / 36C / 36R";
+  Object.assign(data.runwayClosureNotams[0],{text:"RYS 27 AND 36L CLSD",effectiveStart:"202612282001"});
+  assert.equal(show("20:00:59",data).arr,"9 / 18R");
+  const panel=show("20:01:00",data);
+  assert.equal(panel.arr,"--");
+  assert.match(panel.arrRwy.className,/atis-runway-unavailable/);
+  assert.equal(panel.dep,"36C / 36R");
+  assert.equal(panel.closed,"18R/36L · 09/27");
+  assert.equal(show("20:30:00",data).arr,"9 / 18R");
 });
 
 test("FLOW retains validated last-reported ATIS context without becoming operational-current", () => {

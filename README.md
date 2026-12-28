@@ -624,12 +624,12 @@ Feed status and refresh timer
 ### Runway data behavior
 
 ```text
-ARR RWY / DEP RWY / FLOW: ATIS/current board logic
-RWY CLSD block: existing quick-look closure logic
-RWY CLOSURE NOTAMS section: display-only reference from NMS/local NOTAM scan
+ARR RWY / DEP RWY: ATIS assignments filtered by the same closures used by RWY CLSD
+FLOW: reported ATIS flow
+RWY CLOSURE NOTAMS section: source notices from the NMS/local NOTAM scan
 ```
 
-The runway closure NOTAM display does **not** automatically change ARR RWY, DEP RWY, FLOW, or the RWY CLSD data block.
+An ATIS closure or an active runway closure NOTAM withholds both ends of the physical runway from current and retained assignments. An explicit ATIS reopening during an active NOTAM keeps the existing disagreement note and both ends stay withheld. The board rechecks validity windows each minute. Once no closure applies, only ends listed by ATIS can return. Raw reports and FLOW are unchanged.
 
 ### WX alert wording
 
