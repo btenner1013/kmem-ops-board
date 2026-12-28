@@ -8,7 +8,7 @@
   "retentionBoundaryGap": null,
   "archiveStartedUtc": "2026-09-09T05:35:56Z",
   "coverageStartUtc": "2026-09-09T05:35:56Z",
-  "updatedUtc": "2026-12-28T14:16:24Z",
+  "updatedUtc": "2026-12-28T14:26:05Z",
   "partialHistory": true,
   "thresholds": {
     "healthyMinutes": 15,
@@ -21,22 +21,22 @@
       "healthState": "HEALTHY",
       "roleState": "ACTIVE_PUBLISHER",
       "reason": "HEARTBEAT_CURRENT",
-      "heartbeatAgeMinutes": 0.0,
+      "heartbeatAgeMinutes": 0.01,
       "lastObservedHealthState": "HEALTHY",
-      "lastHeartbeatUtc": "2026-12-28T14:16:24Z",
-      "lastSuccessfulUpdaterRunUtc": "2026-12-28T14:16:24Z",
-      "lastSuccessfulPushUtc": "2026-12-28T14:16:24Z",
-      "lastKnownSourceSha": "638d4b341e45e14f5e44835119116b93353f6624",
+      "lastHeartbeatUtc": "2026-12-28T14:26:05Z",
+      "lastSuccessfulUpdaterRunUtc": "2026-12-28T14:26:05Z",
+      "lastSuccessfulPushUtc": "2026-12-28T14:26:05Z",
+      "lastKnownSourceSha": "1710a86834bcb1a8d08dab6dd3ce7e03d58515ca",
       "lastError": null,
       "taskState": "UNKNOWN",
-      "evidenceUpdatedUtc": "2026-12-28T14:16:24Z"
+      "evidenceUpdatedUtc": "2026-12-28T14:26:05Z"
     },
     "BACKUP": {
       "role": "BACKUP",
       "healthState": "UNKNOWN",
       "roleState": "STANDBY_NOT_OBSERVED",
       "reason": "INACTIVE_HOST_HEALTH_NOT_OBSERVED",
-      "heartbeatAgeMinutes": 103.683,
+      "heartbeatAgeMinutes": 113.377,
       "lastObservedHealthState": "HEALTHY",
       "lastHeartbeatUtc": "2026-12-28T12:32:43Z",
       "lastSuccessfulUpdaterRunUtc": "2026-12-28T12:32:43Z",
@@ -52,26 +52,26 @@
       "role": "PRIMARY",
       "sinceUtc": "2026-12-28T12:35:49Z",
       "sinceTimestampBasis": "LEASE_ACQUIRED_UTC",
-      "lastSuccessfulPublishUtc": "2026-12-28T14:16:24Z",
-      "lastSuccessfulPushUtc": "2026-12-28T14:16:24Z",
+      "lastSuccessfulPublishUtc": "2026-12-28T14:26:05Z",
+      "lastSuccessfulPushUtc": "2026-12-28T14:26:05Z",
       "reason": "PREFERRED_PRIMARY_PUBLISHING",
       "rootCauseKnown": false
     },
     "boardDelivery": {
       "state": "CONTINUOUS",
-      "lastSuccessfulPublishUtc": "2026-12-28T14:16:24Z",
+      "lastSuccessfulPublishUtc": "2026-12-28T14:26:05Z",
       "publisher": "PRIMARY",
-      "ageMinutes": 0.0,
+      "ageMinutes": 0.01,
       "reason": "BOARD_PUBLISH_CURRENT"
     },
     "lease": {
       "state": "RELEASED",
       "activeOwner": null,
       "lastOwner": "PRIMARY",
-      "acquiredUtc": "2026-12-28T14:15:41Z",
-      "expiresUtc": "2026-12-28T14:16:24Z",
-      "releasedUtc": "2026-12-28T14:16:24Z",
-      "observedUtc": "2026-12-28T14:16:24Z"
+      "acquiredUtc": "2026-12-28T14:25:41Z",
+      "expiresUtc": "2026-12-28T14:26:05Z",
+      "releasedUtc": "2026-12-28T14:26:05Z",
+      "observedUtc": "2026-12-28T14:26:05Z"
     }
   },
   "intervals": [
