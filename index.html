@@ -276,6 +276,7 @@ body.getac-preset .mil-notam-placeholder .mil-notam-crawl {
 .trend-up{color:var(--ops-green)}
 .trend-down{color:var(--closed)}
 .trend-steady{color:var(--warning)}
+.trend-neutral{color:var(--dim)}
 
 .wind-arrow{ font-weight:900; font-size:1.35em; margin-left:12px; display:inline-block; vertical-align:-0.06em; }
 .flow-arrow{ font-weight:900; font-size:1.28em; margin-left:10px; display:inline-block; vertical-align:-0.05em; }
@@ -392,7 +393,7 @@ body.radar-hidden .middle{ grid-template-columns:1fr !important; }
 .footer-left > .feed-sep{ flex:0 0 auto; }
 .data-updated-compact{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .host-ok{ color:var(--ops-green); }
-.host-delayed,.host-blocked,.host-pages-delayed,.host-unverified{ color:var(--warning); }
+.host-delayed,.host-blocked,.host-unverified{ color:var(--warning); }
 .host-no-heartbeat{ color:var(--closed); }
 
 .feed-health{
@@ -1553,7 +1554,6 @@ function updateClock(current){
       const updatedZ=data.allFeedsUpdatedZ||data.lastUpdatedZ||"Pending";
       updateStaleWarning(updatedZ);
       if(!window.kmemWeatherFetchFailed)updateSourceHealth(data,updatedZ);
-      setVisibilityLabel(data,now.getTime());
       setObservationAge(data);
       updateWindShear(data);
     }
@@ -1710,18 +1710,6 @@ function visibilityForCategory(reading){
   if(!reading)return null;
   // At category boundaries, M means less than and P means greater than.
   return reading.value+(reading.display.startsWith("M")?-1e-6:reading.display.startsWith("P")?1e-6:0);
-}
-
-function canShowVisibilityTrend(data,nowMs){
-  const source=data?.obsFieldSources?.visibility;
-  if(source==="NONE"||!visibilityForDisplay(data,null))return false;
-  const atis=source==="ATIS";
-  const status=atis?data.atisFetchStatus:data.metarFetchStatus;
-  if(!status)return true;
-  const observed=parseUpdatedZ(atis?data.atisObservedZ:data.metarObservedZ);
-  const warnAfter=(atis?60:55)*60000;
-  return status==="OK"&&data.lastKnownGoodUsed?.[atis?"atis":"metar"]!==true&&
-    (!atis||data.atisSourceIsCurrent!==false)&&(!observed||nowMs-observed.getTime()<warnAfter);
 }
 
 function determineFlightCategoryFromData(data,metar){
@@ -2082,7 +2070,7 @@ function formatRawWeatherText(metar,taf,data={}){
   return [metarText,tafText].filter(Boolean).join("\n\n");
 }
 
-function formatTrendArrow(trend,trendText){
+function formatAltimeterTrend(trend,trendText){
   const raw=(trendText||trend||"").toString().toUpperCase();
   if(raw.includes("RISING")||raw.includes("IMPROVING")||raw==="UP"||raw==="↑"||raw==="⬆️"){
     return '<span class="trend-arrow trend-up">▲</span>';
@@ -2093,20 +2081,44 @@ function formatTrendArrow(trend,trendText){
   return '<span class="trend-arrow trend-steady">►</span>';
 }
 
-function setMetricLabelTrend(labelId,labelText,trend,trendText){
+function setMetricLabelTrend(labelId,labelText,arrow){
   const el=document.getElementById(labelId);
   if(!el)return;
-  const arrow=formatTrendArrow(trend,trendText);
   if(!arrow){ el.textContent=labelText; return; }
   el.innerHTML=`<span>${labelText}</span>${arrow}`;
 }
 
-function setVisibilityLabel(data,nowMs=getBoardNowMs()){
-  const label=document.getElementById("visibilityLabel");
-  if(!label)return;
-  if(canShowVisibilityTrend(data,nowMs)){
-    setMetricLabelTrend("visibilityLabel","VIS",data.visibilityTrend,data.visibilityTrendText);
-  }else label.textContent="VIS";
+// The comparison belongs to the displayed report. Its reference window is
+// relative to publication, regardless of how long the report stays on screen.
+function hasTrendReference(data){
+  if(data.trendLookbackHours!==3||data.trendReferenceSource!=="3HR_HISTORY"||
+    !Number.isInteger(data.trendSampleCount)||data.trendSampleCount<1)return false;
+  const stamp=value=>{
+    const utc=String(value||"").trim().replace(" ","T");
+    if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?Z$/.test(utc))return NaN;
+    const ms=Date.parse(utc);
+    return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,16)===utc.slice(0,16)?ms:NaN;
+  };
+  const elapsed=stamp(data.allFeedsUpdatedZ)-stamp(data.trendReferenceTimestampZ);
+  return elapsed>0&&elapsed<=181*60000;
+}
+
+function setObservationTrends(data,ceilingDisplay,visibility){
+  const hasReference=hasTrendReference(data);
+  const arrow=(symbol,text,reported=true)=>{
+    const direction=String(text||"").trim().toUpperCase();
+    const mark=String(symbol||"").trim();
+    if(reported&&hasReference){
+      if(direction==="RISING"&&/^[↑▲]$/.test(mark))return '<span class="trend-arrow trend-up">▲</span>';
+      if(direction==="FALLING"&&/^[↓▼]$/.test(mark))return '<span class="trend-arrow trend-down">▼</span>';
+      if(direction==="STEADY"&&/^[→►▶]$/.test(mark))return '<span class="trend-arrow trend-steady">►</span>';
+    }
+    return '<span class="trend-arrow trend-neutral">▷</span>';
+  };
+  setMetricLabelTrend("ceilingLabel","CEILING",ceilingDisplay==="--"?"":arrow(data.ceilingTrend,data.ceilingTrendText));
+  // A separately retained visibility has no comparison in this report.
+  setMetricLabelTrend("visibilityLabel","VIS",visibility?
+    arrow(data.visibilityTrend,data.visibilityTrendText,data.obsFieldSources?.visibility!=="NONE"):"");
 }
 
 function formatWindDisplay(value){
@@ -3282,9 +3294,6 @@ function hostDeliveryState(pages,main,checkedAgainstMain,nowMs=getBoardNowMs()){
   if(!mainTime||(pageTime&&mainTime<pageTime)){
     return {...pageState,status:"HOST_UNVERIFIED",reason:"Repository heartbeat could not be verified"};
   }
-  if(mainState.status==="OK"&&(!pageTime||mainTime>pageTime)){
-    return {...mainState,status:"PAGES_DELAYED",detail:pageState.age===null?"":pageState.age+"M",reason:"Fresh GitHub main heartbeat; public Pages heartbeat is behind"};
-  }
   return mainState;
 }
 
@@ -3296,9 +3305,6 @@ function renderHostHealth(data,main=null,checkedAgainstMain=false){
   if(state.status==="OK"){
     el.classList.add("host-ok");
     el.textContent=`HOST OK [${state.role}]`;
-  }else if(state.status==="PAGES_DELAYED"){
-    el.classList.add("host-pages-delayed");
-    el.textContent=`PAGES DELAYED${state.detail?" "+state.detail:""}`;
   }else if(state.status==="HOST_UNVERIFIED"){
     el.classList.add("host-unverified");
     el.textContent="HOST UNVERIFIED";
@@ -3996,9 +4002,8 @@ function updateDetails(data){
   const ceilingDisplay=ceiling===null?(confirmedUnlimitedCeiling(data,metar)?"UNL":"--"):(data.ceilingDisplay||ceiling+" FT");
   const visibilityDisplay=visibility?.display??"--";
 
-  setMetricLabelTrend("altimeterLabel","ALTIMETER",data.altimeterTrend,data.altimeterTrendText);
-  setMetricLabelTrend("ceilingLabel","CEILING",data.ceilingTrend,data.ceilingTrendText);
-  setVisibilityLabel(data);
+  setMetricLabelTrend("altimeterLabel","ALTIMETER",formatAltimeterTrend(data.altimeterTrend,data.altimeterTrendText));
+  setObservationTrends(data,ceilingDisplay,visibility);
 
   setDetailValue("altimeter",safeValue(altimeterDisplay),"cat-vfr");
   setDetailValue("ceiling",safeValue(ceilingDisplay),ceilingConditionClass(data,fallbackCeiling));
@@ -4334,6 +4339,12 @@ async function loadHostStatus(){
     const pageState=hostHeartbeatState(pages);
     const verifyMain=Boolean(rawHostUrl)&&pageState.status!=="OK"&&pageState.status!=="CODE_SYNC_BLOCKED";
     const main=verifyMain?await fetchBoardHeartbeat(rawHostUrl):null;
+    // Report delivery lag once per check. The footer reflects the verified host.
+    if(verifyMain&&hostHeartbeatState(main).status==="OK"){
+      console.debug("KMEM host heartbeat ahead of Pages",{
+        pagesZ:pages?.heartbeatUtc??null,repositoryZ:main.heartbeatUtc,role:main.activeRole,
+      });
+    }
     window.kmemHostStatus=pages;
     window.kmemHostCheck=[pages,main,verifyMain];
     renderHostHealth(...window.kmemHostCheck);

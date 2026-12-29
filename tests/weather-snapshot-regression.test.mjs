@@ -15,6 +15,7 @@ function functionsBetween(start, end) {
 const board = vm.createContext({});
 vm.runInContext(
   functionsBetween("parseVisibilitySM", "setCategoryDisplay") +
+  functionsBetween("hasTrendReference","setObservationTrends") +
   functionsBetween("parseUpdatedZ", "isWeatherStale"),
   board,
 );
@@ -62,14 +63,14 @@ test("24 Dec Quebec keeps observed visibility and confirmed clear sky through a 
   const outage = Date.parse("2026-12-24T18:24:00Z");
   const initial = selectWeatherSnapshot(null, quebec, received);
   assert.equal(initial, quebec);
-  assert.equal(board.canShowVisibilityTrend(initial, received), true);
+  assert.equal(board.hasTrendReference(initial), true);
   for (const candidate of [null, { allFeedsUpdatedZ: "2026-12-24 18:24Z" }]) {
     const retained = selectWeatherSnapshot(initial, candidate, outage);
     assert.equal(retained, initial);
     assert.equal(board.visibilityForDisplay(retained, null).display, "10 SM");
     assert.equal(board.confirmedUnlimitedCeiling(retained, retained.metar), true);
     assert.equal(board.determineFlightCategoryFromData(retained, retained.metar), "VFR");
-    assert.equal(board.canShowVisibilityTrend(retained, outage), false);
+    assert.equal(board.hasTrendReference(retained), true);
     assert.equal(selectWeatherSnapshot(null, candidate, outage), null);
   }
 });

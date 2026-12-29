@@ -540,7 +540,7 @@ test("one cached METAR and ATIS age across their cutoffs without changing the re
   const clock = vm.createContext({
     document, window: { kmemWeatherData: data, innerWidth: 1920 },
     getBoardNowMs: () => now, getBoardNow: () => new Date(now),
-    updateStaleWarning() {}, setVisibilityLabel() {},
+    updateStaleWarning() {},
     setObservationAge() {}, updateWindShear() {}, fitClockPanels() {},
   });
   vm.runInContext(

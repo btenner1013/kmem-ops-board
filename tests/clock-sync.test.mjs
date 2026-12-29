@@ -272,7 +272,6 @@ function displayHarness() {
   const context = vm.createContext({ window, Date, document: { getElementById: id => elements[id] },
     setInterval(fn) { intervals.set(++nextId, fn); return nextId; }, clearInterval(id) { intervals.delete(id); },
     validatedAtisObservedMs() { return null; }, setAtisDisplay() {}, setClosedRunwayDisplay() {},
-    setVisibilityLabel(data, at) { events.push(['visibility-age', data, at]); },
     fitClockPanels() {}, updateWindShear(value) { events.push(['wind-shear', value]); }, setObservationAge(value) { events.push(['observation-age', value]); }, updateStaleWarning(value) { events.push(['stale', value]); },
     updateSourceHealth(data, updated) { events.push(['feeds', data, updated]); }, renderHostHealth(data) { events.push(['host', data]); },
   });
@@ -305,7 +304,6 @@ test('footer reports source/uncertainty separately and correction re-evaluates a
   assert.equal(h.events.filter(e => e[0] === 'stale').length, 1); assert.equal(h.events.filter(e => e[0] === 'host').length, 1);
   assert.equal(h.events.find(e => e[0] === 'feeds')[1], data);
   assert.equal(h.events.find(e => e[0] === 'observation-age')[1], data);
-  assert.equal(h.events.find(e => e[0] === 'visibility-age')[2], Date.parse('2026-10-16T16:00:28Z'));
   assert.equal(h.events.find(e => e[0] === 'wind-shear')[1], data);
   assert.equal(h.events.find(e => e[0] === 'feeds')[2], '2026-10-16T15:55:00Z');
   h.render('2026-10-16T16:00:00Z', 0); assert.equal(h.events.filter(e => e[0] === 'stale').length, 2);
@@ -444,33 +442,51 @@ test('board uses published ATIS unlimited ceiling for the row and flight categor
   assert.equal(c.determineFlightCategoryFromData({visibilitySm:10},oldMetar),"LIFR");
 });
 
-test('VIS stays plain as an observation ages and its trend resumes on recovery',()=>{
+function trendHarness(){
   const pick=(start,end)=>page.slice(page.indexOf("function "+start+"("),page.indexOf("function "+end+"("));
-  const label={set textContent(value){this.innerHTML=value;}};
-  const context=vm.createContext({
-    document:{getElementById:()=>label},
-    formatTrendArrow:()=>'<span class="trend-arrow">▲</span>',
-  });
-  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("setMetricLabelTrend","formatWindDisplay"),
+  const label=()=>({set textContent(value){this.innerHTML=value;}});
+  const nodes={ceilingLabel:label(),visibilityLabel:label()};
+  const context=vm.createContext({document:{getElementById:id=>nodes[id]}});
+  vm.runInContext([pick("parseVisibilitySM","setCategoryDisplay"),pick("formatAltimeterTrend","formatWindDisplay"),
     pick("parseUpdatedZ","isWeatherStale")].join("\n"),context);
-  const now=Date.parse("2026-12-18T03:04:00Z");
-  const current={
-    metarFetchStatus:"WARN_SOURCE",metarObservedZ:"2026-12-18T01:54:00Z",
-    atisFetchStatus:"OK",atisObservedZ:"2026-12-18T02:54:00Z",atisSourceIsCurrent:true,
-    visibilitySm:10,obsFieldSources:{visibility:"ATIS"},
+  return data=>{
+    context.setObservationTrends(data,data.ceilingDisplay,context.visibilityForDisplay(data,null));
+    return Object.values(nodes).map(node=>node.innerHTML.replace(/<[^>]+>/g,""));
   };
-  const check=(data,at,trend)=>{
-    context.setVisibilityLabel(data,at);
-    assert.equal(label.innerHTML,trend?'<span>VIS</span><span class="trend-arrow">▲</span>':'VIS');
-    assert.equal(label.title,undefined);
-  };
-  check(current,now,true);
-  check({...current,visibilitySm:8,obsFieldSources:{visibility:"METAR"}},now,false);
-  check({...current,atisFetchStatus:"USED_LAST_GOOD"},now,false);
-  check(current,Date.parse("2026-12-18T03:54:00Z"),false);
-  check({...current,visibilitySm:null,obsFieldSources:{visibility:"NONE"}},now,false);
-  check(current,now,true);
+}
+// Relevant fields from the 15:15Z weather snapshot (58a4fcc1).
+const bravoTrends={
+  allFeedsUpdatedZ:"2026-12-29 15:15Z",trendReferenceTimestampZ:"2026-12-29T12:15:52Z",
+  trendLookbackHours:3,trendSampleCount:22,trendReferenceSource:"3HR_HISTORY",
+  atisFetchStatus:"OK",atisObservedZ:"2026-12-29T14:54:00Z",atisSourceIsCurrent:true,
+  visibilitySm:10,obsFieldSources:{visibility:"ATIS",ceiling:"ATIS"},
+  ceilingDisplay:"3200 FT",ceilingTrend:"↓",ceilingTrendText:"FALLING",visibilityTrend:"→",visibilityTrendText:"STEADY",
+};
+
+test("Dec 29 report trends stay with valid readings across stale sources and update on recovery",()=>{
+  const show=trendHarness(),expected=["CEILING▼","VIS►"];
+  assert.deepEqual(show(bravoTrends),expected);
+  for(const atisFetchStatus of ["WARN_SOURCE","STALE_SOURCE","USED_LAST_GOOD"]){
+    assert.deepEqual(show({...bravoTrends,atisFetchStatus,atisSourceIsCurrent:false}),expected);
+  }
+  assert.deepEqual(show({...bravoTrends,obsFieldSources:{visibility:"METAR"},metarFetchStatus:"WARN_SOURCE",
+    visibilityTrend:"▲",visibilityTrendText:"RISING"}),["CEILING▼","VIS▲"]);
+  assert.deepEqual(show({...bravoTrends,ceilingDisplay:"UNL",ceilingTrend:"↑",ceilingTrendText:"RISING"}),["CEILING▲","VIS►"]);
   assert.doesNotMatch(page,/VIS LAST KNOWN|visibility-last-known/);
+});
+
+test("missing or contradictory comparisons use an outline only when there is a validated reading",()=>{
+  const show=trendHarness();
+  for(const invalid of [{trendReferenceSource:"LAST_GOOD_FALLBACK"},{trendSampleCount:0},{trendLookbackHours:2},
+    {trendReferenceTimestampZ:"2026-12-29 15:15Z"},{trendReferenceTimestampZ:"2026-12-29 12:13Z"},
+    {trendReferenceTimestampZ:"2026-12-29T15:10:00"},{trendReferenceTimestampZ:"2026-12-29T15:16:00Z"},
+    {visibilityTrendText:"RISING",ceilingTrend:"▲"},{visibilityTrend:null,ceilingTrendText:null}]){
+    assert.deepEqual(show({...bravoTrends,...invalid}),["CEILING▷","VIS▷"]);
+  }
+  const missing={...bravoTrends,ceilingDisplay:"--",visibilitySm:null,obsFieldSources:{visibility:"NONE"}};
+  assert.deepEqual(show(missing),["CEILING","VIS"]);
+  assert.deepEqual(show({...missing,visibilityLastKnown:{value:2,display:"2 SM",source:"ATIS",observedZ:"2026-12-29T14:54:00Z"}}),
+    ["CEILING","VIS▷"]);
 });
 
 test('explicitly missing published visibility never reintroduces a raw fallback',()=>{

@@ -161,17 +161,20 @@ test("desktop and Getac footer grids preserve intrinsic edge content", () => {
 
 const report=(minutes, activeRole="PRIMARY")=>({activeRole,heartbeatUtc:timestampMinutesAgo(minutes)});
 
-test("identical ATIS is not required to diagnose a newer valid main heartbeat", () => {
+test("verified repository heartbeat keeps the normal role and title when Pages is late", () => {
   const sameAtis={atisObservedZ:"2026-12-13T19:54:00Z"};
   const result=renderHost({...report(41),...sameAtis},{...report(10),...sameAtis},true);
-  assert.equal(result.element.textContent,"PAGES DELAYED 41M");
-  assert.deepEqual(result.classes,["host-pages-delayed"]);
-  assert.match(result.element.title,/Fresh GitHub main heartbeat/);
+  assert.equal(result.element.textContent,"HOST OK [PRIMARY]");
+  assert.deepEqual(result.classes,["host-ok"]);
+  assert.doesNotMatch(result.element.title,/Pages|delay/i);
+  assert.doesNotMatch(indexHtml,/PAGES DELAYED|host-pages-delayed/);
 });
 
 test("a confirmed old main heartbeat retains the missing host warning", () => {
   assert.equal(renderHost(report(41),report(41),true).element.textContent,"HOST NO HEARTBEAT 41M");
-  assert.equal(renderHost(report(41),report(11,"BACKUP"),true).element.textContent,"PAGES DELAYED 41M");
+  assert.equal(renderHost(report(41),report(11,"BACKUP"),true).element.textContent,"HOST OK [BACKUP]");
+  assert.equal(renderHost(report(41),report(20),true).element.textContent,"HOST DELAYED 20M");
+  assert.equal(renderHost(report(41),{...report(10),codeSyncStatus:"BLOCKED"},true).element.textContent,"HOST CODE SYNC BLOCKED");
   assert.equal(renderHost(report(10,"BACKUP"),report(10,"BACKUP"),true).element.textContent,"HOST OK [BACKUP]");
   assert.equal(renderHost(report(10),null,true).element.textContent,"HOST OK [PRIMARY]");
 });
@@ -180,20 +183,24 @@ test("unknown or older main is not proof of a host outage", () => {
   assert.equal(renderHost(report(41),null,true).element.textContent,"HOST UNVERIFIED");
   assert.equal(renderHost(report(41),report(42),true).element.textContent,"HOST UNVERIFIED");
   assert.equal(renderHost(null,report(-1),true).element.textContent,"HOST UNVERIFIED");
-  assert.equal(renderHost(null,report(10),true).element.textContent,"PAGES DELAYED");
+  assert.equal(renderHost(null,report(10),true).element.textContent,"HOST OK [PRIMARY]");
+  assert.equal(renderHost(null,report(10,"BACKUP"),true).element.textContent,"HOST OK [BACKUP]");
 });
 
-test("public board verifies a stale Pages heartbeat, then clears the warning on recovery", async () => {
-  const requests=[];
-  let pages=report(41);
+test("Dec 29 delayed delivery logs the independent timestamps and preserves genuine host warnings", async () => {
+  const requests=[],logs=[];
+  const old={activeRole:"PRIMARY",heartbeatUtc:"2026-12-29T15:16:13Z"};
+  const latest={activeRole:"PRIMARY",heartbeatUtc:"2026-12-29T15:36:33Z"};
+  let pages=old,main=old,now=Date.parse("2026-12-29T15:35:00Z");
   const node={classList:{add(){}},textContent:""};
   const page=vm.createContext({
-    getBoardNowMs:()=>fixedNow, parseUpdatedZ:context.parseUpdatedZ, Date,
+    getBoardNowMs:()=>now, parseUpdatedZ:context.parseUpdatedZ, Date,
+    console:{debug:(...args)=>logs.push(args)},
     window:{location:{hostname:"btenner1013.github.io", pathname:"/kmem-ops-board/"}},
     document:{getElementById:()=>node}, AbortController, setTimeout, clearTimeout,
     fetch:async url=>{
       requests.push(url);
-      return {ok:true,json:async()=>url.startsWith("host_status.json")?pages:report(10)};
+      return {ok:true,json:async()=>url.startsWith("host_status.json")?pages:main};
     },
   });
   vm.runInContext(
@@ -205,12 +212,23 @@ test("public board verifies a stale Pages heartbeat, then clears the warning on 
     page,
   );
   await page.load();
-  assert.equal(node.textContent,"PAGES DELAYED 41M");
+  assert.equal(node.textContent,"HOST DELAYED 19M");
+  assert.equal(logs.length,0);
   assert.match(requests[1],/^https:\/\/raw\.githubusercontent\.com\/btenner1013\/kmem-ops-board\/main\/host_status\.json\?t=/);
-  pages=report(5);
+  now=Date.parse("2026-12-29T15:37:05Z");
+  main=latest;
   await page.load();
   assert.equal(node.textContent,"HOST OK [PRIMARY]");
-  assert.equal(requests.length,3);
+  assert.equal(logs.length,1);
+  assert.match(logs[0][0],/heartbeat ahead of Pages/);
+  assert.deepEqual({...logs[0][1]},{pagesZ:old.heartbeatUtc,repositoryZ:latest.heartbeatUtc,role:"PRIMARY"});
+  page.renderHostHealth(...page.window.kmemHostCheck);
+  assert.equal(logs.length,1);
+  pages=latest;
+  await page.load();
+  assert.equal(node.textContent,"HOST OK [PRIMARY]");
+  assert.equal(requests.length,5);
+  assert.equal(logs.length,1);
 });
 
 const snapshotNow = Date.parse("2026-12-13T20:35:00Z");

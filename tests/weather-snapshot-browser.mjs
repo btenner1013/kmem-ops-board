@@ -29,10 +29,10 @@ async function readDisplay(page, age, outage) {
     // The raw report fits its font to the available panel in two layout passes.
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     const read = id => document.getElementById(id).innerText.replace(/\s+/g, " ").trim();
-    const ids = ["category", "visibility", "visibilityLabel", "ceiling", "wind", "tempDp", "atisLetter",
+    const ids = ["category", "visibility", "visibilityLabel", "ceiling", "ceilingLabel", "wind", "tempDp", "atisLetter",
       "metarAgeLabel", "metarAge", "weather", "dataUpdated", "feedHealth", "staleWarning"];
     const clipped = [];
-    for (const id of ["category", "visibility", "ceiling", "wind", "atisLetter", "metarAge", "weather"]) {
+    for (const id of ["category", "visibility", "visibilityLabel", "ceiling", "ceilingLabel", "wind", "atisLetter", "metarAge", "weather"]) {
       const node = document.getElementById(id);
       const rect = node.getBoundingClientRect();
       if (!node.checkVisibility({ visibilityProperty: true }) || !rect.width || !rect.height ||
@@ -62,7 +62,8 @@ function checkDisplay(display, age, outage) {
   assert.match(display.weather, /241654Z 28013G24KT 10SM CLR.*241455Z 2415\/2518 26012G20KT P6SM FEW200.*FM250000 24005KT/);
   assert.equal(display.metarAgeLabel, "ATIS AGE");
   assert.equal(display.metarAge, age + " MIN");
-  assert.equal(display.visibilityLabel, age >= 60 ? "VIS" : "VIS►");
+  assert.equal(display.visibilityLabel, "VIS►");
+  assert.equal(display.ceilingLabel, "CEILING►");
   const cue = age >= 90 ? "STALE" : age >= 60 ? "NOT CURRENT" : "";
   assert.equal(display.atisLetter, "ATIS: QUEBEC" + (cue ? ` ATIS ${cue} · ${age} MIN OLD` : ""));
   // Publication at 16:55Z is one minute later than the observation.
