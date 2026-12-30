@@ -131,11 +131,26 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(self.requests, ["GET", "upload"])
         self.assertFalse(list(self.root.glob("radar-pilot-*")))
 
+    def test_trial_clock_and_six_scheduled_receipts_after_two_preflights(self):
+        self.assertEqual(pilot.EXPIRE, 1798657800)
+        self.assertEqual(pilot.SLOTS, 8)
+        self.assertEqual(pilot.MAX_TOTAL, 16 * 1024 * 1024)
+        self.release['assets'] = [self.entry(OLDER)] * 7
+        self.clock.return_value = pilot.EXPIRE - 120
+        self.assertEqual(self.stage(), "STAGED")
+        self.assertEqual(self.stage(), "CAPACITY")
+        self.assertEqual(self.sent, [VALID])
+
+    def test_original_aggregate_limit_still_blocks_a_fifth_maximum_loop(self):
+        self.release['assets'] = [dict(self.entry(OLDER), size=pilot.MAX_BYTES)] * 4
+        self.assertEqual(self.stage(), "CAPACITY")
+        self.assertEqual(self.sent, [])
+
     def test_misdirected_release_or_capacity_never_writes(self):
         for changes in [dict(id=-1), dict(tag_name="latest"), dict(target_commitish="main"),
                         dict(prerelease=False), dict(draft=True), dict(immutable=True),
                         dict(upload_url="https://other.invalid/"), dict(assets=[dict(name="install.apk")]),
-                        dict(assets=[self.entry(OLDER)] * 4)]:
+                        dict(assets=[self.entry(OLDER)] * pilot.SLOTS)]:
             with self.subTest(changes=changes), patch.dict(self.release, changes):
                 status = pilot._stage(VALID, self.root, pilot.time.monotonic() + 5)
                 self.assertIn(status, {"WRONG_RELEASE", "UNEXPECTED_ASSETS", "CAPACITY"})

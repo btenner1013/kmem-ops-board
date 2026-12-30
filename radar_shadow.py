@@ -18,8 +18,11 @@ TAG = "kmem-radar-pilot-v1"
 RELEASE_ID = 504325424
 TARGET = "9c9da929be3fb38d8d58281ae22c84854b3917dc"
 START = 1798653600  # 2026-12-30 18:00:00Z
-EXPIRE = START + 65 * 60
-SLOTS = 4
+EXPIRE = START + 70 * 60  # Final scheduled qualification at 19:05, stop at 19:10Z.
+# Retain two manual preflight receipts and six scheduled ones without deleting
+# any assets. Keep the original four maximum-size loops' aggregate byte limit.
+SLOTS = 2 + 6
+MAX_TOTAL = 16 * 1024 * 1024
 BUDGET = 6.0
 GH = Path(r"C:\Program Files\GitHub CLI\gh.exe")
 PREFIX = f"repos/{REPOSITORY}/releases"
@@ -90,7 +93,7 @@ def _stage(data, directory, deadline):
     assets = _assets(directory, deadline)
     if not isinstance(assets, list):
         return assets
-    if len(assets) >= SLOTS:
+    if len(assets) >= SLOTS or sum(a["size"] for a in assets) + len(data) > MAX_TOTAL:
         return "CAPACITY"
     for a in assets:
         if a["name"] == name:
@@ -100,7 +103,8 @@ def _stage(data, directory, deadline):
     _upload(data, name, directory, deadline)
     try:
         fresh = _assets(directory, deadline)
-        if isinstance(fresh, list) and len(fresh) <= SLOTS:
+        if (isinstance(fresh, list) and len(fresh) <= SLOTS
+                and sum(a["size"] for a in fresh) <= MAX_TOTAL):
             if any(a["name"] == name and a["size"] == len(data) for a in fresh):
                 return "STAGED"
     except Exception:

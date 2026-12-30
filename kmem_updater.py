@@ -2230,7 +2230,7 @@ class UpdaterCoordinator:
                 if (generation_ok and attempt == 1 and WEATHER_FILE in paths
                         and "radar.gif" in paths and not handoff_offer
                         and self.publish_reason in ("SCHEDULED", "HEARTBEAT_FAILOVER")
-                        and time.time() < 1798657500):
+                        and time.time() < 1798657800):
                     try:
                         from radar_shadow import stage_confirmed
                         status = stage_confirmed(self, outcome, final_sha)
