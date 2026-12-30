@@ -43,7 +43,7 @@ def verified_asset(entry):
 
 
 def _run(args, cwd, deadline):
-    left = min(deadline - time.monotonic(), EXPIRE - time.time())
+    left = deadline - time.monotonic()
     if left < 0.25:
         raise TimeoutError()
     # Use an existing noninteractive CLI login only. Never export tokens, invoke
@@ -131,7 +131,7 @@ def stage_confirmed(coordinator, outcome, final_sha):
     if not GH.is_file():
         return "NO_CLI"
     try:
-        deadline = started + BUDGET
+        deadline = started + min(BUDGET, EXPIRE - time.time())
         # Pin the already-public commit's blob, never a worktree file.
         git = ["git", "--no-optional-locks", "--no-replace-objects"]
         tip = _run(git + ["rev-parse", "HEAD", "origin/main"], repo.repo_dir, deadline)

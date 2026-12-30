@@ -123,6 +123,7 @@ HOST_HEALTH_HISTORY_FILE = "host_health_history.json"
 GENERATED_FILES = (
     "weather.json",
     "radar.gif",
+    "radar_manifest.json",
     "atis_history.json",
     "bwc_history.json",
     "taf_current.json",
@@ -1427,6 +1428,14 @@ class UpdaterCoordinator:
                     return True
         if state.role == "PRIMARY" and state.state in {"OK", "CODE_SYNC_BLOCKED"}:
             self.observation.reset()
+            if (state.state == "OK" and self.role == "BACKUP" and self.cycle_started_monotonic is not None
+                    and time.monotonic() - self.cycle_started_monotonic < 60
+                    and (getattr(self.repo, "repo_dir", self.runtime_root) / "radar_manifest.json").is_file()):
+                try:
+                    from radar_local import verify_standby
+                    verify_standby(self.repo, self.runtime_root)
+                except Exception:
+                    LOGGER.info("Radar standby verification unavailable")
             LOGGER.info("PRIMARY HEALTHY - BACKUP NOT REQUIRED")
             return False
         if state.role == "PRIMARY" and state.state == "DELAYED":
@@ -1526,7 +1535,7 @@ class UpdaterCoordinator:
         # The probe may have taken minutes: re-read the remote state from a fresh
         # commit and account for code changes before any final decision.
         self.repo.fetch()
-        outcome = self.repo.sync(already_fetched=True)
+        outcome = self._sync_maintained()
         if outcome.advanced:
             self._discard_probe_result()
             LOGGER.info("Code fast-forwarded after probe; restarting to load the synchronized coordinator.")
@@ -1865,6 +1874,12 @@ class UpdaterCoordinator:
             self._metar_record = _metar_commit_record(result.stdout, generator_env)
         except Exception:
             self._metar_record = ""  # Optional diagnostics must never block a weather update.
+        if not skip_radar:
+            try:
+                from radar_delivery import receipt
+                self._radar_receipt = receipt(result.stdout)
+            except Exception:
+                self._radar_receipt = None
         return True, ""
 
     def _status_payload(
@@ -2083,6 +2098,7 @@ class UpdaterCoordinator:
             if not lease_is_active(ownership.lease, self.now_fn()):
                 raise GitSafetyError("LEASE_EXPIRED", "Lease expired before generation.")
             trace.checkpoint("GENERATION")
+            self._radar_receipt = None
             self._metar_record = ""  # Regeneration after a remote move has its own evidence.
             # A regeneration starts from a newer publication. Preserve its
             # radar and never request a second loop under the same lease.
@@ -2102,6 +2118,10 @@ class UpdaterCoordinator:
                 if line.strip()
             }
             unexpected = changed.difference(GENERATED_FILES)
+            # Only the coordinator can link a verified asset. The generator
+            # may replace the ordinary GIF but may not write the linkage.
+            if "radar_manifest.json" in changed:
+                unexpected.add("radar_manifest.json")
             if unexpected or deleted:
                 generation_ok = False
                 error_code = "GENERATED_FILE_DELETION" if deleted else "GENERATED_SCOPE_VIOLATION"
@@ -2126,6 +2146,14 @@ class UpdaterCoordinator:
             # On failure, never publish suspect generated data or a release
             # stamped by the unreliable host. The existing valid lease expires
             # naturally, after which a healthy host can take over.
+            linked = None
+            if (generation_ok and attempt == 1 and self._radar_receipt
+                    and WEATHER_FILE in changed and "radar.gif" in changed):
+                try:
+                    from radar_delivery import stage
+                    linked = stage(self, ownership, run_started, self._radar_receipt)
+                except Exception:
+                    LOGGER.info("Radar dual unavailable; keeping legacy publication")
             trace.checkpoint("UTC_CHECK")
             self._verify_mutation_clock()
             now = self.now_fn()
@@ -2155,6 +2183,13 @@ class UpdaterCoordinator:
                 previous_status=previous_status,
                 notam_handoff=handoff_offer,
             )
+            if linked and not handoff_offer:
+                try:
+                    from radar_local import atomic
+                    atomic(scratch.path / "radar_manifest.json",
+                           (json.dumps(linked, indent=2) + "\n").encode("utf-8"))
+                except Exception:
+                    LOGGER.info("Radar link unavailable; keeping legacy publication")
             scratch.write_json(LEASE_FILE, released)
             scratch.write_json(STATUS_FILE, current_status)
 
@@ -2223,20 +2258,8 @@ class UpdaterCoordinator:
                         self.handoff.record_offer(offered_at, expires_at)
                 scratch.close()
                 self.repo.fetch()
-                outcome = self.repo.sync(already_fetched=True)
+                outcome = self._sync_maintained()
                 LOGGER.info("Maintained checkout sync=%s", outcome.status)
-                # A bounded shadow upload cannot become the publication authority.
-                # Keep raw main/radar.gif throughout the dual-delivery qualification.
-                if (generation_ok and attempt == 1 and WEATHER_FILE in paths
-                        and "radar.gif" in paths and not handoff_offer
-                        and self.publish_reason in ("SCHEDULED", "HEARTBEAT_FAILOVER")
-                        and time.time() < 1798657800):
-                    try:
-                        from radar_shadow import stage_confirmed
-                        status = stage_confirmed(self, outcome, final_sha)
-                        LOGGER.info("Radar shadow %s commit=%s", status, short_sha(final_sha))
-                    except Exception:
-                        LOGGER.info("Radar shadow unavailable")
                 return generation_ok
 
             LOGGER.info("Remote advanced during final push attempt=%s/%s", attempt, FINAL_PUSH_ATTEMPTS)
@@ -2251,6 +2274,16 @@ class UpdaterCoordinator:
 
         return False
 
+    def _sync_maintained(self):
+        outcome = self.repo.sync(already_fetched=True)
+        try:
+            if (self.repo.repo_dir / "radar_manifest.json").is_file():
+                from radar_local import after_sync
+                after_sync(self.repo, self.runtime_root, outcome)
+        except Exception:
+            LOGGER.warning("Radar local helper unavailable")
+        return outcome
+
     def run_once(self) -> int:
         self.clock_anchor = None
         self.cycle_started_monotonic = time.monotonic()
@@ -2264,7 +2297,7 @@ class UpdaterCoordinator:
 
         # Code sync happens BEFORE any standby early exit so a BACKUP that keeps
         # standing down for a healthy PRIMARY still loads new coordinator logic.
-        outcome = self.repo.sync(already_fetched=True)
+        outcome = self._sync_maintained()
         LOGGER.info(
             "Code sync=%s local=%s origin=%s",
             outcome.status,

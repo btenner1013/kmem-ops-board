@@ -3332,6 +3332,7 @@ class StaticSafetyTests(unittest.TestCase):
             {
                 "weather.json",
                 "radar.gif",
+                "radar_manifest.json",
                 "atis_history.json",
                 "bwc_history.json",
                 "taf_current.json",

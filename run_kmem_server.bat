@@ -12,4 +12,5 @@ echo Folder: %REPO%
 echo URL: http://localhost:8765/
 echo ==================================================
 
+if exist "radar_manifest.json" if not exist "radar.gif" py -3 -B "radar_local.py" --serve
 py -3 -m http.server 8765 --bind 127.0.0.1

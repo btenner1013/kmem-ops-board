@@ -7331,6 +7331,7 @@ def download_radar_gif():
             if resp.status != 200:
                 raise ValueError("unexpected radar response status")
             data = resp.read(MAX_BYTES + 1)
+            received = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             size = resp.headers.get("Content-Length")
             if size is not None and int(size) != len(data):
                 raise ValueError("incomplete radar response")
@@ -7345,6 +7346,7 @@ def download_radar_gif():
             with pending:
                 pending.write(data)
             os.replace(pending.name, path)
+            print(f"KMEM-RADAR-v1 {received} {len(data)} {hashlib.sha256(data).hexdigest()}")
         finally:
             Path(pending.name).unlink(missing_ok=True)
         print(f"Radar GIF saved ({len(data):,} bytes).")
