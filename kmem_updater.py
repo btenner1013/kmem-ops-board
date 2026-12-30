@@ -1738,7 +1738,7 @@ class UpdaterCoordinator:
 
         raise GitSafetyError("LEASE_RETRY_EXHAUSTED", "Remote lease retries were exhausted.")
 
-    def _run_generator(self, scratch: ScratchClone) -> tuple[bool, str]:
+    def _run_generator(self, scratch: ScratchClone, *, skip_radar: bool = False) -> tuple[bool, str]:
         LOGGER.info("Generation started role=%s", self.role)
         generator_env = os.environ.copy()
         generator_env.pop("KMEM_COORDINATED_WORKER_TOKEN", None)
@@ -1746,6 +1746,7 @@ class UpdaterCoordinator:
         generator_env.pop("KMEM_NMS_PROBE_TOKEN", None)
         generator_env.pop("NMS_RECOVERY_PROBE", None)
         generator_env["KMEM_UPDATER_ROLE"] = self.role
+        generator_env["KMEM_SKIP_RADAR"] = "1" if skip_radar else "0"
         if self.probe_result_path is not None and self.probe_token:
             # Reuse THIS invocation's validated recovery probe as its NOTAM
             # acquisition; the generator re-validates token, age, and location and
@@ -2083,7 +2084,12 @@ class UpdaterCoordinator:
                 raise GitSafetyError("LEASE_EXPIRED", "Lease expired before generation.")
             trace.checkpoint("GENERATION")
             self._metar_record = ""  # Regeneration after a remote move has its own evidence.
-            generation_ok, error_code = self._run_generator(scratch)
+            # A regeneration starts from a newer publication. Preserve its
+            # radar and never request a second loop under the same lease.
+            if attempt == 1:
+                generation_ok, error_code = self._run_generator(scratch)
+            else:
+                generation_ok, error_code = self._run_generator(scratch, skip_radar=True)
             trace.checkpoint("REMOTE_CHECK")
             changed = scratch.status_paths()
             deleted_output = scratch.run(

@@ -7319,28 +7319,47 @@ def build_weather_json():
 
 
 def download_radar_gif():
+    """Keep the original loop, including the scan times in its pixels, on failure."""
     try:
+        from radar_gif import MAX_BYTES, validate_radar_gif
+
         req = urllib.request.Request(
             RADAR_GIF_URL,
             headers={"User-Agent": "KMEM-OpsBoard/1.0"}
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
-            data = resp.read()
-        if len(data) < 1000:
-            print("Radar GIF unexpectedly small, skipping save.")
+            if resp.status != 200:
+                raise ValueError("unexpected radar response status")
+            data = resp.read(MAX_BYTES + 1)
+            size = resp.headers.get("Content-Length")
+            if size is not None and int(size) != len(data):
+                raise ValueError("incomplete radar response")
+        validate_radar_gif(data)
+        path = Path(RADAR_GIF_PATH)
+        if path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data:
+            print("Radar GIF unchanged.")
             return
-        with open(RADAR_GIF_PATH, "wb") as f:
-            f.write(data)
+        # Complete the write beside the destination before touching the prior file.
+        pending = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with pending:
+                pending.write(data)
+            os.replace(pending.name, path)
+        finally:
+            Path(pending.name).unlink(missing_ok=True)
         print(f"Radar GIF saved ({len(data):,} bytes).")
     except Exception as e:
-        print(f"Radar GIF download failed (keeping previous): {e}")
+        print(f"Radar GIF not replaced: {e}")
 
 
 def generate_once():
     """Generate approved updater artifacts without performing any Git operation."""
     build_weather_json()
     maintain_taf_current_safely()
-    download_radar_gif()
+    if os.environ.get("KMEM_SKIP_RADAR") == "1":
+        print("Radar GIF retained from new publication on regeneration.")
+    else:
+        download_radar_gif()
 
 
 NMS_PROBE_RESULT_MARKER = "__KMEM_NMS_PROBE_RESULT_3F7A1C2E__:"

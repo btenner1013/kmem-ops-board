@@ -1514,7 +1514,7 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
 
     <div class="panel radar-panel">
       <div class="title radar-title-row"><span id="radarTitle">RADAR</span><span id="radarMode" class="radar-mode">NEXRAD</span></div>
-      <img id="radar" class="radarimg" src="radar.gif">
+      <img id="radar" class="radarimg" alt="" style="visibility:hidden">
     </div>
   </div>
 
@@ -4425,18 +4425,127 @@ function updateRefreshCountdown(){
 }
 
 const NEXRAD_URL="radar.gif";
+const NEXRAD_LIMIT=4*1024*1024;
+let radarLoad=null, radarBytes=null, radarDelivery=0;
 
-function setRadarNexradOnly(){
-  const radar=document.getElementById("radar");
-  const title=document.getElementById("radarTitle");
-  const mode=document.getElementById("radarMode");
-  if(radar){
-    const sep=NEXRAD_URL.includes("?")?"&":"?";
-    radar.src=NEXRAD_URL+sep+"t="+Date.now();
-    radar.alt="NWS NEXRAD";
+// Browsers can display a partial GIF even after decode() resolves. Check all
+// KNQA frame streams, counting the decoded pixels without allocating a canvas.
+function validNexradLoop(bytes){
+  const text=(at,n)=>String.fromCharCode(...bytes.subarray(at,at+n));
+  const word=at=>bytes[at]|bytes[at+1]<<8;
+  const colors=flags=>(flags&128)?2<<(flags&7):0;
+  if(bytes.length<1000||bytes.length>NEXRAD_LIMIT||text(0,6)!=="GIF89a"||
+     word(6)!==600||word(8)!==550)return false;
+  const globalColors=colors(bytes[10]);
+  if(globalColors&&bytes[11]>=globalColors)return false;
+  let pos=13+3*globalColors,frames=0,delay=null,transparent=-1,loop=false;
+  function blocks(){
+    while(pos<bytes.length){
+      const n=bytes[pos++];
+      if(!n)return true;
+      pos+=n;
+    }
+    return false;
   }
-  if(title)title.textContent="RADAR";
-  if(mode)mode.textContent="NEXRAD";
+  function frame(pixels,palette){
+    const min=bytes[pos++];
+    if(!palette||!(min>=2&&min<=8))return false;
+    const clear=1<<min,end=clear+1;
+    const lengths=new Uint16Array(4096);
+    lengths.fill(1,0,clear);
+    let size=min+1,next=end+1,prev=0,bits=0,buffer=0,started=false;
+    while(pos<bytes.length){
+      const n=bytes[pos++];
+      if(!n||pos+n>=bytes.length)return false;
+      for(let i=0;i<n;i++){
+        buffer|=bytes[pos++]<<bits;
+        bits+=8;
+        while(bits>=size){
+          const code=buffer&((1<<size)-1);
+          buffer>>>=size;
+          bits-=size;
+          if(code===clear){started=true;size=min+1;next=end+1;prev=0;continue;}
+          if(code===end)return pixels===0&&i===n-1&&bytes[pos++]===0;
+          if(!started||code>next||(!prev&&code>=clear)||(code<clear&&code>=palette))return false;
+          const length=code===next?prev+1:lengths[code];
+          pixels-=length;
+          if(pixels<0)return false;
+          if(prev&&next<4096){
+            lengths[next++]=prev+1;
+            if(next===(1<<size)&&size<12)size++;
+          }
+          prev=length;
+        }
+      }
+    }
+    return false;
+  }
+  while(pos<bytes.length){
+    const tag=bytes[pos++];
+    if(tag===0x3b)return frames>=2&&loop&&delay===null&&pos===bytes.length;
+    if(tag===0x21){
+      const kind=bytes[pos++];
+      if(kind===0xf9){
+        if(delay!==null||bytes[pos]!==4||bytes[pos+5]!==0||(bytes[pos+1]&0xf0))return false;
+        delay=word(pos+2);
+        transparent=(bytes[pos+1]&1)?bytes[pos+4]:-1;
+      }else if(kind===0xff){
+        if(loop||frames||bytes[pos]!==11||!["NETSCAPE2.0","ANIMEXTS1.0"].includes(text(pos+1,11))||
+           bytes[pos+12]!==3||bytes[pos+13]!==1||word(pos+14)!==0||bytes[pos+16]!==0)return false;
+        loop=true;
+      }else if(kind!==0xfe)return false;
+      if(!blocks())return false;
+      continue;
+    }
+    if(tag!==0x2c||frames>=64||!delay)return false;
+    const w=word(pos+4),h=word(pos+6),local=colors(bytes[pos+8]);
+    if(!w||!h||word(pos)+w>600||word(pos+2)+h>550||
+       (bytes[pos+8]&0x18)||transparent>=(local||globalColors))return false;
+    pos+=9+3*local;
+    if(!frame(w*h,local||globalColors))return false;
+    frames++;
+    delay=null;
+  }
+  return false;
+}
+
+async function setRadarNexradOnly(){
+  const current=document.getElementById("radar");
+  if(!current)return;
+  radarLoad?.abort();
+  const load=radarLoad=new AbortController();
+  const timeout=setTimeout(()=>load.abort(),15000);
+  let url;
+  try{
+    const res=await fetch(NEXRAD_URL+"?t="+Date.now(),{signal:load.signal,cache:"no-store"});
+    if(!res.ok||Number(res.headers.get("Content-Length"))>NEXRAD_LIMIT)throw new Error("Radar unavailable");
+    // Last-Modified orders deliveries when present. It is never the scan time.
+    const modified=Date.parse(res.headers.get("Last-Modified"))||0;
+    if(modified&&modified<radarDelivery)return;
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    if(load.signal.aborted)return;
+    if(bytes.length===radarBytes?.length&&bytes.every((v,i)=>v===radarBytes[i]))return;
+    if(!validNexradLoop(bytes))throw new Error("Invalid radar loop");
+    const candidate=new Image();
+    url=URL.createObjectURL(new Blob([bytes],{type:"image/gif"}));
+    candidate.src=url;
+    await candidate.decode();
+    if(load.signal.aborted||candidate.naturalWidth!==600||candidate.naturalHeight!==550)return;
+    candidate.id="radar";
+    candidate.className=current.className;
+    candidate.alt="NWS NEXRAD";
+    current.replaceWith(candidate);
+    radarBytes=bytes;
+    radarDelivery=modified||radarDelivery;
+    url=null;
+    if(current.src.startsWith("blob:"))URL.revokeObjectURL(current.src);
+  }catch(error){
+    if(!load.signal.aborted)console.warn("KMEM radar refresh failed",error);
+  }finally{
+    clearTimeout(timeout);
+    if(url)URL.revokeObjectURL(url);
+    if(radarLoad===load)radarLoad=null;
+  }
 }
 
 async function refreshActiveData(){

@@ -15,7 +15,7 @@ ORIGINS = {
     for suffix in ("", ".git")
 }
 WEATHER_SUITES = (
-    "test_board_release",
+    "test_board_release", "test_radar_gif",
     "test_atis_history", "test_atis_operations", "test_atis_runway_fallback", "test_metar_selection",
     "test_taf_current", "test_taf_alert_continuity",
     "test_wx_alert_horizon", "test_wx_alert_timing", "test_wx_current_priority", "test_wx_summary",
