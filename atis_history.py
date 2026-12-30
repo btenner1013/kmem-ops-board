@@ -9,6 +9,7 @@ semantics without importing the updater here.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,8 +23,15 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 SCHEMA_VERSION = 1
 DEFAULT_STATION = "KMEM"
-DEFAULT_RETENTION_HOURS = 96
+DEFAULT_RETENTION_HOURS = 30 * 24
 FUTURE_TOLERANCE = timedelta(minutes=10)
+
+# Public ATIS broadcasts only. The optional, one-time migration is part of
+# normal generation in the publisher's scratch clone. It never invokes Git.
+BACKFILL_PATH = Path("_history/kmem-atis-20261230.json")
+BACKFILL_COMMIT = "84e108f548843c3824880383f5d6405ec29c536f"
+BACKFILL_AS_OF = datetime(2026, 12, 30, 12, 56, 55, tzinfo=timezone.utc)
+BACKFILL_DIGEST = "25f6964a6265c512c4e6840c2d07c0d46811129e0deeff74513d9fcf8d62b154"
 
 
 @dataclass(frozen=True)
@@ -320,6 +328,8 @@ def _empty_archive(station: str, retention_hours: int) -> dict[str, Any]:
         "station": station,
         "retentionHours": retention_hours,
         "archiveStartedZ": "",
+        "coverageStartZ": "",
+        "coverageEndZ": "",
         "records": [],
     }
 
@@ -433,8 +443,13 @@ def merge_atis_history(
         "station": normalized_station,
         "retentionHours": retention_hours,
         "archiveStartedZ": _zulu(archive_start) if archive_start else "",
+        # Actual retained observations, independent of when collection began.
+        "coverageStartZ": sorted_records[-1]["observedZ"] if sorted_records else "",
+        "coverageEndZ": sorted_records[0]["observedZ"] if sorted_records else "",
         "records": sorted_records,
     }
+    if normalized_station == DEFAULT_STATION and existing.get("backfillCommit") == BACKFILL_COMMIT:
+        archive["backfillCommit"] = BACKFILL_COMMIT
     changed = dict(existing) != archive if archive_is_mapping else bool(sorted_records)
     return ArchiveMergeResult(
         archive=archive,
@@ -489,6 +504,38 @@ def _atomic_write_json(path: Path, value: Mapping[str, Any]) -> None:
             pass
 
 
+def _with_backfill(
+    path: Path, existing: dict[str, Any], now: Optional[datetime],
+    station: str, retention_hours: int,
+) -> tuple[dict[str, Any], str]:
+    """Import reviewed archive records once, never as current live reports."""
+    if (path.name != "atis_history.json" or station != DEFAULT_STATION
+            or retention_hours != DEFAULT_RETENTION_HOURS or now is None
+            or not BACKFILL_AS_OF <= now < BACKFILL_AS_OF + timedelta(hours=retention_hours)
+            or existing.get("backfillCommit") == BACKFILL_COMMIT
+            or not isinstance(existing.get("records", []), list)):
+        return existing, ""
+    try:
+        with (path.parent / BACKFILL_PATH).open(encoding="utf-8") as stream:
+            # Universal newline translation protects against Windows Git CRLF.
+            text = stream.read(2_000_000)
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != BACKFILL_DIGEST:
+            raise ValueError("unexpected seed contents")
+        seed = json.loads(text)
+        if (seed["station"] != station or seed["sourceCommit"] != BACKFILL_COMMIT
+                or seed["asOfZ"] != _zulu(BACKFILL_AS_OF)):
+            raise ValueError("unexpected seed metadata")
+        return {
+            **existing,
+            "records": existing.get("records", []) + seed["records"],
+            "backfillCommit": BACKFILL_COMMIT,
+        }, ""
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        # A seed error must not block archiving today's reports. The following
+        # normal cycle will retry because no marker was written.
+        return existing, f"ATIS backfill skipped: {error}"
+
+
 def maintain_atis_history(
     path: os.PathLike[str] | str,
     live_candidates: Iterable[Mapping[str, Any]],
@@ -520,8 +567,11 @@ def maintain_atis_history(
             )
 
     try:
+        inputs, seed_warning = _with_backfill(
+            archive_path, existing, now, station, retention_hours
+        )
         merged = merge_atis_history(
-            existing,
+            inputs,
             live_candidates,
             now_z=now,
             validator=validator,
@@ -537,8 +587,13 @@ def maintain_atis_history(
             error=f"ATIS history merge failed safely: {error}",
         )
 
-    warning = "; ".join(part for part in (load_warning, merged.warning) if part)
-    if not merged.changed:
+    warning = "; ".join(part for part in (load_warning, seed_warning, merged.warning) if part)
+    if inputs is not existing and merged.warning:
+        # Validation rejected archived records. Do not certify a partial import.
+        merged.archive.pop("backfillCommit", None)
+    # The marker and the deduplicated history are one atomic artifact. Recheck
+    # against the actual file, not the intermediate seed-augmented input.
+    if merged.archive == existing:
         return ArchiveUpdateResult(
             success=True,
             changed=False,

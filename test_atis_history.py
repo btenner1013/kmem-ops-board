@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import atis_history as history
+from backfill_atis_history import public_record
 
 
 UTC = timezone.utc
@@ -65,7 +66,7 @@ class AtisHistoryMergeTests(unittest.TestCase):
         self.assertEqual(result.rejected, 0)
         self.assertEqual(result.archive["schemaVersion"], 1)
         self.assertEqual(result.archive["station"], "KMEM")
-        self.assertEqual(result.archive["retentionHours"], 96)
+        self.assertEqual(result.archive["retentionHours"], 720)
         self.assertEqual(result.archive["archiveStartedZ"], "2026-08-28T00:00:00Z")
         self.assertEqual(
             result.archive["records"][0],
@@ -281,20 +282,20 @@ class AtisHistoryMergeTests(unittest.TestCase):
         self.assertEqual(result.rejected, 3)
         self.assertEqual(result.archive["records"], [])
 
-    def test_records_older_than_96_hours_are_pruned_and_boundary_is_inclusive(self):
-        cutoff = NOW - timedelta(hours=96)
+    def test_records_older_than_30_days_are_pruned_and_boundary_is_inclusive(self):
+        cutoff = NOW - timedelta(days=30)
         candidates = [
             live_candidate(
                 letter="B",
                 observed=(cutoff - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 raw=report("B", (cutoff - timedelta(seconds=1)).strftime("%H%M")),
-                first_seen="2026-08-24T00:19:59Z",
+                first_seen="2026-07-29T00:19:59Z",
             ),
             live_candidate(
                 letter="C",
                 observed=cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 raw=report("C", cutoff.strftime("%H%M")),
-                first_seen="2026-08-24T00:20:00Z",
+                first_seen="2026-07-29T00:20:00Z",
             ),
         ]
         result = history.merge_atis_history(
@@ -305,7 +306,7 @@ class AtisHistoryMergeTests(unittest.TestCase):
         self.assertEqual([item["letter"] for item in result.archive["records"]], ["C"])
 
     def test_pruned_live_candidate_does_not_claim_an_archive_start(self):
-        old_observed = NOW - timedelta(hours=96, seconds=1)
+        old_observed = NOW - timedelta(days=30, seconds=1)
         old = live_candidate(
             letter="B",
             observed=old_observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -451,6 +452,123 @@ class AtisHistoryFileTests(unittest.TestCase):
 
         self.assertTrue(first.success and second.success)
         self.assertEqual(second.archive["archiveStartedZ"], "2026-08-28T00:00:00Z")
+
+
+class KmemThirtyDayHistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "atis_history.json"
+        self.seed = self.path.parent / history.BACKFILL_PATH
+        self.seed.parent.mkdir()
+        self.payload = (Path(__file__).parent / history.BACKFILL_PATH).read_text(encoding="utf-8")
+        self.seed.write_text(self.payload, encoding="utf-8", newline="\r\n")
+        self.now = history.BACKFILL_AS_OF
+
+    def test_producer_uses_thirty_days_in_both_roles(self):
+        import update_weather_local as updater
+
+        self.assertEqual(updater.ATIS_HISTORY_RETENTION_HOURS, 720)
+        with mock.patch.object(updater, "ATIS_HISTORY_PATH", str(self.path)), \
+                mock.patch("builtins.print"):
+            updater.maintain_atis_history_safely([], self.now)
+        stored = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["retentionHours"], 720)
+        self.assertEqual(stored["backfillCommit"], history.BACKFILL_COMMIT)
+        self.assertEqual(len(stored["records"]), 1026)
+        self.assertEqual(stored["coverageStartZ"], "2026-11-30T13:54:00Z")
+        self.assertEqual(stored["coverageEndZ"], "2026-12-30T12:54:00Z")
+        self.assertLess(self.path.stat().st_size, 1_000_000)
+
+    def test_seed_retains_distinct_revisions_and_original_provider_timestamps(self):
+        records = json.loads(self.payload)["records"]
+        self.assertEqual(len({r["observedZ"] for r in records}), 860)
+        self.assertEqual(len({(r["observedZ"], r["letter"]) for r in records}), 1021)
+        self.assertEqual(len({(r["observedZ"], r["raw"]) for r in records}), 1026)
+        hotel = next(r for r in records if r["observedZ"] == "2026-12-30T10:54:00Z"
+                     and r["letter"] == "H")
+        self.assertEqual(hotel["firstSeenZ"], "2026-12-30T11:45:47Z")
+        self.assertEqual({r["letter"] for r in records if r["observedZ"] == hotel["observedZ"]},
+                         {"G", "H"})
+        for record in records:
+            self.assertEqual(public_record(record), record)
+
+    def test_offline_extractor_strips_unrelated_fields_and_rejects_nonbroadcast_data(self):
+        row = json.loads(self.payload)["records"][0]
+        self.assertEqual(public_record({**row, "unrelated": "test"}), row)
+        for overrides in ({"station": "KJFK"}, {"sources": ["OTHER"]},
+                          {"raw": row["raw"].replace("ATIS INFO", "ATIS INFO <html>")},
+                          {"raw": row["raw"].replace("ADVS", "PHONE 555-555-0100 ADVS")}):
+            with self.assertRaises(ValueError):
+                public_record({**row, **overrides})
+
+    def test_seed_import_is_atomic_and_a_host_switch_does_not_reimport_it(self):
+        recent = json.loads(self.payload)["records"][:121]
+        original = {"station": "KMEM", "schemaVersion": 1, "retentionHours": 96,
+                    "archiveStartedZ": "2026-08-27T23:05:00Z", "records": recent}
+        self.path.write_text(json.dumps(original), encoding="utf-8")
+        fresh = live_candidate(letter="L", observed="2026-12-30T13:01:00Z",
+                               first_seen="2026-12-30T13:02:00Z")
+        at = self.now + timedelta(minutes=10)
+        with mock.patch.object(history, "_atomic_write_json", side_effect=OSError("test failure")):
+            failed = history.maintain_atis_history(self.path, [fresh], now_z=at)
+        self.assertFalse(failed.success)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")), original)
+        retry = history.maintain_atis_history(self.path, [fresh], now_z=at)
+        self.assertTrue(retry.success and retry.changed)
+        self.assertEqual(len(retry.archive["records"]), 1027)
+        self.assertEqual(retry.archive["archiveStartedZ"], original["archiveStartedZ"])
+        self.assertEqual(retry.archive["coverageEndZ"], fresh["observedZ"])
+        self.assertEqual(retry.archive["backfillCommit"], history.BACKFILL_COMMIT)
+        # The next host starts from the published file. It needs no local state.
+        other = self.path.parent / "other"
+        other.mkdir()
+        copy = other / self.path.name
+        copy.write_bytes(self.path.read_bytes())
+        again = history.maintain_atis_history(copy, [fresh], now_z=at + timedelta(minutes=10))
+        self.assertTrue(again.success)
+        self.assertFalse(again.changed)
+        self.assertEqual(again.warning, "")
+        self.assertEqual(copy.read_bytes(), self.path.read_bytes())
+
+    def test_invalid_seed_cannot_block_live_history_or_set_an_import_marker(self):
+        self.seed.write_text('{"records":[]}', encoding="utf-8")
+        fresh = live_candidate(letter="K", observed="2026-12-30T12:54:00Z",
+                               first_seen="2026-12-30T12:55:48Z")
+        result = history.maintain_atis_history(self.path, [fresh], now_z=self.now)
+        self.assertTrue(result.success)
+        self.assertEqual(len(result.archive["records"]), 1)
+        self.assertIn("backfill skipped", result.warning)
+        self.assertNotIn("backfillCommit", result.archive)
+        self.seed.write_text(self.payload, encoding="utf-8")
+        retry = history.maintain_atis_history(self.path, [], now_z=self.now)
+        # The fixture has the same letter/time but different text, so both stay.
+        self.assertEqual(len(retry.archive["records"]), 1027)
+
+    def test_rolling_window_uses_elapsed_utc_and_first_seen_cannot_refresh_an_observation(self):
+        for start in ("2026-12-20T23:54:00Z", "2028-02-29T23:54:00Z",
+                      "2026-02-25T23:54:00Z", "2026-10-20T23:54:00Z"):
+            at = datetime.fromisoformat(start.replace("Z", "+00:00")) + timedelta(days=30)
+            candidate = live_candidate(observed=start, first_seen=history._zulu(at))
+            retained = history.merge_atis_history({}, [candidate], now_z=at).archive
+            self.assertEqual(retained["coverageStartZ"], start)
+            expired = history.merge_atis_history(retained, [candidate], now_z=at + timedelta(seconds=1))
+            self.assertEqual(expired.archive["records"], [])
+            self.assertEqual(expired.archive["coverageStartZ"], "")
+            self.assertEqual(expired.archive["coverageEndZ"], "")
+
+    def test_late_install_prunes_seed_and_never_supplies_foreign_station_history(self):
+        tomorrow = self.now + timedelta(days=1)
+        delayed = history.maintain_atis_history(self.path, [], now_z=tomorrow)
+        self.assertTrue(0 < len(delayed.archive["records"]) < 1026)
+        self.assertGreaterEqual(history._as_utc(delayed.archive["coverageStartZ"]),
+                                tomorrow - timedelta(days=30))
+        self.path.unlink()
+        foreign = history.maintain_atis_history(self.path, [], now_z=self.now, station="KJFK")
+        self.assertFalse(foreign.changed)
+        expired = history.maintain_atis_history(self.path, [], now_z=self.now + timedelta(days=30))
+        self.assertFalse(expired.changed)
+        self.assertFalse(self.path.exists())
 
 
 if __name__ == "__main__":

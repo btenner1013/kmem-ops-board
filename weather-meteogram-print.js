@@ -171,6 +171,12 @@ export function meteogramCustomRange({
 }
 
 export function meteogramPrintCoverage(model = {}) {
+  if (model.historyWindow && model.observations?.length) {
+    // The loaded search is half-open. Keep missing edge days on the page
+    // plan, and report actual first/last observations separately below.
+    const { startMs, endMs, displayEndMs = endMs } = model.historyWindow;
+    return { available: true, startZ: iso(startMs), endZ: iso(displayEndMs) };
+  }
   const times = [];
   for (const item of model.timeline || []) {
     const timestamp = finiteTimestamp(item?.validZ || item?.observedZ);
@@ -310,28 +316,29 @@ export function paginateMeteogramPrintRange(range = {}, { maximumHours = PRINT_P
 // Sparse hourly forecasts retain the existing twelve-hour pages.
 export function paginateMeteogramPrintModel(model, range, maximumColumns = 14) {
   const limit = Math.max(2, Math.floor(Number(maximumColumns) || 14));
-  const split = (page) => {
+  const samples = [...(model.observations || []), ...(model.forecasts || [])].map(item => ({
+    time: timelineTimestamp(item),
+    wind: [...(item.conditional || []), ...(item.becoming || [])].some(entry => entry.conditions?.windSpeedKt != null),
+  })).filter(sample => sample.time !== null);
+  const split = (page, compact = false) => {
     const start = finiteTimestamp(page.startZ), end = finiteTimestamp(page.endZ);
-    const times = [...new Set([...(model.observations || []), ...(model.forecasts || [])]
-      .map(timelineTimestamp).filter(time => time !== null && time >= start
-        && (time < end || (page.includeEnd && time === end))))].sort((a, b) => a - b);
-    const hasConditionalWind = [...(model.observations || []), ...(model.forecasts || [])].some(item => {
-      const time = timelineTimestamp(item);
-      return time !== null && time >= start && time <= end
-        && [...(item.conditional || []), ...(item.becoming || [])].some(entry => entry.conditions?.windSpeedKt != null);
-    });
+    const times = [...new Set(samples.filter(({ time }) => time >= start
+      && (time < end || (page.includeEnd && time === end))).map(({ time }) => time))].sort((a, b) => a - b);
+    const hasConditionalWind = samples.some(({ time, wind }) => wind && time >= start && time <= end);
     // Conditional wind qualifiers need more horizontal room than ordinary columns.
     const pageLimit = hasConditionalWind ? Math.min(limit, 8) : limit;
-    if (times.length <= pageLimit) return [page];
+    if (times.length <= pageLimit || compact) return [page];
     const middle = Math.floor(times.length / 2);
     const boundary = Math.floor((times[middle - 1] + times[middle]) / 2);
     if (boundary <= start || boundary >= end) return [page];
+    // At most two pages per 12 hours in a history search. Very dense
+    // observations keep their timestamps and use the chart's cluster labels.
     return [
-      ...split({ ...page, endZ: iso(boundary), durationHours: (boundary - start) / HOUR_MS, includeEnd: false }),
-      ...split({ ...page, startZ: iso(boundary), durationHours: (end - boundary) / HOUR_MS }),
+      ...split({ ...page, endZ: iso(boundary), durationHours: (boundary - start) / HOUR_MS, includeEnd: false }, Boolean(model.historyWindow)),
+      ...split({ ...page, startZ: iso(boundary), durationHours: (end - boundary) / HOUR_MS }, Boolean(model.historyWindow)),
     ];
   };
-  return paginateMeteogramPrintRange(range).flatMap(split);
+  return paginateMeteogramPrintRange(range).flatMap(page => split(page));
 }
 
 function timelineTimestamp(item) {
@@ -364,6 +371,7 @@ export function sliceMeteogramModelForPrint(model = {}, pageRange = {}) {
   const forecasts = (model.forecasts || []).filter(includes);
   const sliced = {
     ...model,
+    ...(model.observationReports ? { observationReports: model.observationReports.filter(includes) } : {}),
     observations,
     forecasts,
     timeline: [...observations, ...forecasts].sort((left, right) => timelineTimestamp(left) - timelineTimestamp(right)),
@@ -438,6 +446,7 @@ export function buildMeteogramPrintPlan({ model = {}, settings = {}, range, rang
   return {
     ok: true,
     station: model.station || "KMEM",
+    historical: Boolean(model.historyWindow),
     settings: normalizedSettings,
     range,
     rangeLabel,
@@ -445,7 +454,11 @@ export function buildMeteogramPrintPlan({ model = {}, settings = {}, range, rang
     hasGfsPressure: selectedHasGfsPressure,
     hasMetarTrend: selectedModel.observations.some(observation => observation.trendRaw),
     pages,
-    coverageText: range.singleObservation
+    coverageText: model.historyWindow
+      ? selectedModel.observations.length
+        ? `OBSERVATIONS ${endpointText(selectedModel.observations[0].observedZ, normalizedSettings, model.station)} – ${endpointText(selectedModel.observations.at(-1).observedZ, normalizedSettings, model.station)} · ${selectedModel.observedSources.join(" + ")} · GAPS OVER 2.5 HR DISCONNECTED`
+        : "NO OBSERVATIONS RECEIVED IN THE SELECTED INTERVAL"
+      : range.singleObservation
       ? `ONE EXACT OBSERVATION AVAILABLE AT ${endpointText(range.coverage.startZ, normalizedSettings, model.station)} · SURROUNDING PRINT SPACE CONTAINS NO IMPLIED DATA`
       : range.clipped
       ? `AVAILABLE COVERAGE ${endpointText(range.startZ, normalizedSettings, model.station)} – ${endpointText(range.endZ, normalizedSettings, model.station)} · REQUEST CLIPPED; NO DATA FABRICATED`
@@ -461,7 +474,7 @@ export function buildMeteogramPrintPagesMarkup(plan = {}) {
       <div><h1>${escapeMarkup(plan.station)} AVIATION METEOGRAM</h1><p>${escapeMarkup(page.intervalLabel)}</p></div>
       <div class="aviation-meteogram-print-page-meta"><strong>${escapeMarkup(units)}</strong><span>PAGE ${page.pageNumber} OF ${page.pageCount}</span><span>FOR REFERENCE ONLY</span></div>
     </header>
-    <div class="aviation-meteogram-print-page-context"><span>${escapeMarkup(plan.rangeLabel)}</span><span>OBSERVED — SOLID/STRONG · FORECAST — SHADED/REDUCED · SUSTAINED SOLID · GUST DASHED</span></div>
+    <div class="aviation-meteogram-print-page-context"><span>${escapeMarkup(plan.rangeLabel)}</span><span>${plan.historical ? "OBSERVATIONS ONLY" : "OBSERVED — SOLID/STRONG · FORECAST — SHADED/REDUCED"} · SUSTAINED SOLID · GUST DASHED</span></div>
     <p class="aviation-meteogram-print-coverage">${escapeMarkup(plan.coverageText)}${plan.hasMetarTrend ? " · METAR TREND FORECASTS EXCLUDED FROM OBSERVATIONS" : ""}</p>
     ${plan.hasGfsPressure ? '<p class="aviation-meteogram-print-pressure-source">PRESSURE FORECAST · NOAA GFS / HRRR MEAN SEA-LEVEL PRESSURE (MSLP) VIA <a href="https://open-meteo.com/">OPEN-METEO.COM</a> · NOT AN ALTIMETER SETTING</p>' : ""}
     <p class="aviation-meteogram-print-interval-note">VISIBILITY CONVERSIONS ROUNDED; REPORTED LIMITS RETAINED. † PRECIP/SNOW AMOUNT IS THE FULL UNSPLIT SOURCE-INTERVAL TOTAL; A BAR CONTINUED ACROSS A PAGE EDGE IS NOT A SECOND TOTAL.</p>
@@ -487,7 +500,7 @@ export function meteogramPrintDefaultValues(printState = {}) {
   const coverage = meteogramPrintCoverage(printState.model || {});
   const settings = printState.settings || { timeMode: "Z" };
   const timeZone = printState.model?.timeZone || "America/Chicago";
-  const anchor = printState.model?.dividerZ || coverage.endZ;
+  const anchor = printState.model?.historyWindow ? printState.model.endZ : printState.model?.dividerZ || coverage.endZ;
   const calendar = inputPartsForInstant(anchor, settings.timeMode, timeZone);
   const start = inputPartsForInstant(coverage.startZ, settings.timeMode, timeZone);
   const end = inputPartsForInstant(coverage.endZ, settings.timeMode, timeZone);

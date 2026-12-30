@@ -158,6 +158,7 @@ test("all requested time ranges map to the intended UTC windows", () => {
       "Past 24 hours",
       "Past 48 hours",
       "Past 96 hours",
+      "Today", "Yesterday", "Past 7 days", "Past 14 days", "Past 30 days", "Choose date", "Custom range",
     ],
   );
   assert.equal(rangeHours("recent"), null);
@@ -573,7 +574,7 @@ test("KMEM historical ATIS is newest-first and discloses the truthful partial ar
     "2026-08-27T10:30:00.000Z",
     "2026-08-27T10:30:00.000Z",
   ]);
-  assert.match(response.detail, /LOCAL D-ATIS ARCHIVE — AVAILABLE SINCE 26 AUG 2026 09:05Z/);
+  assert.match(response.detail, /LOCAL D-ATIS ARCHIVE — AVAILABLE SINCE 27 AUG 2026 10:30Z/);
   assert.equal(calls.length, 1);
   assert.match(calls[0], /atis_history\.json\?lookup=/);
 });
@@ -587,10 +588,9 @@ test("empty partial KMEM archive windows do not imply there were no earlier broa
     baseUrl: "https://example.test/board/",
     fetchImpl: async () => jsonResponse(atisHistory),
   });
-  assert.equal(response.state, "empty");
-  assert.equal(response.headline, "NO REPORTS FOUND");
-  assert.match(response.detail, /Only reports genuinely observed after that time can appear/);
-  assert.match(response.detail, /does not imply that no earlier broadcasts existed/);
+  assert.equal(response.state, "unavailable");
+  assert.equal(response.headline, "HISTORY UNAVAILABLE");
+  assert.match(response.detail, /No coverage confirmed/);
 });
 
 test("missing or malformed KMEM history remains truthfully unavailable", async () => {

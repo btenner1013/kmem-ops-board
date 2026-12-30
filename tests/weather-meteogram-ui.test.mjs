@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { lookupAviationWeather } from "../aviation-weather-lookup-core.js";
+import { lookupAviationWeather, HISTORY_RANGES, resolveStationTimeZone } from "../aviation-weather-lookup-core.js";
 import { fetchGfsMeteogramPressureForecast } from "../aviation-weather-lookup.js";
 import { buildMeteogramModel, meteogramLookupRequest } from "../weather-meteogram-core.js";
 import { meteogramSolarEvents, meteogramSolarPhase } from "../weather-meteogram-solar.js";
@@ -312,7 +312,7 @@ async function loadLookupController({ doc, lookupAviationWeather: lookup, render
   const dependencyKey = `__meteogramControllerDeps${controllerModuleSequence++}`;
   globalThis[dependencyKey] = {
     core: {
-      LOOKUP_RANGES: ["recent", "24"],
+      LOOKUP_RANGES: ["recent", "24"], HISTORY_RANGES, resolveStationTimeZone,
       decodeMetarReport: () => null,
       decodeTafReport: () => null,
       formatStationLocalTime: () => "LOCAL TIME UNAVAILABLE",
@@ -344,9 +344,10 @@ async function loadLookupController({ doc, lookupAviationWeather: lookup, render
   };
 
   let source = lookupJs
+    .replace('"./aviation-weather-history.js"', JSON.stringify(new URL("../aviation-weather-history.js",import.meta.url).href))
     .replace(
       /import \{[\s\S]*?\} from "\.\/aviation-weather-lookup-core\.js";/,
-      `const { LOOKUP_RANGES, decodeMetarReport, decodeTafReport, formatStationLocalTime, isValidIcao, lookupAviationWeather, normalizeIcao } = globalThis["${dependencyKey}"].core;`,
+      `const { LOOKUP_RANGES, HISTORY_RANGES, resolveStationTimeZone, decodeMetarReport, decodeTafReport, formatStationLocalTime, isValidIcao, lookupAviationWeather, normalizeIcao } = globalThis["${dependencyKey}"].core;`,
     )
     .replace(
       /import \{ meteogramLookupRequest, parseNwsGridForecast \} from "\.\/weather-meteogram-core\.js";/,
@@ -1991,7 +1992,8 @@ test("dynamic row-label measurement redraws for responsive and font lifecycle wi
   assert.match(meteogramJs, /getBBox\?\.\(\)\.width/);
   assert.match(meteogramJs, /Math\.max\(\.\.\.widths\)/);
   assert.match(meteogramJs, /meteogramRowLabelLayout\(displaySettings, availableWidth,[\s\S]*measureText: labelMeasurer\.measureText/);
-  assert.match(meteogramJs, /buildMeteogramSvgMarkup\(model, settings, \{[\s\S]*viewportWidth,[\s\S]*labelLayout,[\s\S]*pixelsPerHour: dimensions\.pixelsPerHour,[\s\S]*\}\)/);
+  assert.match(meteogramJs, /const plotted = historySlice\?\.model \|\| model;/);
+  assert.match(meteogramJs, /buildMeteogramSvgMarkup\(plotted, settings, \{[\s\S]*viewportWidth,[\s\S]*labelLayout,[\s\S]*pixelsPerHour: dimensions\.pixelsPerHour,[\s\S]*\}\)/);
   assert.match(meteogramJs, /buildMeteogramStickyLabelsMarkup\(displaySettings, dimensions, model\.forecasts\.length > 0, labelLayout, windSpeedGeometry, cloudScale, forecastSources\.hasGfsPressure\)/);
   assert.match(meteogramJs, /new ResizeObserverCtor\(scheduleDraw\)/);
   assert.match(meteogramJs, /addEventListener\?\.\("orientationchange", scheduleDraw\)/);

@@ -308,7 +308,7 @@ test("NWS supplement propagates aborts at the fetch boundary for controller-leve
 test("meteogram controller isolates and replaces the optional NWS supplement without changing other products", () => {
   assert.match(
     lookupJs,
-    /const supplementalForecastPromise = product === "METEOGRAM" && station === "KMEM"[\s\S]*fetchNwsMeteogramSupplement\([\s\S]*?\)\.catch\(\(\) => null\)[\s\S]*: Promise\.resolve\(null\)/,
+    /const liveMeteogram = product === "METEOGRAM" && !history[\s\S]*const supplementalForecastPromise = liveMeteogram && station === "KMEM"[\s\S]*fetchNwsMeteogramSupplement\([\s\S]*?\)\.catch\(\(\) => null\)[\s\S]*: Promise\.resolve\(null\)/,
   );
   assert.match(lookupJs, /Promise\.all\(\[[\s\S]*responsePromise,[\s\S]*tafResponsePromise,[\s\S]*supplementalForecastPromise/);
   assert.match(lookupJs, /renderAviationMeteogram\([\s\S]*tafReports:[\s\S]*supplementalForecast,/);
@@ -441,6 +441,8 @@ test("the product and range selectors contain every requested choice", () => {
     ["24", "Past 24 hours"],
     ["48", "Past 48 hours"],
     ["96", "Past 96 hours"],
+    ["today","Today"], ["yesterday","Yesterday"], ["168","Past 7 days"],
+    ["336","Past 14 days"], ["720","Past 30 days"], ["date","Choose date"], ["custom","Custom range"],
   ]) {
     assert.match(indexHtml, new RegExp(`<option value="${value}"(?: selected)?>${label}</option>`));
   }

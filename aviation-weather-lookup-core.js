@@ -1,3 +1,4 @@
+export const HISTORY_RANGES = new Set(["today","yesterday","168","336","720","date","custom"]);
 export const LOOKUP_RANGES = Object.freeze([
   { value: "recent", label: "Most recent", hours: null },
   { value: "1", label: "Past 1 hour", hours: 1 },
@@ -8,6 +9,13 @@ export const LOOKUP_RANGES = Object.freeze([
   { value: "24", label: "Past 24 hours", hours: 24 },
   { value: "48", label: "Past 48 hours", hours: 48 },
   { value: "96", label: "Past 96 hours", hours: 96 },
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "168", label: "Past 7 days", hours: 168 },
+  { value: "336", label: "Past 14 days", hours: 336 },
+  { value: "720", label: "Past 30 days", hours: 720 },
+  { value: "date", label: "Choose date" },
+  { value: "custom", label: "Custom range" },
 ]);
 
 const IEM_METAR_URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py";
@@ -1239,6 +1247,7 @@ export function parseAtisHistoryPayload(payload, requestedStation) {
       variant: normalizedArchiveVariant(record?.variant, header.variant),
       raw,
       source: "KMEM local D-ATIS archive",
+      sources: Array.isArray(record.sources) ? record.sources.filter(s=>typeof s==="string") : [],
     });
   }
 
@@ -1268,7 +1277,7 @@ function iemStationIdentifier(icao) {
 
 export function buildIemMetarUrl(station, hours, now = new Date()) {
   const nowDate = asDate(now);
-  const lookbackHours = Math.max(1, Math.min(96, Number(hours) || 6));
+  const lookbackHours = Math.max(1, Math.min(720, Number(hours) || 6));
   const start = new Date(nowDate.getTime() - (lookbackHours * 60 * 60 * 1000));
   const end = new Date(nowDate.getTime() + 60 * 1000);
   const url = new URL(IEM_METAR_URL);
@@ -1648,6 +1657,7 @@ export async function lookupAviationWeather({
   station: stationValue = "KMEM",
   product: productValue = "ATIS",
   range: rangeValue = "recent",
+  selection = {},
   now = new Date(),
   fetchImpl = fetch,
   currentTafProvider = null,
@@ -1663,6 +1673,15 @@ export async function lookupAviationWeather({
   const nowDate = asDate(now);
 
   if (!isValidIcao(station)) return result("invalid", "INVALID ICAO", "Enter a four-letter ICAO identifier.");
+  if (nowDate && HISTORY_RANGES.has(String(rangeValue)) && ["ATIS","METAR","TAF"].includes(product)) {
+    try {
+      const { lookupHistory } = await import("./aviation-weather-history.js");
+      return await lookupHistory({station, product, selection, now:nowDate, fetchImpl, baseUrl, signal}, String(rangeValue));
+    } catch (error) {
+      const detail = signal?.aborted ? "Archive request timed out or was cancelled." : error.message;
+      return result(error instanceof RangeError ? "invalid" : "error", error instanceof RangeError ? "INVALID RANGE" : "HISTORY UNAVAILABLE", detail);
+    }
+  }
   if (!nowDate || hours === undefined || !["ATIS", "METAR", "TAF"].includes(product)) {
     return result("error", "SOURCE UNAVAILABLE", "The lookup request is not valid.");
   }
@@ -1696,13 +1715,14 @@ export async function lookupAviationWeather({
           );
         }
         const reports = filterAndSortReports(archive.reports, hours, nowDate);
-        const availability = archiveAvailabilityDetail(archive.archiveStartedZ);
+        const first = archive.reports.map(r=>r.timestamp).filter(t=>Date.parse(t)<=+nowDate).sort()[0];
+        const availability = archiveAvailabilityDetail(first);
         return reports.length
           ? result("success", "", availability, reports)
           : result(
-            "empty",
-            "NO REPORTS FOUND",
-            `${availability}. Only reports genuinely observed after that time can appear; this does not imply that no earlier broadcasts existed.`,
+            "unavailable",
+            "HISTORY UNAVAILABLE",
+            `${availability}. No coverage confirmed for this interval.`,
           );
       }
       const response = await fetchKmemAtis({ station, now: nowDate, fetchImpl, baseUrl, signal });

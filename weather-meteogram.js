@@ -185,6 +185,7 @@ export function meteogramForecastSourceState(model = {}) {
 }
 
 export function meteogramSubtitleText(model = {}) {
+  if (model.historyWindow) return "OBSERVED WEATHER TIMELINE · METAR / SPECI";
   const forecastSources = meteogramForecastSourceState(model);
   const pressureSuffix = forecastSources.hasGfsPressure ? " + NOAA GFS / HRRR MSLP GUIDANCE" : "";
   if (Array.isArray(model.forecasts) && model.forecasts.length) {
@@ -772,14 +773,14 @@ export function buildMeteogramStickyTimeRulerMarkup(model = {}, settings = {}, d
   if (!dimensions || !timeline.length) return "";
   const normalizedSettings = normalizedMeteogramSettings(settings, model);
   const densityLayout = meteogramDensityLayout(timeline, dimensions.xPositions, dimensions.cellBounds);
-  const labelMask = meteogramTimeLabelMask(timeline, dimensions.xPositions, densityLayout);
+  const labelMask = meteogramTimeLabelMask(timeline, dimensions.xPositions, densityLayout, model.historyWindow ? 70 : undefined);
   let previousDate = "";
   const ticks = timeline.map((observation, index) => {
     const time = formatMeteogramTime(timelineTime(observation), {
       mode: normalizedSettings.timeMode,
       station: model.station,
     });
-    const dateChanged = labelMask[index] && (!previousDate || previousDate !== time.date);
+    const dateChanged = labelMask[index] && (model.historyWindow || !previousDate || previousDate !== time.date);
     if (labelMask[index]) previousDate = time.date;
     const x = dimensions.xPositions[index];
     const cluster = densityLayout.clusterByIndex[index];
@@ -808,7 +809,7 @@ export function buildMeteogramStickyTimeRulerMarkup(model = {}, settings = {}, d
     <div class="aviation-meteogram-sticky-time-viewport">
       <div class="aviation-meteogram-sticky-time-track" style="width:${dimensions.width}px">
         <svg xmlns="${SVG_NS}" width="${dimensions.width}" height="54" viewBox="0 0 ${dimensions.width} 54" data-plot-left="${dimensions.plotLeft}" aria-hidden="true">
-          <rect class="aviation-meteogram-sticky-time-background" width="${dimensions.width}" height="54"/>${clusterBands}${ticks}${solar}${now}
+          <rect class="aviation-meteogram-sticky-time-background" width="${dimensions.width}" height="54"/>${clusterBands}${ticks}${historyGapLabels(model, dimensions, normalizedSettings)}${solar}${now}
         </svg>
       </div>
     </div>
@@ -1203,9 +1204,9 @@ function multilineAttribute(value) {
 }
 
 export function buildMeteogramAccessibleTableMarkup(model, settings = {}) {
-  const timeline = Array.isArray(model?.timeline) && model.timeline.length
+  const timeline = model?.observationReports || (Array.isArray(model?.timeline) && model.timeline.length
     ? model.timeline
-    : Array.isArray(model?.observations) ? model.observations : [];
+    : Array.isArray(model?.observations) ? model.observations : []);
   if (!timeline.length) return "";
   const normalizedSettings = normalizedMeteogramSettings(settings, model);
   const precipitationIntervals = quantitativeIntervals(model, "PRECIP");
@@ -1254,6 +1255,7 @@ export function buildMeteogramAccessibleTableMarkup(model, settings = {}) {
       isForecast(observation) && forecastHasNws ? "Supplemental fields identify NWS grid provenance" : "",
       isForecast(observation) && !forecastHasTaf && forecastHasNws ? "No current TAF aviation fields are represented in this bucket" : "",
       !isForecast(observation) ? "Exact retained observation" : "",
+      model.historyWindow ? observation.raw : "",
     ].filter(Boolean).join(" · ");
     const displayedTime = normalizedSettings.timeMode === "Z"
       ? `${time.date} ${compactTimeText(time, "Z")}`
@@ -2853,6 +2855,63 @@ export function meteogramCloudColumnLabelMask(timeline, xPositions, minimumWidth
   return visible;
 }
 
+// Keep the same continuous time scale and native scrollbar for a month of
+// data. Only materialize the surrounding SVG columns. One extra sample on
+// each edge preserves connector breaks and the widths of irregular cells.
+export function meteogramHistorySlice(model, dimensions, left) {
+  if (!model.historyWindow || model.timeline.length <= 96) return null;
+  const { xPositions, cellBounds, viewportWidth, plotLeft, firstTime, lastTime } = dimensions;
+  const buffer = Math.max(viewportWidth, 600);
+  const low = left + plotLeft - buffer, high = left + viewportWidth + buffer;
+  let first = 0;
+  while (first + 1 < xPositions.length && xPositions[first + 1] < low) first++;
+  let last = first;
+  while (last + 1 < xPositions.length && xPositions[last] < high) last++;
+  const timeline = model.timeline.slice(first, last + 1);
+  const within = (interval) => {
+    const a = dimensions.xForTime(interval.validStartZ || interval.validEndZ);
+    const b = dimensions.xForTime(interval.validEndZ);
+    return a <= high && b >= low;
+  };
+  return {
+    left,
+    buffer,
+    model: {
+      ...model, timeline, observations: timeline,
+      observedPrecipitationIntervals: model.observedPrecipitationIntervals.filter(within),
+      observedSnowDepthIncreaseIntervals: model.observedSnowDepthIncreaseIntervals.filter(within),
+    },
+    dimensions: {
+      ...dimensions, xPositions: xPositions.slice(first, last + 1),
+      cellBounds: cellBounds.slice(first, last + 1),
+    },
+    timeBounds: { startZ: new Date(firstTime).toISOString(), endZ: new Date(lastTime).toISOString() },
+  };
+}
+
+function historyGapLabels(model, dimensions, settings) {
+  if (!model.historyWindow) return "";
+  const points = model.timeline;
+  const labels = [];
+  for (let i = 1; i < points.length; i++) {
+    const start = points[i - 1].observedZ, end = points[i].observedZ;
+    if (Date.parse(end) - Date.parse(start) <= MAX_CONNECTOR_GAP_MS) continue;
+    const x = dimensions.xPositions[i - 1];
+    const width = dimensions.xPositions[i] - x;
+    const count = Math.max(1, Math.floor(width / 220));
+    for (let j = 0; j < count; j++) {
+      const fraction = (j + .5) / count;
+      const time = formatMeteogramTime(Date.parse(start) + (Date.parse(end) - Date.parse(start)) * fraction,
+        { mode: settings.timeMode, station: model.station });
+      labels.push(`<g class="aviation-meteogram-time" data-history-gap="${escapeMarkup(start + "/" + end)}" transform="translate(${(x + width * fraction).toFixed(1)} 0)">
+        <text x="0" y="22">GAP</text>
+        <text class="aviation-meteogram-time-zone" x="0" y="39">${escapeMarkup(time.date + " " + time.zone)}</text>
+      </g>`);
+    }
+  }
+  return labels.join("");
+}
+
 export function buildMeteogramSvgMarkup(model, settings = {}, {
   viewportWidth = 1100,
   labelLayout: requestedLabelLayout = null,
@@ -2894,7 +2953,7 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
   const xAt = (index) => xPositions[index];
   const cellWidthAt = (index) => Math.max(0, cellBounds[index].right - cellBounds[index].left);
   const densityLayout = meteogramDensityLayout(timeline, xPositions, cellBounds);
-  const timeLabelMask = meteogramTimeLabelMask(timeline, xPositions, densityLayout);
+  const timeLabelMask = meteogramTimeLabelMask(timeline, xPositions, densityLayout, model.historyWindow ? 70 : undefined);
   const visualLabelMask = meteogramVisualLabelMask(timeline, xPositions);
   const weatherLabelMask = meteogramWeatherLabelMask(timeline, xPositions);
   const windLabelMask = meteogramSeriesLabelMask(timeline, xPositions, (observation) => (
@@ -2988,15 +3047,16 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
   let previousVisibleTime = null;
   const timeMarkup = timeline.map((observation, index) => {
     const time = formatMeteogramTime(timelineTime(observation), { mode: normalizedSettings.timeMode, station: model.station });
-    const showDate = !previousVisibleTime || previousVisibleTime.date !== time.date;
+    const showDate = model.historyWindow || !previousVisibleTime || previousVisibleTime.date !== time.date;
     const atDivider = hasForecast && index === observedCount;
+    const nearSolar = model.historyWindow && solarEvents.some(event => Math.abs(dimensions.xForTime(event.timestamp) - xAt(index)) < 56);
     if (timeLabelMask[index]) previousVisibleTime = time;
     const cluster = densityLayout.clusterByIndex[index];
     return `<g class="aviation-meteogram-time${isForecast(observation) ? " aviation-meteogram-time-forecast" : ""}${atDivider ? " aviation-meteogram-time-at-divider" : ""}${timeLabelMask[index] ? "" : " aviation-meteogram-label-suppressed"}" data-time-label-index="${index}" data-time-label-visible="${timeLabelMask[index]}" data-time-x="${xAt(index).toFixed(1)}" data-time-z="${escapeMarkup(timelineTime(observation))}"${cluster ? ` data-dense-cluster-id="${cluster.id}"` : ""} transform="translate(${xAt(index).toFixed(1)} 0)">
       <title>${escapeMarkup(`${compactTimeText(time, normalizedSettings.timeMode)} · exact ${String(observation?.reportType || "observation").toUpperCase()}`)}</title>
       ${timeLabelMask[index] ? `
-      <text x="0" y="${atDivider ? 34 : 22}">${escapeMarkup(compactTimeText(time, normalizedSettings.timeMode))}</text>
-      <text class="aviation-meteogram-time-zone" x="0" y="${atDivider ? 49 : 39}">${escapeMarkup(showDate ? `${time.date}${normalizedSettings.timeMode === "Z" ? " UTC" : ` ${time.zone}`}` : normalizedSettings.timeMode === "Z" ? "UTC" : time.zone)}</text>` : ""}
+      <text x="0" y="${atDivider || nearSolar ? 34 : 22}">${escapeMarkup(compactTimeText(time, normalizedSettings.timeMode))}</text>
+      <text class="aviation-meteogram-time-zone" x="0" y="${atDivider || nearSolar ? 49 : 39}">${escapeMarkup(showDate ? `${time.date}${normalizedSettings.timeMode === "Z" ? " UTC" : ` ${time.zone}`}` : normalizedSettings.timeMode === "Z" ? "UTC" : time.zone)}</text>` : ""}
     </g>`;
   }).join("");
   const boundaryTimeMarkup = !timeline.length
@@ -3524,7 +3584,7 @@ export function buildMeteogramSvgMarkup(model, settings = {}, {
     ${denseClusterBandMarkup}${horizontalLines}${verticalLines}${solarLineMarkup}${nowDividerMarkup}
     <line class="aviation-meteogram-description-divider" x1="${labelWidth}" y1="0" x2="${labelWidth}" y2="${height}"/>
     <line class="aviation-meteogram-label-divider" x1="${plotLeft}" y1="0" x2="${plotLeft}" y2="${height}"/>
-    ${weatherMarkup}${timeMarkup}${boundaryTimeMarkup}
+    ${weatherMarkup}${timeMarkup}${boundaryTimeMarkup}${historyGapLabels(model, dimensions, normalizedSettings)}
     ${spreadMarkup(tempPoints, dewPoints, timeline)}
     <g class="aviation-meteogram-temp-line-row" data-domain-min="${temperatureGeometry.range.minimum}" data-domain-max="${temperatureGeometry.range.maximum}" aria-label="Temperature trend line using shared temperature and dew-point scale">${trendSeriesMarkup(tempPoints, timeline, "aviation-meteogram-temp-line")}</g>
     <g class="aviation-meteogram-dew-line-row" data-domain-min="${temperatureGeometry.range.minimum}" data-domain-max="${temperatureGeometry.range.maximum}" aria-label="Dew-point trend line using shared temperature and dew-point scale">${trendSeriesMarkup(dewPoints, timeline, "aviation-meteogram-dew-line")}</g>
@@ -3569,6 +3629,7 @@ function createToggleGroup(doc, label, setting, values) {
 export function renderAviationMeteogram(container, reports, {
   station = "KMEM",
   rangeLabel = "Past 24 hours",
+  historyWindow = null,
   tafReports = [],
   supplementalForecast = null,
   pressureForecast = null,
@@ -3578,7 +3639,7 @@ export function renderAviationMeteogram(container, reports, {
   initialViewState = null,
 } = {}) {
   if (!container || !doc) return null;
-  const model = buildMeteogramModel(reports, { station, tafReports, supplementalForecast, pressureForecast, now });
+  const model = buildMeteogramModel(reports, { station, tafReports, supplementalForecast, pressureForecast, now, historyWindow });
   if (!model.observations.length) return null;
 
   const defaultSettings = {
@@ -3664,6 +3725,13 @@ export function renderAviationMeteogram(container, reports, {
   range.textContent = `${rangeLabel} · ${model.observations.length} exact observed ${model.observations.length === 1 ? "bucket" : "buckets"}${model.forecasts.length ? ` · ${model.forecasts.length} forecast buckets` : ""}`;
   const legend = doc.createElement("span");
   legend.innerHTML = `<i class="aviation-meteogram-key aviation-meteogram-key-observed"></i>OBSERVED <i class="aviation-meteogram-key aviation-meteogram-key-forecast"></i>FORECAST (${escapeMarkup(forecastSources.label)}) <i class="aviation-meteogram-key aviation-meteogram-key-temp"></i>TEMP <i class="aviation-meteogram-key aviation-meteogram-key-dew"></i>DEW`;
+  if (model.historyWindow) {
+    const gaps = model.timeline.filter((point, i) => i
+      && Date.parse(point.observedZ) - Date.parse(model.timeline[i - 1].observedZ) > MAX_CONNECTOR_GAP_MS);
+    range.textContent += " · " + compactIntervalLabel(model.startZ, model.endZ, model.station);
+    if (gaps.length) range.textContent += ` · ${gaps.length} GAP${gaps.length > 1 ? "S" : ""} OVER 2.5 HR`;
+    legend.innerHTML = '<i class="aviation-meteogram-key aviation-meteogram-key-observed"></i>OBSERVED <i class="aviation-meteogram-key aviation-meteogram-key-temp"></i>TEMP <i class="aviation-meteogram-key aviation-meteogram-key-dew"></i>DEW';
+  }
   context.append(range, legend);
 
   const mobileNavigation = doc.createElement("nav");
@@ -3693,6 +3761,7 @@ export function renderAviationMeteogram(container, reports, {
   scroller.tabIndex = 0;
   scroller.setAttribute("role", "region");
   scroller.setAttribute("aria-label", `${model.station} meteogram shared timeline; horizontally scroll for observed history and ${forecastSources.label} forecast`);
+  if (model.historyWindow) scroller.setAttribute("aria-label", `${model.station} METAR/SPECI observation history`);
 
   const stickyTimeRuler = doc.createElement("div");
   stickyTimeRuler.className = "aviation-meteogram-sticky-time-ruler";
@@ -3770,6 +3839,7 @@ export function renderAviationMeteogram(container, reports, {
   if (model.revisedBuckets) {
     const revisions = doc.createElement("span");
     revisions.textContent = `${model.revisedBuckets} SAME-TIME REVISED BUCKET${model.revisedBuckets === 1 ? "" : "S"} COLLAPSED`;
+    if (model.historyWindow) revisions.textContent = `${model.revisedBuckets} REVISED TIMES · ALL REPORTS IN TEXT DATA TABLE`;
     notes.appendChild(revisions);
   }
   section.append(header, context, mobileNavigation, scroller, dataDetails, notes);
@@ -3791,6 +3861,16 @@ export function renderAviationMeteogram(container, reports, {
   let cloudTooltipPinned = false;
   let latestDimensions = null;
   let pendingZoomCenterTime = null;
+  let historySlice = null;
+  let tableSettings = "";
+  function drawTable() {
+    if (model.historyWindow && !dataDetails.open) return;
+    const key = JSON.stringify(settings);
+    if (key === tableSettings) return;
+    dataTableScroller.innerHTML = buildMeteogramAccessibleTableMarkup(model, settings);
+    tableSettings = key;
+  }
+  if (model.historyWindow) dataDetails.addEventListener("toggle", drawTable);
   function updateStickyTimeRuler() {
     const dimensions = latestDimensions;
     const stage = scroller.querySelector?.(".aviation-meteogram-stage");
@@ -3825,6 +3905,7 @@ export function renderAviationMeteogram(container, reports, {
   }
   function draw() {
     if (destroyed) return;
+    frame = 0;
     const previousScrollLeft = scroller.scrollLeft;
     const availableWidth = scroller.clientWidth || container.clientWidth || 1100;
     const viewportWidth = Math.max(320, availableWidth);
@@ -3850,18 +3931,26 @@ export function renderAviationMeteogram(container, reports, {
     latestDimensions = dimensions;
     const windSpeedGeometry = meteogramWindSpeedGeometry(model, displaySettings, dimensions);
     const cloudScale = meteogramCloudScaleDefinition(model.timeline);
-    const svg = buildMeteogramSvgMarkup(model, settings, {
+    const initialLeft = hasRestoredScroll ? restoredScrollLeft : Math.max(0, dimensions.width - availableWidth);
+    const zoomLeft = Number.isFinite(pendingZoomCenterTime)
+      ? dimensions.xForTime(new Date(pendingZoomCenterTime)) - (availableWidth + dimensions.plotLeft) / 2
+      : previousScrollLeft;
+    historySlice = meteogramHistorySlice(model, dimensions, firstDraw ? initialLeft : zoomLeft);
+    const plotted = historySlice?.model || model;
+    const svg = buildMeteogramSvgMarkup(plotted, settings, {
       viewportWidth,
       labelLayout,
       pixelsPerHour: dimensions.pixelsPerHour,
+      timeBounds: historySlice?.timeBounds,
+      scaleOverrides: historySlice ? meteogramSelectedRangeScales(model, settings) : null,
     });
     activeWindTooltipSample = null;
     windTooltipPinned = false;
     activeCloudTooltipSample = null;
     cloudTooltipPinned = false;
     scroller.innerHTML = `<div class="aviation-meteogram-stage" style="width:${dimensions.width}px;height:${dimensions.height}px">${svg}${buildMeteogramStickyLabelsMarkup(displaySettings, dimensions, model.forecasts.length > 0, labelLayout, windSpeedGeometry, cloudScale, forecastSources.hasGfsPressure)}<div id="aviationMeteogramWindTooltip" class="aviation-meteogram-wind-tooltip" role="tooltip" hidden></div><div id="aviationMeteogramCloudTooltip" class="aviation-meteogram-cloud-tooltip" role="tooltip" tabindex="0" hidden></div></div>`;
-    stickyTimeRuler.innerHTML = buildMeteogramStickyTimeRulerMarkup(model, displaySettings, dimensions);
-    dataTableScroller.innerHTML = buildMeteogramAccessibleTableMarkup(model, settings);
+    stickyTimeRuler.innerHTML = buildMeteogramStickyTimeRulerMarkup(plotted, displaySettings, historySlice?.dimensions || dimensions);
+    drawTable();
     updateToggleState();
     if (firstDraw) {
       firstDraw = false;
@@ -4113,6 +4202,7 @@ export function renderAviationMeteogram(container, reports, {
     }
   });
   scroller.addEventListener("scroll", () => {
+    if (!frame && historySlice && Math.abs(scroller.scrollLeft - historySlice.left) > historySlice.buffer / 2) scheduleDraw();
     updateStickyTimeRuler();
     hideCloudTooltip({ force: true });
     if (windTooltipScrollFrame) view.cancelAnimationFrame?.(windTooltipScrollFrame);
@@ -4203,6 +4293,7 @@ export function renderAviationMeteogram(container, reports, {
       if (frame) view.cancelAnimationFrame?.(frame);
       if (windTooltipScrollFrame) view.cancelAnimationFrame?.(windTooltipScrollFrame);
       container.removeEventListener?.("scroll", updateStickyTimeRuler);
+      if (model.historyWindow) dataDetails.removeEventListener("toggle", drawTable);
       labelMeasurer.element?.remove?.();
       stickyTimeRuler.remove?.();
     },

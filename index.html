@@ -1315,9 +1315,24 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
           <option value="24">Past 24 hours</option>
           <option value="48">Past 48 hours</option>
           <option value="96">Past 96 hours</option>
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="168">Past 7 days</option>
+          <option value="336">Past 14 days</option>
+          <option value="720">Past 30 days</option>
+          <option value="date">Choose date</option>
+          <option value="custom">Custom range</option>
         </select>
       </label>
 
+      <div id="aviationHistoryDates" class="aviation-history-dates" hidden>
+        <label>Time<select id="aviationHistoryZone" class="aviation-lookup-select">
+          <option value="LOCAL">Station local</option><option value="Z">UTC</option>
+        </select></label>
+        <label hidden>Date<input type="date" id="aviationHistoryDate"></label>
+        <label hidden>Start<input type="datetime-local" id="aviationHistoryStart"></label>
+        <label hidden>End (exclusive)<input type="datetime-local" id="aviationHistoryEnd"></label>
+      </div>
       <button id="aviationWeatherLookupSubmit" class="aviation-lookup-submit" type="submit">LOOK UP</button>
     </form>
 

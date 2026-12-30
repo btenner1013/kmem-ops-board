@@ -1,6 +1,6 @@
 import { openMeteogramPrintPreview } from "./meteogram-print-preview.js";
 import {
-  LOOKUP_RANGES,
+  LOOKUP_RANGES, HISTORY_RANGES, resolveStationTimeZone,
   decodeMetarReport,
   decodeTafReport,
   formatDecodedTafText,
@@ -18,6 +18,8 @@ import {
   paginateMeteogramPrintModel,
   resolveMeteogramPrintRange,
 } from "./weather-meteogram-print.js";
+
+import { calendarDate, historyBounds } from "./aviation-weather-history.js";
 
 const PRODUCT_NAMES = new Set(["ATIS", "REPORTS", "METEOGRAM"]);
 const LOOKUP_TIMEOUT_MS = 30000;
@@ -551,6 +553,100 @@ export function initializeAviationWeatherLookup(doc = document) {
   const reportSwitches = [...doc.querySelectorAll("[data-aviation-report]")];
   if (!overlay || !panel || !closeButton || !printButton || !form || !stationInput || !rangeSelect || !submitButton || !status || !results || !printSummary) return null;
 
+  const dates = doc.getElementById("aviationHistoryDates");
+  const zone = doc.getElementById("aviationHistoryZone");
+  const day = doc.getElementById("aviationHistoryDate");
+  const start = doc.getElementById("aviationHistoryStart");
+  const end = doc.getElementById("aviationHistoryEnd");
+  let searchWindow = null;
+  const pages = new Map();
+
+  function dateFields() {
+    if (!dates) return;
+    const value = rangeSelect.value;
+    const tz = resolveStationTimeZone(stationInput.value);
+    dates.hidden = !["date", "custom", "today", "yesterday"].includes(value);
+    if (!tz && stationInput.value.length === 4) zone.value = "Z";
+    zone.disabled = !tz;
+    const calendar = zone.value === "Z" ? "UTC" : tz || "UTC";
+    const now = Date.now();
+    const local = ms => new Intl.DateTimeFormat("sv-SE", {
+      timeZone:calendar, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
+    }).format(ms).replace(" ","T");
+    for (const field of [day,start,end]) {
+      field.disabled = dates.hidden || value !== (field === day ? "date" : "custom");
+      field.parentElement.hidden = field.disabled;
+      field.min = field === day ? calendarDate(now-30*86400000,calendar) : local(now-30*86400000+60000);
+      field.max = field === day ? calendarDate(now,calendar) : local(now);
+    }
+    if (!day.value) day.value = day.max;
+    if (!start.value) start.value = local(now-86400000);
+    if (!end.value) end.value = end.max;
+  }
+
+  function historyNote(node, response) {
+    const coverage = response.coverage;
+    if (!coverage) return;
+    const detail = doc.createElement("details");
+    detail.className = "aviation-history-note";
+    const summary = doc.createElement("summary");
+    const sources = new Set(response.reports.flatMap(r=>r.sources?.length ? r.sources : [r.source])
+      .map(name=>({ATIS_INFO_API:"ATIS.info",ATIS_RELAY:"ATIS Relay"})[name] || name));
+    summary.textContent = [...sources].join(" / ") + " · " + response.detail;
+    detail.appendChild(summary);
+    const content = doc.createElement("div");
+    content.textContent = coverage.gaps.length ? "Intervals without archived reports (UTC)\n"+coverage.gaps.join("\n")
+      : "Coverage is based on received reports. Additional broadcasts may not have been archived.";
+    detail.appendChild(content);
+    node.appendChild(detail);
+  }
+
+  function showReports(node,response) {
+    if (!response.coverage) return renderResultCards(node,response.reports);
+    clearChildren(node);
+    historyNote(node,response);
+    const reports=response.reports, size=40;
+    const list=doc.createElement("div");
+    list.className="aviation-history-list";
+    const page={list,reports,offset:0};
+    pages.set(node,page);
+    if(reports.length>size){
+      const bar=doc.createElement("div");
+      bar.className="aviation-history-pages";
+      const back=doc.createElement("button"),next=doc.createElement("button"),position=doc.createElement("span");
+      function draw() {
+        back.disabled=page.offset===0;
+        next.disabled=page.offset+size>=reports.length;
+        position.textContent=(page.offset+1)+"–"+Math.min(reports.length,page.offset+size)+" / "+reports.length;
+        renderResultCards(list,reports.slice(page.offset,page.offset+size));
+      }
+      for(const [button,delta,label] of [[back,-size,"Previous"],[next,size,"Next"]]){
+        button.type="button";
+        button.textContent=label;
+        button.addEventListener("click",()=>{page.offset+=delta;draw();bar.scrollIntoView({block:"nearest"});});
+      }
+      bar.append(back,position,next);
+      node.appendChild(bar);
+      draw();
+    } else renderResultCards(list,reports);
+    node.appendChild(list);
+  }
+
+  // Preserve any open decoder on the visible page. Build the other pages
+  // only during printing and keep disabled report groups out of the job.
+  function prepareHistoryPrint() {
+    for (const [node,{list,reports,offset}] of pages) {
+      if(node.hidden || reports.length<=40 || node.querySelector(".aviation-history-print"))continue;
+      for(const [rows,side] of [[reports.slice(0,offset),"before"],[reports.slice(offset+40),"after"]]){
+        if(!rows.length)continue;
+        const rest=doc.createElement("div");
+        rest.className="aviation-history-print";
+        renderResultCards(rest,rows);
+        list[side](rest);
+      }
+    }
+  }
+
   let product = "ATIS";
   const rangeByProduct = new Map([[product, rangeSelect.value]]);
   let returnFocus = null;
@@ -563,6 +659,7 @@ export function initializeAviationWeatherLookup(doc = document) {
   let meteogramPrintSnapshot = null;
   let meteogramPrintReturnFocus = null;
   const view = doc.defaultView || window;
+  const sharedFetch = (...args) => view.fetch(...args);
 
   function disposeMeteogram() {
     activeMeteogram?.destroy?.();
@@ -594,6 +691,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     submitButton.disabled = false;
     disposeMeteogram();
     currentReports = [];
+    pages.clear();
     printButton.disabled = true;
     clearChildren(results);
     setStatus(status, headline, detail);
@@ -608,7 +706,8 @@ export function initializeAviationWeatherLookup(doc = document) {
       ["PRODUCT", product === "REPORTS"
         ? [...new Set(currentReports.map((r) => r.product === "SPECI" ? "METAR" : r.product))].join(" / ")
         : product],
-      ["RANGE", rangeLabel],
+      ["RANGE", searchWindow ? rangeLabel+" · "+new Date(searchWindow.startMs).toISOString()+" – "+
+        new Date(searchWindow.endMs).toISOString()+" · "+searchWindow.timeZone : rangeLabel],
       ["GENERATED", `${now.toISOString().slice(0, 16).replace("T", " ")}Z`],
     ]) {
       const row = doc.createElement("div");
@@ -762,6 +861,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     }
     panel.classList.toggle("aviation-lookup-panel-meteogram", normalized === "METEOGRAM");
     filters.hidden = normalized !== "REPORTS";
+    dateFields();
     for (const button of productButtons) {
       const selected = button.dataset.aviationProduct === normalized;
       button.classList.toggle("aviation-lookup-product-active", selected);
@@ -799,8 +899,8 @@ export function initializeAviationWeatherLookup(doc = document) {
     function updateSummary() {
       const visible = groups.filter(({ input }) => input.checked);
       currentReports = visible.flatMap(({ response }) => response?.reports || []);
-      printButton.disabled = !currentReports.length;
       const pending = visible.filter(({ response }) => !response);
+      printButton.disabled = !currentReports.length || (pending.length>0 && !!searchWindow);
       submitButton.disabled = pending.length > 0;
       const details = [];
       for (const { name, response } of visible) {
@@ -809,7 +909,7 @@ export function initializeAviationWeatherLookup(doc = document) {
         if (name === "METAR" && options.range === "recent" && age >= 60) {
           details.push(`METAR · ${formatAtisAge(age)}`);
         } else if (response.state !== "success" || response.partialFailures) {
-          details.push(`${name} · ${response.headline || "ONE SOURCE UNAVAILABLE"}`);
+          details.push(`${name} · ${response.detail || response.headline || "ONE SOURCE UNAVAILABLE"}`);
         }
       }
       const warning = details.length > 0;
@@ -832,7 +932,7 @@ export function initializeAviationWeatherLookup(doc = document) {
       if (!previous || previous.raw !== next?.raw || previous.timestamp !== next?.timestamp
         || previous.variant !== next?.variant || previous.product !== next?.product) {
         const expanded = group.node.querySelector?.('[aria-expanded="true"]');
-        renderResultCards(group.node, response.reports);
+        showReports(group.node, response);
         if (expanded) group.node.querySelector(".aviation-lookup-decode-toggle")?.click();
       }
       updateSummary();
@@ -861,7 +961,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     updateReportSelection = (now = new Date()) => {
       for (const group of groups) {
         group.node.hidden = !group.input.checked;
-        if (group.input.checked && !group.task) group.task = load(group, now);
+        if (group.input.checked && !group.task) group.task = load(group, HISTORY_RANGES.has(options.range)?options.now:now);
       }
       updateSummary();
       return Promise.all(groups.map(({ task }) => task));
@@ -896,13 +996,23 @@ export function initializeAviationWeatherLookup(doc = document) {
     setStatus(status, "LOADING...", "", "loading");
     clearChildren(results);
 
+    pages.clear();
+    dateFields();
     const lookupNow = new Date();
+    const history = HISTORY_RANGES.has(rangeSelect.value);
+    const selection = {timeMode:zone?.disabled?"Z":zone?.value, date:day?.value, start:start?.value, end:end?.value};
+    searchWindow = null;
+    if (history) {
+      try { searchWindow = historyBounds(station,rangeSelect.value,lookupNow,selection); }
+      catch (error) { clearResultState("INVALID RANGE",error.message);return; }
+    }
+    const liveMeteogram = product === "METEOGRAM" && !history;
     const lookupOptions = {
       station: meteogramRequest?.station || station,
       product: meteogramRequest?.product || product,
       range: meteogramRequest?.range || rangeSelect.value,
-      now: lookupNow,
-      fetchImpl: view.fetch.bind(view),
+      now: lookupNow, selection,
+      fetchImpl: sharedFetch,
       currentTafProvider: (providerRequest) => fetchCurrentTafSnapshot({
         ...providerRequest,
         fetchImpl: view.fetch.bind(view),
@@ -921,17 +1031,17 @@ export function initializeAviationWeatherLookup(doc = document) {
     }
     const timeout = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     const responsePromise = lookupAviationWeather(lookupOptions);
-    const tafResponsePromise = product === "METEOGRAM"
+    const tafResponsePromise = liveMeteogram
       ? lookupAviationWeather({ ...lookupOptions, product: "TAF", range: "recent" })
       : Promise.resolve(null);
-    const supplementalForecastPromise = product === "METEOGRAM" && station === "KMEM"
+    const supplementalForecastPromise = liveMeteogram && station === "KMEM"
       ? fetchNwsMeteogramSupplement({
         station,
         signal: controller.signal,
         fetchImpl: view.fetch.bind(view),
       }).catch(() => null)
       : Promise.resolve(null);
-    const pressureForecastPromise = product === "METEOGRAM" && station === "KMEM"
+    const pressureForecastPromise = liveMeteogram && station === "KMEM"
       ? fetchGfsMeteogramPressureForecast({
         station,
         signal: controller.signal,
@@ -948,7 +1058,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     if (currentRequest !== requestNumber) return;
     if (activeController === controller) activeController = null;
     submitButton.disabled = false;
-    scheduleMeteogramRefresh();
+    if (!history) scheduleMeteogramRefresh();
 
     if (response.state === "success") {
       const count = response.reports.length;
@@ -957,6 +1067,7 @@ export function initializeAviationWeatherLookup(doc = document) {
         activeMeteogram = renderAviationMeteogram(results, response.reports, {
           station,
           rangeLabel,
+          historyWindow:searchWindow,
           tafReports: tafResponse?.state === "success" ? tafResponse.reports : [],
           supplementalForecast,
           pressureForecast,
@@ -967,6 +1078,16 @@ export function initializeAviationWeatherLookup(doc = document) {
         });
         if (!activeMeteogram) {
           setStatus(status, "INSUFFICIENT HISTORY", "No complete METAR/SPECI observations could be plotted.", "warning");
+          return;
+        }
+        if (history) {
+          currentReports=response.reports;
+          printButton.disabled=false;
+          setStatus(status,activeMeteogram.model.observations.length+" OBS","",
+            response.partialFailures?"warning":"success");
+          const note=doc.createElement("div");
+          historyNote(note,response);
+          results.prepend(note);
           return;
         }
         const forecastSources = meteogramForecastSourceState(activeMeteogram.model);
@@ -1012,12 +1133,12 @@ export function initializeAviationWeatherLookup(doc = document) {
         response.lastReported
           ? `${count} LAST REPORTED ${count === 1 ? "ATIS" : "REPORTS"}`
           : `${count} ${count === 1 ? "REPORT" : "REPORTS"}`,
-        response.detail,
+        response.coverage ? "" : response.detail,
         response.partialFailures || response.lastReported ? "warning" : "success",
       );
       currentReports = response.reports;
       printButton.disabled = false;
-      renderResultCards(results, response.reports);
+      showReports(results, response);
       return;
     }
 
@@ -1039,6 +1160,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     setProduct("ATIS");
     stationInput.value = "KMEM";
     rangeSelect.value = "recent";
+    dateFields();
     printButton.disabled = true;
     applyLookupDialogState(
       { overlay, body: doc.body, focusTarget: stationInput, returnFocus },
@@ -1059,11 +1181,13 @@ export function initializeAviationWeatherLookup(doc = document) {
   printButton.addEventListener("click", () => {
     if (!currentReports.length) return;
     if (product === "METEOGRAM" && openMeteogramPrintSetup()) return;
+    prepareHistoryPrint();
     updatePrintSummary();
     doc.body.classList.add("aviation-lookup-printing");
     view.print();
   });
   view.addEventListener("afterprint", () => {
+    results.querySelectorAll?.(".aviation-history-print").forEach(node=>node.remove());
     doc.body.classList.remove("aviation-lookup-printing");
     doc.body.classList.remove("aviation-meteogram-printing");
     if (meteogramPrintPages) {
@@ -1106,6 +1230,7 @@ export function initializeAviationWeatherLookup(doc = document) {
   });
   stationInput.addEventListener("input", () => {
     stationInput.value = stationInput.value.toUpperCase();
+    dateFields();
     clearResultState("READY", "Press Enter or LOOK UP for the new airport.");
   });
   stationInput.addEventListener("keydown", (event) => {
@@ -1113,7 +1238,16 @@ export function initializeAviationWeatherLookup(doc = document) {
     event.preventDefault();
     runLookup();
   });
-  rangeSelect.addEventListener("change", runLookup);
+  rangeSelect.addEventListener("change", () => {
+    dateFields();
+    if (["date","custom"].includes(rangeSelect.value)) {
+      clearResultState("READY","Choose a date or interval and press LOOK UP.");
+    } else runLookup();
+  });
+  for(const field of [zone,day,start,end]) field?.addEventListener("change",()=>{
+    dateFields();
+    clearResultState("READY","Press LOOK UP for the selected time range.");
+  });
   for (const input of reportSwitches) {
     input.addEventListener("change", () => {
       // Keep at least one report visible.

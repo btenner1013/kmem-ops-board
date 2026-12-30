@@ -8,7 +8,10 @@ import {
 } from "./aviation-weather-lookup-core.js";
 
 export const METEOGRAM_DEFAULT_RANGE = "24";
-export const METEOGRAM_ALLOWED_RANGES = Object.freeze(new Set(["1", "2", "3", "6", "12", "24", "48", "96"]));
+export const METEOGRAM_ALLOWED_RANGES = Object.freeze(new Set([
+  "1", "2", "3", "6", "12", "24", "48", "96",
+  "today", "yesterday", "168", "336", "720", "date", "custom",
+]));
 
 const MPH_PER_KNOT = 1.150779448;
 const HPA_PER_INHG = 33.8638866667;
@@ -1436,20 +1439,44 @@ export function buildMeteogramModel(reports, {
   supplementalForecast = null,
   pressureForecast = null,
   now = new Date(),
+  historyWindow = null,
 } = {}) {
   const station = normalizeIcao(stationValue || reports?.[0]?.station);
   if (!isValidIcao(station)) return { station: "", observations: [], timeZone: null };
 
+  const nowDate = new Date(now);
+  const historical = historyWindow !== null;
+  const start = historyWindow?.startMs;
+  const end = historyWindow?.endMs;
+  // A calendar selection is [start, end) in absolute time, even at DST
+  // boundaries. Invalid selections may never fall back to today's forecast.
+  if (historical && (!Number.isFinite(start) || !Number.isFinite(end) || end <= start
+    || end - start > 30 * 86400000 + 1 || !Number.isFinite(nowDate.getTime()))) {
+    return { station, observations: [], forecasts: [], timeline: [], timeZone: resolveStationTimeZone(station) };
+  }
   const byTime = new Map();
+  const exactReports = new Map();
   for (const report of Array.isArray(reports) ? reports : []) {
+    if (historical) {
+      const timestamp = Date.parse(report?.timestamp);
+      if (!Number.isFinite(timestamp) || timestamp < start || timestamp >= end || timestamp > nowDate.getTime()) continue;
+      if (report?.product && !/^(METAR|SPECI)$/i.test(report.product)) continue;
+      const header = /^(?:(?:METAR|SPECI) )?(?:COR )?([A-Z]{4}) (?:COR )?\d{6}Z (?!NIL\b)/i.exec(normalizedRaw(report?.raw));
+      if (header?.[1]?.toUpperCase() !== station) continue;
+    }
     const parsed = parseMeteogramObservation(report);
     if (!parsed || parsed.station !== station) continue;
+    if (historical) {
+      const identity = parsed.observedZ + " " + parsed.raw.toUpperCase().replace(/=$/, "");
+      if (exactReports.has(identity)) continue;
+      exactReports.set(identity, parsed);
+    }
     const existing = byTime.get(parsed.observedZ);
     if (!existing) {
       byTime.set(parsed.observedZ, parsed);
       continue;
     }
-    if (existing.signature === parsed.signature) continue;
+    if (!historical && existing.signature === parsed.signature) continue;
     const preferred = preferredObservation(existing, parsed);
     byTime.set(parsed.observedZ, { ...preferred, revised: true });
   }
@@ -1457,7 +1484,40 @@ export function buildMeteogramModel(reports, {
   const observations = withKnownObservedAccumulationIntervals([...byTime.values()]
     .sort((a, b) => Date.parse(a.observedZ) - Date.parse(b.observedZ))
     .map((observation) => ({ ...observation, kind: "OBSERVED" })));
-  const nowDate = new Date(now);
+  if (historical) {
+    // The chart needs one winner per instant. Preserve every distinct raw
+    // report in the data table, including same-time corrections and SPECIs.
+    const winners = new Map(observations.map(item => [item.observedZ, item]));
+    const observationReports = [...exactReports.values()]
+      .sort((a, b) => Date.parse(a.observedZ) - Date.parse(b.observedZ))
+      .map(item => winners.get(item.observedZ).raw === item.raw ? winners.get(item.observedZ) : item);
+    const historyInterval = (interval) => interval.validStartZ && Date.parse(interval.validStartZ) < start
+      ? { ...interval, printRenderStartZ: new Date(start).toISOString(), printClipped: true }
+      : interval;
+    return {
+      station,
+      timeZone: resolveStationTimeZone(station),
+      // The query's exclusive end may be now + 1 ms so an exact-now
+      // observation survives. Stop the displayed span at now for printing.
+      historyWindow: { startMs: start, endMs: end, displayEndMs: Math.min(end, nowDate.getTime()) },
+      observationReports,
+      observations,
+      forecasts: [],
+      timeline: observations,
+      dividerZ: null,
+      taf: null,
+      supplemental: null,
+      pressureForecast: null,
+      observedPrecipitationIntervals: selectedObservedPrecipitationIntervals(observations).map(historyInterval),
+      observedSnowDepthIncreaseIntervals: selectedObservedSnowDepthIncreaseIntervals(observations).map(historyInterval),
+      forecastPrecipitationIntervals: [],
+      forecastSnowfallIntervals: [],
+      startZ: observations[0]?.observedZ || null,
+      endZ: observations.at(-1)?.observedZ || null,
+      observedSources: [...new Set(observationReports.map((item) => item.source).filter(Boolean))],
+      revisedBuckets: observations.filter((item) => item.revised).length,
+    };
+  }
   const supplemental = supplementalForecast?.product === "NWS_GRID"
     ? supplementalForecast
     : parseNwsGridForecast(supplementalForecast, { station, now: nowDate });
@@ -1528,21 +1588,25 @@ export function convertWindSpeed(valueKt, unit = "KT") {
   return String(unit).toUpperCase() === "MPH" ? value * MPH_PER_KNOT : value;
 }
 
+// Long history and print views format the same station thousands of times.
+// Keep only UTC and one station formatter. Zone transitions resolve per instant.
+const timeFormatters = new Map();
 export function formatMeteogramTime(value, { mode = "LOCAL", station = "KMEM" } = {}) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return { time: "—", date: "", zone: "" };
   const requestedMode = String(mode).toUpperCase() === "Z" ? "Z" : "LOCAL";
-  const resolvedZone = requestedMode === "Z" ? "UTC" : resolveStationTimeZone(station);
-  const timeZone = resolvedZone || "UTC";
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "short",
-  }).formatToParts(date).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+  if (timeFormatters.get(requestedMode)?.station !== station) {
+    const zone = requestedMode === "Z" ? "UTC" : resolveStationTimeZone(station);
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone || "UTC",
+      day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+      hourCycle: "h23", timeZoneName: "short",
+    });
+    timeFormatters.set(requestedMode, { station, formatter, zone });
+  }
+  const { formatter, zone: resolvedZone } = timeFormatters.get(requestedMode);
+  const parts = Object.fromEntries(formatter.formatToParts(date)
+    .filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
   return {
     time: `${parts.hour}:${parts.minute}`,
     date: `${parts.day} ${String(parts.month || "").toUpperCase()}`,
