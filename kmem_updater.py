@@ -2147,6 +2147,7 @@ class UpdaterCoordinator:
             # stamped by the unreliable host. The existing valid lease expires
             # naturally, after which a healthy host can take over.
             linked = None
+            verified_retirement = False
             if (generation_ok and attempt == 1 and self._radar_receipt
                     and WEATHER_FILE in changed and "radar.gif" in changed):
                 try:
@@ -2154,6 +2155,12 @@ class UpdaterCoordinator:
                     linked = stage(self, ownership, run_started, self._radar_receipt)
                 except Exception:
                     LOGGER.info("Radar dual unavailable; keeping legacy publication")
+                if linked:
+                    try:
+                        from radar_retirement import permit
+                        verified_retirement = permit(self, ownership, linked)
+                    except Exception:
+                        LOGGER.info("Radar retirement unavailable; keeping legacy publication")
             trace.checkpoint("UTC_CHECK")
             self._verify_mutation_clock()
             now = self.now_fn()
@@ -2183,11 +2190,17 @@ class UpdaterCoordinator:
                 previous_status=previous_status,
                 notam_handoff=handoff_offer,
             )
+            skip_gif = False
             if linked and not handoff_offer:
                 try:
-                    from radar_local import atomic
+                    from radar_local import atomic, matches, read
                     atomic(scratch.path / "radar_manifest.json",
                            (json.dumps(linked, indent=2) + "\n").encode("utf-8"))
+                    if verified_retirement:
+                        skip_gif = (json.loads(read(scratch.path / "radar_manifest.json", 4096)) == linked
+                                    and matches(linked["current"], read(scratch.path / "radar.gif", 4194304))
+                                    and scratch.run(["diff", "--cached", "--quiet", "--", "radar.gif"],
+                                                    check=False).returncode == 0)
                 except Exception:
                     LOGGER.info("Radar link unavailable; keeping legacy publication")
             scratch.write_json(LEASE_FILE, released)
@@ -2229,6 +2242,12 @@ class UpdaterCoordinator:
                 )
 
             paths = [path for path in GENERATED_FILES if path in changed]
+            if (skip_gif and "radar.gif" in paths and "radar_manifest.json" in paths
+                    and WEATHER_FILE in paths):
+                # Discard only the unstaged scratch copy at normal clone cleanup.
+                # The checked-in GIF and every maintained worktree remain intact.
+                paths.remove("radar.gif")
+                LOGGER.info("Radar Pages-only candidate verified against prior hosted publication.")
             extra = ""
             if generation_ok and WEATHER_FILE in paths and self._metar_record:
                 extra = ("\n" if trace.previous else "\n\n") + self._metar_record
@@ -2256,6 +2275,14 @@ class UpdaterCoordinator:
                     expires_at = parse_utc(handoff_offer.get("expiresUtc"))
                     if offered_at is not None and expires_at is not None:
                         self.handoff.record_offer(offered_at, expires_at)
+                if generation_ok and attempt == 1 and not handoff_offer and "radar.gif" in paths:
+                    # A blocked Pages upload can only roll back to a newly pushed
+                    # tracked GIF. Never act during standby or an unconfirmed push.
+                    try:
+                        from pages_recovery import after_push
+                        after_push(self, ownership, final_sha)
+                    except Exception:
+                        LOGGER.info("Pages recovery helper unavailable")
                 scratch.close()
                 self.repo.fetch()
                 outcome = self._sync_maintained()

@@ -1,4 +1,4 @@
-"""Bounded, dual-delivery qualification. The legacy GIF remains authoritative."""
+"""Bounded dual delivery. Expiry and any retirement are independently gated."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -12,6 +12,7 @@ import time
 import radar_fetch as fetch
 import radar_local as local
 import radar_shadow as transport
+import radar_lifecycle as lifecycle
 
 LOG = logging.getLogger("kmem-updater.radar")
 NAME = "radar_manifest.json"
@@ -58,11 +59,12 @@ def receipt(output):
     return {"firstSeenUtc": m[1], "bytes": int(m[2]), "sha256": m[3]}
 
 
-def candidate(co, owner, started, parsed, deadline):
+def candidate(co, owner, started, parsed, deadline, persistent=False):
     scratch = owner.scratch
+    enabled = lifecycle.switched if persistent else permitted
     now = co.now_fn()
     if (not parsed or co.repo.expected_remote != "github.com/" + transport.REPOSITORY
-            or co.role not in ("PRIMARY", "BACKUP") or not permitted(scratch)
+            or co.role not in ("PRIMARY", "BACKUP") or not enabled(scratch)
             or co.publish_reason not in ("SCHEDULED", "HEARTBEAT_FAILOVER")
             or co.last_generated_notam_status not in ("OK", "", None)
             or owner.lease.get("owner") != co.role or owner.lease.get("state") != "ACTIVE"
@@ -86,34 +88,55 @@ def candidate(co, owner, started, parsed, deadline):
     if any(r["sha256"] == parsed["sha256"] or r["firstSeenUtc"] >= parsed["firstSeenUtc"] for r in prior):
         return None
     directory = co.runtime_root
-    hold = directory / HOLD
+    hold = directory / ("kmem-temp-v1.hold" if persistent else HOLD)
     local.safe_path(hold)
+    if persistent:
+        window_hold = directory / HOLD
+        local.safe_path(window_hold)
+        if window_hold.exists() and int(local.read(window_hold, 24)) > time.time():
+            return None
     if (not transport.GH.is_file() or (directory / (transport.TAG + ".dual-stopped")).exists()
             or (directory / (transport.TAG + ".stopped")).exists()
             or (hold.exists() and int(local.read(hold, 24)) > time.time())
             or deadline - time.monotonic() < 1):
         return None
     # Fail closed before network I/O. The CLI need not reveal Retry-After.
-    # Any failure, throttle, ambiguous upload or crash stops this qualification.
-    local.atomic(hold, str(int(END)).encode())
+    # On ambiguous response or crash stop this qualification, or wait an
+    # hour in persistent mode. Never shorten an exposed longer cooldown.
+    pause = int(time.time())+3601 if persistent else int(END)
+    local.atomic(hold, str(pause).encode())
     assets = transport._assets(directory, deadline)
     before = inventory(assets)
-    if (not before or len(assets) >= LIMIT
-            or sum(a["size"] for a in assets) + len(body) > transport.MAX_TOTAL
-            or not permitted(scratch) or deadline - time.monotonic() < 1):
+    if not before or not enabled(scratch) or deadline - time.monotonic() < 1:
         return None
     if any(a["name"] == name for a in assets):
         # Never assign a new firstSeenUtc to a previous or orphaned digest.
         local.atomic(hold, str(int(time.time()) + 61).encode())
         return None
-    transport._upload(body, name, directory, deadline)
+    if persistent:
+        if not prior or not any(lifecycle.anchor(a,prior[0]) for a in assets):
+            return None
+        retired=lifecycle.expire_one(co,owner,assets,prior,deadline)
+        if retired is not None:
+            LOG.info("Radar temporary transfer expired id=%d",retired)
+            assets=[a for a in assets if a["id"]!=retired]
+            before=inventory(assets)
+    if (not before or len(assets) >= LIMIT
+            or sum(a["size"] for a in assets) + len(body) > transport.MAX_TOTAL
+            or not enabled(scratch) or deadline - time.monotonic() < 1):
+        return None
+    if persistent:
+        lifecycle.upload(body, name, owner.lease_sha, directory, deadline)
+    else:
+        transport._upload(body, name, directory, deadline)
     fresh = transport._assets(directory, deadline)
     after = inventory(fresh)
     if (not after or len(after) != len(before)+1 or not before < after
-            or not permitted(scratch) or time.monotonic() >= deadline):
+            or not enabled(scratch) or time.monotonic() >= deadline):
         return None
     new, = [a for a in fresh if a["name"] == name]
     if (not transport.verified_asset(new) or new["size"] != len(body)
+            or persistent and (not lifecycle.owned(new) or new["label"]!=lifecycle.label(owner.lease_sha))
             or any(a["id"] == new["id"] for a in assets)):
         return None
     current = dict(parsed, assetId=new["id"])
@@ -124,8 +147,12 @@ def candidate(co, owner, started, parsed, deadline):
         cache = Path(tmp)
         if (fetch.hydrate(raw, cache, deadline=deadline) != "READY"
                 or local.cache_entry(cache, "current") != (current, body)):
+            if (cache/"retry-after").is_file():
+                retry=int(local.read(cache/"retry-after",24))
+                if retry>pause:
+                    local.atomic(hold,str(retry).encode())
             return None
-    if time.monotonic() >= deadline or not permitted(scratch):
+    if time.monotonic() >= deadline or not enabled(scratch):
         return None
     local.atomic(hold, str(int(time.time()) + 61).encode())
     return linked
@@ -135,10 +162,12 @@ def stage(co, owner, started, parsed):
     """Return a candidate only. Normal final remote/lease checks decide publication."""
     began = time.monotonic()
     now = time.time()
-    if not START <= now < END:
-        return None
     try:
-        result = candidate(co, owner, started, parsed, began + min(SECONDS, END - now))
+        persistent=lifecycle.switched(owner.scratch)
+        if not persistent and not START <= now < END:
+            return None
+        budget=SECONDS if persistent else min(SECONDS, END-now)
+        result = candidate(co, owner, started, parsed, began+budget, persistent)
         LOG.info("Radar dual result=%s seconds=%.3f", "VERIFIED" if result else "SKIP", time.monotonic()-began)
         return result
     except Exception:
