@@ -532,11 +532,27 @@ class ScratchClone:
         path = root / f"scratch-{uuid.uuid4().hex}"
 
         try:
-            clone = source.run(
-                ["clone", "--shared", "--no-checkout", str(source.repo_dir), str(path)],
-                cwd=source.repo_dir,
-                check=False,
-            )
+            # A Git clone of a shallow local checkout may silently fall back
+            # to transport copying. It then lacks origin/main-only objects and
+            # cannot see the next fetch in the maintained checkout. Explicitly
+            # share the object store, and retain the same shallow boundary.
+            if source.run(["rev-parse", "--is-shallow-repository"]).stdout.strip() == "true":
+                objects = Path(source.run(["rev-parse", "--path-format=absolute", "--git-path", "objects"]).stdout.strip()).resolve(strict=True)
+                shallow = Path(source.run(["rev-parse", "--path-format=absolute", "--git-path", "shallow"]).stdout.strip()).resolve(strict=True)
+                if "\n" in str(objects) or "\r" in str(objects) or not objects.is_dir():
+                    raise GitSafetyError("UNSAFE_PATH", "Unsafe shared object path.")
+                clone = source.run(["init", "--quiet", str(path)], check=False)
+                if clone.returncode == 0:
+                    alternate = path / ".git" / "objects" / "info" / "alternates"
+                    alternate.write_bytes((objects.as_posix() + "\n").encode("utf-8"))
+                    (path / ".git" / "shallow").write_bytes(shallow.read_bytes())
+                    source.run(["remote", "add", "origin", str(source.repo_dir)], cwd=path)
+            else:
+                clone = source.run(
+                    ["clone", "--shared", "--no-checkout", str(source.repo_dir), str(path)],
+                    cwd=source.repo_dir,
+                    check=False,
+                )
         except Exception:
             _cleanup_partial_scratch(path, root)
             raise

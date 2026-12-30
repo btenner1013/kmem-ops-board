@@ -115,6 +115,45 @@ class GitRunnerHardeningTests(unittest.TestCase):
 
 
 class ScratchLifecycleTests(RepositoryFixture):
+
+    def test_shallow_scratch_can_see_later_and_remote_only_publications(self):
+        # The host can fetch newer weather under an existing lease before
+        # its local main fast-forwards. Scratch must see the same trees.
+        def publish(value):
+            (self.checkout / "weather.json").write_text(json.dumps({"seq": value}), encoding="utf-8")
+            run_git(self.checkout, "add", "--", "weather.json")
+            run_git(self.checkout, "commit", "-m", f"fixture {value}")
+            run_git(self.checkout, "push", "origin", "main")
+
+        publish(1)
+        clone = self.root / "compact"
+        run_git(self.root, "clone", "--depth=1", "--branch", "main",
+                "--single-branch", "--no-tags", self.remote.as_uri(), str(clone))
+        host = GitRepository(clone, fetch_attempts=1)
+        self.assertEqual(host.run(["rev-parse", "--is-shallow-repository"]).stdout.strip(), "true")
+        original = host.sha("HEAD")
+        scratch = host.make_scratch_clone("HEAD", self.runtime)
+        try:
+            publish(2)
+            host.fetch()
+            incoming = host.sha("origin/main")
+            self.assertNotEqual(incoming, original)
+            self.assertEqual(original, host.sha("HEAD"))
+            self.assertEqual(scratch.run(["show", f"{incoming}:weather.json"]).stdout.strip(),
+                             json.dumps({"seq": 2}))
+        finally:
+            scratch.close()
+
+        next_scratch = host.make_scratch_clone("origin/main", self.runtime)
+        try:
+            self.assertEqual(json.loads((next_scratch.path / "weather.json").read_text()), {"seq": 2})
+            self.assertEqual(next_scratch.status_paths(), set())
+        finally:
+            next_scratch.close()
+        self.assertEqual(host.sync().status, "CODE_FAST_FORWARDED")
+        self.assertEqual(host.sha("HEAD"), incoming)
+        self.assertEqual(list(self.runtime.iterdir()), [])
+
     def test_marker_is_private_to_git_metadata_and_close_is_verified(self):
         scratch = self.repo.make_scratch_clone("HEAD", self.runtime)
         path = scratch.path
@@ -136,6 +175,8 @@ class ScratchLifecycleTests(RepositoryFixture):
         def failing_clone_runner(command, *, cwd, env=None):
             if command[1:3] == ["rev-parse", "--verify"]:
                 return subprocess.CompletedProcess(command, 0, "a" * 40 + "\n", "")
+            if command[1:3] == ["rev-parse", "--is-shallow-repository"]:
+                return subprocess.CompletedProcess(command, 0, "false\n", "")
             if command[1] == "clone":
                 partial = Path(command[-1])
                 partial.mkdir(parents=True)
@@ -166,6 +207,8 @@ class ScratchLifecycleTests(RepositoryFixture):
         def failing_clone_runner(command, *, cwd, env=None):
             if command[1:3] == ["rev-parse", "--verify"]:
                 return subprocess.CompletedProcess(command, 0, "b" * 40 + "\n", "")
+            if command[1:3] == ["rev-parse", "--is-shallow-repository"]:
+                return subprocess.CompletedProcess(command, 0, "false\n", "")
             if command[1] == "clone":
                 Path(command[-1]).mkdir(parents=True)
                 return subprocess.CompletedProcess(command, 1, "", "simulated clone failure")
