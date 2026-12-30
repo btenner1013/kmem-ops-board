@@ -2225,6 +2225,18 @@ class UpdaterCoordinator:
                 self.repo.fetch()
                 outcome = self.repo.sync(already_fetched=True)
                 LOGGER.info("Maintained checkout sync=%s", outcome.status)
+                # A bounded shadow upload cannot become the publication authority.
+                # Keep raw main/radar.gif throughout the dual-delivery qualification.
+                if (generation_ok and attempt == 1 and WEATHER_FILE in paths
+                        and "radar.gif" in paths and not handoff_offer
+                        and self.publish_reason in ("SCHEDULED", "HEARTBEAT_FAILOVER")
+                        and time.time() < 1798657500):
+                    try:
+                        from radar_shadow import stage_confirmed
+                        status = stage_confirmed(self, outcome, final_sha)
+                        LOGGER.info("Radar shadow %s commit=%s", status, short_sha(final_sha))
+                    except Exception:
+                        LOGGER.info("Radar shadow unavailable")
                 return generation_ok
 
             LOGGER.info("Remote advanced during final push attempt=%s/%s", attempt, FINAL_PUSH_ATTEMPTS)
