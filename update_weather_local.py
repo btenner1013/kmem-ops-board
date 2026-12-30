@@ -1637,6 +1637,12 @@ def load_previous_weather():
         for key in ("metarSelectedSource", "metarOriginalSource"):
             previous[key] = metar_data.get(key, "UNKNOWN")
 
+    # A returning host's local TAF may predate the last published amendment.
+    previous["taf"] = select_kmem_taf(now_z, *(
+        (data.get("taf"), parse_z_datetime(data.get("allFeedsUpdatedZ") or data.get("lastUpdatedZ")))
+        for _, _, _, data in loaded
+    ))
+
     atis_candidates = []
     for priority, source_name, path, data in loaded:
         report = data.get("atisText", "")
@@ -4025,7 +4031,7 @@ def split_taf_groups_for_windows(taf, current_utc_dt=None):
     taf_issue_dt = parse_taf_issue_datetime_utc(taf, current_utc_dt)
     text = re.sub(r"\s+", " ", (taf or "").upper()).strip()
 
-    if not text or "UNAVAILABLE" in text or "ERROR" in text or "FAILED" in text:
+    if text_is_bad(text) or re.search(r"\b(?:CNL|NIL)\b", text):
         return []
 
     groups = []
@@ -4033,6 +4039,12 @@ def split_taf_groups_for_windows(taf, current_utc_dt=None):
     main_valid = main_valid_match.group(1) if main_valid_match else ""
     main_start_dt = taf_token_start_datetime(main_valid, taf_issue_dt) if main_valid else None
     main_end_dt = taf_token_end_datetime(main_valid, taf_issue_dt) if main_valid else None
+    if taf_issue_dt > current_utc_dt or (main_end_dt and current_utc_dt >= main_end_dt):
+        return []
+    # NWSI 10-813 §4.10: the new KMEM forecast supersedes the prior one
+    # at issue. Bridge only the initial prevailing group to the coded start.
+    if main_start_dt and current_utc_dt < main_start_dt:
+        main_start_dt = taf_issue_dt
 
     markers = list(re.finditer(r"\b(FM\d{6}|PROB(?:30|40)(?: TEMPO)?|TEMPO|BECMG)\b", text))
 
@@ -5417,13 +5429,51 @@ def is_good_metar(metar):
     )
 
 
+def select_kmem_taf(now_z, *candidates):
+    """Rank (raw, cache timestamp) pairs by issuance, including withdrawals."""
+    best, selected = None, ""
+    for raw, anchor in candidates:
+        if not isinstance(raw, str) or len(raw) > 18000 or text_is_bad(raw):
+            continue
+        text = " ".join(raw.upper().split()).removesuffix("=").strip()
+        header = re.fullmatch(
+            r"TAF (?:(AMD|COR) )?KMEM (\d{6})Z (?:(\d{4}/\d{4}) )?(.+)", text
+        )
+        if not header:
+            continue
+        revision, stamp, window, body = header.groups()
+        issued = parse_taf_issue_datetime_utc(text, anchor or now_z)
+        if issued > now_z or issued.strftime("%d%H%M") != stamp:
+            continue
+        if anchor and (issued > anchor + timedelta(minutes=5) or issued != parse_taf_issue_datetime_utc(text, now_z)):
+            continue  # Never reinterpret an old cache's DDHHMMZ in another month.
+        withdrawn = body in {"CNL", "NIL"}
+        if window:
+            start = taf_token_start_datetime(window, issued)
+            end = taf_token_end_datetime(window, issued)
+            # Match the Clock's bounds, including amendments with an earlier coded start.
+            if (not start or not end or not start < end <= start + timedelta(hours=72)
+                    or start > issued + timedelta(hours=72) or issued >= end):
+                continue
+        if not withdrawn:
+            if not window or re.search(r"\b(?:TAF|BECMG|CNL|NIL)\b|\b[A-Z][A-Z0-9]{3} \d{6}Z\b", body):
+                continue
+            base = re.split(r"\b(?:FM\d{6}|TEMPO|PROB30|PROB40|RMK)\b", body, maxsplit=1)[0]
+            if not re.search(r"\b(?:[MP]?\d+(?:/\d+)?SM|SKC|CLR|(?:FEW|SCT|BKN|OVC|VV)\d{3}(?:CB)?)\b", base):
+                continue
+        rank = (issued, withdrawn, revision == "COR", revision == "AMD")
+        if best is None or rank > best:
+            best, selected = rank, raw
+    return selected
+
+
 def is_good_taf(taf):
     text = (taf or "").upper().strip()
 
     if text_is_bad(text):
         return False
 
-    return "TAF" in text and "KMEM" in text and re.search(r"\b\d{4}/\d{4}\b", text) is not None
+    return "TAF" in text and "KMEM" in text and re.search(r"\b(?:\d{4}/\d{4}|CNL|NIL)\b", text) is not None
 
 
 def is_good_atis(atis_text):
@@ -6810,14 +6860,12 @@ def build_weather_json():
         metar_fetch_status = "FAILED_NO_LAST_GOOD"
         print("METAR fetch failed; no valid last-known-good METAR available.")
 
-    if is_good_taf(taf_current):
-        taf = taf_current
-    elif is_good_taf(previous_data.get("taf", "")):
-        taf = previous_data.get("taf", "")
+    taf = select_kmem_taf(now_z, (taf_current, None), (previous_data.get("taf"), None))
+    if taf and taf != taf_current:
         taf_fetch_status = "USED_LAST_GOOD"
         last_known_good_used["taf"] = True
-        print("TAF fetch failed; using last-known-good TAF.")
-    else:
+        print("TAF fetch failed or regressed; using last-known-good TAF.")
+    elif not taf:
         taf = "TAF unavailable"
         taf_fetch_status = "FAILED_NO_LAST_GOOD"
         print("TAF fetch failed; no valid last-known-good TAF available.")
