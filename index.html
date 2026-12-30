@@ -4539,6 +4539,8 @@ async function setRadarNexradOnly(){
     radarDelivery=modified||radarDelivery;
     url=null;
     if(current.src.startsWith("blob:"))URL.revokeObjectURL(current.src);
+    // Fire TV's document listener cannot see a load on a detached image.
+    candidate.dispatchEvent(new Event("load"));
   }catch(error){
     if(!load.signal.aborted)console.warn("KMEM radar refresh failed",error);
   }finally{

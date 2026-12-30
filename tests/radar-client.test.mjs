@@ -42,15 +42,16 @@ test("bad LZW references and wrong pixel counts in later frames cannot pass a go
 
 function client(){
   const issued=[],released=[],requests=[],warnings=[];
-  const env={decode:async()=>{},response:()=>new Response(make())};
+  const env={decode:async()=>{},response:()=>new Response(make()),events:[]};
   class Image {
     constructor(){this.src="";this.className="radarimg";this.naturalWidth=600;this.naturalHeight=550;}
     async decode(){await env.decode();}
     replaceWith(next){assert.equal(this,env.current);env.current=next;}
+    dispatchEvent(event){env.events.push({attached:env.current===this,type:event.type,bubbles:event.bubbles});}
   }
   env.current=new Image();
   env.load=vm.runInNewContext(source+"\nsetRadarNexradOnly",{
-    document:{getElementById:()=>env.current},Image,AbortController,Blob,setTimeout,clearTimeout,
+    document:{getElementById:()=>env.current},Image,Event,AbortController,Blob,setTimeout,clearTimeout,
     fetch:(url,options)=>{requests.push({url,options});return env.response();},
     URL:{createObjectURL(blob){issued.push(blob);return "blob:"+issued.length;},
       revokeObjectURL(url){released.push(url);}},
@@ -58,6 +59,25 @@ function client(){
   });
   return Object.assign(env,{issued,released,requests,warnings});
 }
+
+test("Fire TV receives one attached load per new decoded loop and none for retained radar",async()=>{
+  const c=client();
+  const event={attached:true,type:"load",bubbles:false};
+  await c.load();
+  assert.deepEqual(c.events,[event]);
+  await c.load();
+  c.response=()=>new Response(null,{status:404});
+  await c.load();
+  c.response=()=>new Response(make(3));
+  c.decode=async()=>{throw Error("bad decode");};
+  await c.load();
+  assert.deepEqual(c.events,[event]);
+  c.decode=async()=>{};
+  await c.load();
+  assert.deepEqual(c.events,[event,event]);
+  assert.equal(c.requests.length,5);
+  assert.deepEqual(c.warnings.length,2);
+});
 
 test("one fetch, no broken cold image, byte-identical swap only after successful decode",async()=>{
   const c=client();
