@@ -21,6 +21,8 @@ import {
 
 import { calendarDate, historyBounds } from "./aviation-weather-history.js";
 
+import { SIG_FILTERS, significantMatches } from "./aviation-sigwx.js";
+
 const PRODUCT_NAMES = new Set(["ATIS", "REPORTS", "METEOGRAM"]);
 const LOOKUP_TIMEOUT_MS = 30000;
 const METEOGRAM_REFRESH_MS = 5 * 60 * 1000;
@@ -388,11 +390,70 @@ async function writeDecodedTafClipboard(clipboard, text) {
   await clipboard.writeText(text);
 }
 
+// Keep data attached to its own rendered card, including off-page print rows.
+// Building a print view must never toggle a decoder or fetch a report.
+const cardReport = new WeakMap();
+
+export function lookupPrintTimes(station, range, window, asOf) {
+  const hours = LOOKUP_RANGES.find(item=>item.value===range)?.hours;
+  const end = window ? Math.min(window.endMs,asOf) : asOf;
+  const start = window?.startMs ?? (hours ? asOf - hours*3600000 : null);
+  const zone = resolveStationTimeZone(station);
+  const interval = fmt => start === null ? "As of " + fmt(end)
+    : fmt(start) + " – " + fmt(end) + (window && window.endMs <= asOf ? " (end excluded)" : "");
+  return [
+    ["ZULU",interval(t=>new Date(t).toISOString().slice(0,19).replace("T"," ")+"Z")],
+    ["LOCAL",zone ? interval(t=>formatStationLocalTime(new Date(t),station)
+      .replace(/(\d{2})(\d{2})L/,(_,h,m)=>h+":"+m+":"+new Date(t).toISOString().slice(17,19)+"L"))+" · "+zone : "Station local time unavailable"],
+  ];
+}
+
+// Use the existing decoder. Remove pictograms in the print-only copy so
+// weather information is legible on monochrome printers without emoji fonts.
+export function lookupPrintDecode(report) {
+  const decoded = decodedReport(report);
+  if (!decoded) return [];
+  const clean = value=>String(value).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
+  const sections = decoded.sections.filter(section=>section.heading !== "Report").map(section=>{
+    const heading = section.heading === "Conditions" ? "Conditions"
+      : section.heading.replace("TEMPORARY","TEMPO").replace("BECOMING","BECMG");
+    const text = section.lines.map(({label,value})=>{
+      const detail = clean(value);
+      return label.toLowerCase() === detail.toLowerCase() ? detail : label+" "+detail;
+    }).join(" · ");
+    return [heading,text];
+  }).filter(([,text])=>text);
+  if (decoded.undecoded?.length) sections.push(["Undecoded",decoded.undecoded.join(" ")]);
+  return sections;
+}
+
+function appendPrintDecode(card) {
+  const report = cardReport.get(card);
+  if (!report || report.product === "ATIS" || card.querySelector(".aviation-print-decode")) return;
+  const sections = lookupPrintDecode(report);
+  if (!sections.length) return;
+  const doc = card.ownerDocument;
+  const box = doc.createElement("div");
+  box.className = "aviation-print-decode";
+  const title = doc.createElement("strong");
+  title.textContent = "DECODED  /  FOR REFERENCE ONLY";
+  box.append(title);
+  for (const [heading,text] of sections) {
+    const section = doc.createElement("div");
+    const label = doc.createElement("b");
+    label.textContent = heading;
+    section.append(label,doc.createTextNode("  "+text));
+    box.append(section);
+  }
+  card.append(box);
+}
+
 export function renderResultCards(container, reports) {
   clearChildren(container);
   for (const report of reports) {
     const card = document.createElement("article");
     card.className = "aviation-lookup-result";
+    cardReport.set(card,report);
 
     const meta = document.createElement("div");
     meta.className = "aviation-lookup-result-meta";
@@ -427,6 +488,14 @@ export function renderResultCards(container, reports) {
       const age = ageLabel ? ` · ${ageLabel}` : "";
       warning.textContent = `LAST REPORTED ATIS · NOT OPERATIONAL-CURRENT${age}`;
       card.appendChild(warning);
+    }
+    for (const match of report.sigMatches || []) {
+      const line = document.createElement("div");
+      line.className = "aviation-sig-match";
+      const phase = document.createElement("strong");
+      phase.textContent = match.label;
+      line.append(phase, document.createTextNode(match.reasons.join(" · ")));
+      card.appendChild(line);
     }
     card.append(rawLabel, raw);
 
@@ -559,6 +628,7 @@ export function initializeAviationWeatherLookup(doc = document) {
   const start = doc.getElementById("aviationHistoryStart");
   const end = doc.getElementById("aviationHistoryEnd");
   let searchWindow = null;
+  let searchedAt = null;
   const pages = new Map();
 
   function dateFields() {
@@ -601,11 +671,21 @@ export function initializeAviationWeatherLookup(doc = document) {
     node.appendChild(detail);
   }
 
-  function showReports(node,response) {
-    if (!response.coverage) return renderResultCards(node,response.reports);
+  // Filter the immutable search response before paging. Coverage, provider
+  // warnings, gaps and age always describe the original source response.
+  function filtered(reports) {
+    if (!sigToggle?.checked || product === "METEOGRAM") return reports;
+    return reports.flatMap(report => {
+      const sigMatches = significantMatches(report, sigSelection);
+      return sigMatches.length ? [{...report, sigMatches}] : [];
+    });
+  }
+
+  function showReports(node,response,reports) {
+    if (!response.coverage) return renderResultCards(node,reports);
     clearChildren(node);
     historyNote(node,response);
-    const reports=response.reports, size=40;
+    const size=40;
     const list=doc.createElement("div");
     list.className="aviation-history-list";
     const page={list,reports,offset:0};
@@ -661,6 +741,55 @@ export function initializeAviationWeatherLookup(doc = document) {
   const view = doc.defaultView || window;
   const sharedFetch = (...args) => view.fetch(...args);
 
+  const sigControls = doc.getElementById("aviationSigControls");
+  const sigToggle = doc.getElementById("aviationSigToggle");
+  const sigOptions = doc.getElementById("aviationSigOptions");
+  const sigMenu = doc.getElementById("aviationSigMenu");
+  const sigChoices = doc.getElementById("aviationSigChoices");
+  let sigSelection = ["all"];
+  let refreshMatches = null;
+  if (sigToggle) {
+    const choices = Object.entries(SIG_FILTERS).map(([key,text]) => {
+      const label = doc.createElement("label");
+      const box = doc.createElement("input");
+      box.type = "checkbox";
+      box.dataset.sigFilter = key;
+      box.checked = key === "all";
+      label.append(box,doc.createTextNode(text));
+      sigChoices.appendChild(label);
+      return box;
+    });
+    function select(keys) {
+      sigSelection = keys.length ? keys : ["all"];
+      for (const box of choices) box.checked = sigSelection.includes(box.dataset.sigFilter);
+      sigOptions.hidden = !sigToggle.checked;
+      const short = sigSelection.length > 1 ? sigSelection.length + " selected"
+        : sigSelection[0] === "all" ? "All" : SIG_FILTERS[sigSelection[0]].split(" / ")[0];
+      sigOptions.textContent = short;
+      sigOptions.title = sigSelection.map(k=>SIG_FILTERS[k]).join(" · ");
+      sigOptions.setAttribute("aria-label","Choose SIG WX filters, " + sigOptions.title);
+      refreshMatches?.();
+      results.scrollTop = 0;
+    }
+    sigToggle.addEventListener("change",()=>select(["all"]));
+    sigOptions.addEventListener("click",()=>sigMenu.showModal());
+    sigMenu.addEventListener("click",e=>{ if(e.target===sigMenu){
+      const r=sigMenu.getBoundingClientRect();
+      if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) sigMenu.close();
+    }});
+    sigChoices.addEventListener("change",e=>{
+      const keys = choices.filter(box=>box.checked && box.dataset.sigFilter!=="all").map(box=>box.dataset.sigFilter);
+      select(e.target.dataset.sigFilter === "all" ? ["all"] : keys);
+    });
+    doc.getElementById("aviationSigDone").addEventListener("click",()=>sigMenu.close());
+    doc.getElementById("aviationSigReset").addEventListener("click",()=>{
+      sigMenu.close();
+      sigToggle.checked = false;
+      select(["all"]);
+      sigToggle.focus();
+    });
+  }
+
   function disposeMeteogram() {
     activeMeteogram?.destroy?.();
     activeMeteogram = null;
@@ -688,6 +817,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     activeController?.abort();
     activeController = null;
     updateReportSelection = null;
+    refreshMatches = null;
     submitButton.disabled = false;
     disposeMeteogram();
     currentReports = [];
@@ -699,20 +829,30 @@ export function initializeAviationWeatherLookup(doc = document) {
 
   function updatePrintSummary() {
     const rangeLabel = rangeSelect.options?.[rangeSelect.selectedIndex]?.textContent || rangeSelect.value;
-    const now = new Date();
+    const station = normalizeIcao(stationInput.value);
+    const filtered = sigToggle?.checked && product !== "METEOGRAM";
+    const selected = product === "REPORTS" ? reportSwitches.filter(input=>input.checked).map(input=>input.dataset.aviationReport) : [product];
+    const totals = selected.map(name=>{
+      const n = currentReports.filter(r=>(r.product === "SPECI" ? "METAR" : r.product) === name).length;
+      return n+" "+(name==="METAR" ? "METAR/SPECI" : name);
+    });
+    const count = currentReports.length;
+    const warning = status.classList.contains("aviation-lookup-status-warning") ? status.innerText.trim().replace(/\s+/g," ") : "";
     printSummary.textContent = "";
-    for (const [label, value] of [
-      ["AIRPORT", normalizeIcao(stationInput.value)],
-      ["PRODUCT", product === "REPORTS"
-        ? [...new Set(currentReports.map((r) => r.product === "SPECI" ? "METAR" : r.product))].join(" / ")
-        : product],
-      ["RANGE", searchWindow ? rangeLabel+" · "+new Date(searchWindow.startMs).toISOString()+" – "+
-        new Date(searchWindow.endMs).toISOString()+" · "+searchWindow.timeZone : rangeLabel],
-      ["GENERATED", `${now.toISOString().slice(0, 16).replace("T", " ")}Z`],
+    for (const [label,value] of [
+      ["AIRPORT",station],
+      ["PRODUCT",selected.join(" / ")],
+      ["RANGE",rangeLabel],
+      ["GENERATED",new Date().toISOString().slice(0,16).replace("T"," ")+"Z"],
+      ...lookupPrintTimes(station,rangeSelect.value,searchWindow,searchedAt),
+      ["REPORTS",count+" total · "+totals.join(" / ")],
+      ["SIG WX",filtered ? sigOptions.title : "Off"],
+      ...(warning ? [["NOTICE",warning]] : []),
     ]) {
       const row = doc.createElement("div");
       const term = doc.createElement("strong");
-      term.textContent = `${label}: `;
+      if (["ZULU","LOCAL","NOTICE"].includes(label)) row.className = "aviation-print-span";
+      term.textContent = label + ": ";
       row.append(term, doc.createTextNode(value));
       printSummary.appendChild(row);
     }
@@ -861,6 +1001,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     }
     panel.classList.toggle("aviation-lookup-panel-meteogram", normalized === "METEOGRAM");
     filters.hidden = normalized !== "REPORTS";
+    if (sigControls) sigControls.hidden = normalized === "METEOGRAM";
     dateFields();
     for (const button of productButtons) {
       const selected = button.dataset.aviationProduct === normalized;
@@ -874,9 +1015,16 @@ export function initializeAviationWeatherLookup(doc = document) {
     activeController?.abort();
     activeController = null;
     updateReportSelection = null;
+    refreshMatches = null;
     stopMeteogramRefresh();
     disposeMeteogram();
     closeMeteogramPrintSetup({ restoreFocus: false });
+    if (sigToggle) {
+      if (sigMenu.open) sigMenu.close();
+      sigToggle.checked = false;
+      sigOptions.hidden = true;
+      sigSelection = ["all"];
+    }
     doc.body.classList.remove("aviation-meteogram-printing");
     if (meteogramPrintPages) {
       meteogramPrintPages.hidden = true;
@@ -898,7 +1046,7 @@ export function initializeAviationWeatherLookup(doc = document) {
 
     function updateSummary() {
       const visible = groups.filter(({ input }) => input.checked);
-      currentReports = visible.flatMap(({ response }) => response?.reports || []);
+      currentReports = visible.flatMap(group => group.filtered || []);
       const pending = visible.filter(({ response }) => !response);
       printButton.disabled = !currentReports.length || (pending.length>0 && !!searchWindow);
       submitButton.disabled = pending.length > 0;
@@ -916,7 +1064,8 @@ export function initializeAviationWeatherLookup(doc = document) {
       const count = currentReports.length;
       if (count && pending.length) details.push(`${pending[0].name} LOADING...`);
       const headline = count ? `${count} ${count === 1 ? "REPORT" : "REPORTS"}`
-        : pending.length ? "LOADING..." : details.shift();
+        : pending.length ? "LOADING..." : sigToggle?.checked && visible.some(g=>g.response?.reports.length)
+          ? "NO SIG WX MATCHES" : details.shift();
       const tone = warning ? (count || pending.length ? "warning" : "error")
         : pending.length ? "loading" : "success";
       setStatus(status, headline, details.join(" · "), tone);
@@ -932,7 +1081,8 @@ export function initializeAviationWeatherLookup(doc = document) {
       if (!previous || previous.raw !== next?.raw || previous.timestamp !== next?.timestamp
         || previous.variant !== next?.variant || previous.product !== next?.product) {
         const expanded = group.node.querySelector?.('[aria-expanded="true"]');
-        showReports(group.node, response);
+        group.filtered = filtered(response.reports);
+        showReports(group.node, response, group.filtered);
         if (expanded) group.node.querySelector(".aviation-lookup-decode-toggle")?.click();
       }
       updateSummary();
@@ -955,6 +1105,15 @@ export function initializeAviationWeatherLookup(doc = document) {
         options.signal.removeEventListener("abort", cancel);
       }
     }
+
+    refreshMatches = () => {
+      for (const group of groups) {
+        if (!group.response) continue;
+        group.filtered = filtered(group.response.reports);
+        showReports(group.node, group.response, group.filtered);
+      }
+      updateSummary();
+    };
 
     // Retain results and decoder state within this exact station/range.
     // A product disabled before a new search is fetched only if enabled.
@@ -986,6 +1145,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     const currentRequest = requestNumber;
     activeController?.abort();
     updateReportSelection = null;
+    refreshMatches = null;
     const controller = new AbortController();
     activeController = controller;
 
@@ -999,6 +1159,7 @@ export function initializeAviationWeatherLookup(doc = document) {
     pages.clear();
     dateFields();
     const lookupNow = new Date();
+    searchedAt = lookupNow.getTime();
     const history = HISTORY_RANGES.has(rangeSelect.value);
     const selection = {timeMode:zone?.disabled?"Z":zone?.value, date:day?.value, start:start?.value, end:end?.value};
     searchWindow = null;
@@ -1128,17 +1289,18 @@ export function initializeAviationWeatherLookup(doc = document) {
         printButton.disabled = false;
         return;
       }
-      setStatus(
-        status,
-        response.lastReported
-          ? `${count} LAST REPORTED ${count === 1 ? "ATIS" : "REPORTS"}`
-          : `${count} ${count === 1 ? "REPORT" : "REPORTS"}`,
-        response.coverage ? "" : response.detail,
-        response.partialFailures || response.lastReported ? "warning" : "success",
-      );
-      currentReports = response.reports;
-      printButton.disabled = false;
-      showReports(results, response);
+      refreshMatches = () => {
+        currentReports = filtered(response.reports);
+        const count = currentReports.length;
+        const headline = !count ? "NO SIG WX MATCHES"
+          : response.lastReported ? count + " LAST REPORTED " + (count === 1 ? "ATIS" : "REPORTS")
+          : count + (count === 1 ? " REPORT" : " REPORTS");
+        setStatus(status, headline, response.coverage ? "" : response.detail,
+          response.partialFailures || response.lastReported ? "warning" : "success");
+        printButton.disabled = !count;
+        showReports(results, response, currentReports);
+      };
+      refreshMatches();
       return;
     }
 
@@ -1178,17 +1340,31 @@ export function initializeAviationWeatherLookup(doc = document) {
   });
 
   closeButton.addEventListener("click", close);
+  let printReturn = null;
   printButton.addEventListener("click", () => {
     if (!currentReports.length) return;
     if (product === "METEOGRAM" && openMeteogramPrintSetup()) return;
+    printReturn = {top:results.scrollTop,request:requestNumber,focused:doc.activeElement===printButton};
     prepareHistoryPrint();
+    for (const card of results.querySelectorAll(".aviation-lookup-result")) {
+      if (card.closest("[hidden]")) continue;
+      // SIG WX prints every matching decode. Unfiltered printing keeps the
+      // original behavior of including only decoders explicitly opened.
+      if (sigToggle?.checked || card.querySelector(".aviation-lookup-decoded:not([hidden])")) appendPrintDecode(card);
+    }
     updatePrintSummary();
     doc.body.classList.add("aviation-lookup-printing");
     view.print();
   });
   view.addEventListener("afterprint", () => {
-    results.querySelectorAll?.(".aviation-history-print").forEach(node=>node.remove());
+    results.querySelectorAll?.(".aviation-history-print, .aviation-print-decode").forEach(node=>node.remove());
     doc.body.classList.remove("aviation-lookup-printing");
+    const prior = printReturn;
+    printReturn = null;
+    if (prior && prior.request===requestNumber && !overlay.hidden) {
+      results.scrollTop = prior.top;
+      if (prior.focused) printButton.focus({preventScroll:true});
+    }
     doc.body.classList.remove("aviation-meteogram-printing");
     if (meteogramPrintPages) {
       meteogramPrintPages.hidden = true;
@@ -1266,6 +1442,7 @@ export function initializeAviationWeatherLookup(doc = document) {
   }
 
   overlay.addEventListener("keydown", (event) => {
+    if (sigMenu?.open) return; // Native dialog handles focus and Escape.
     const printSetupOpen = Boolean(meteogramPrintSetup && !meteogramPrintSetup.hidden);
     if (event.key === "Escape") {
       event.preventDefault();

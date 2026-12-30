@@ -14,6 +14,8 @@ import {
   formatReportIdentity,
   formatZulu,
   getAtisGuruReference,
+  lookupPrintTimes,
+  lookupPrintDecode,
   renderResultCards,
   renderAtisGuruReference,
   toggleDecodedReport,
@@ -634,6 +636,35 @@ test("responsive board widths exclude the vertical scrollbar gutter", () => {
     indexHtml,
     /\/\* Phone-first compact board\.[\s\S]*?html,body\{\s*width:100% !important;\s*max-width:100% !important;[\s\S]*?\.board\{[\s\S]*?width:100% !important;\s*max-width:100% !important;/,
   );
+});
+
+test("printed endpoints use the actual search, with both offsets across the Memphis fall-back", () => {
+  const startMs = Date.parse("2026-11-01T06:30:00Z");
+  const endMs = Date.parse("2026-11-01T07:30:00Z");
+  const asOf = Date.parse("2026-11-02T07:32:34Z");
+  const custom = Object.fromEntries(lookupPrintTimes("KMEM","custom",{startMs,endMs},asOf));
+  assert.equal(custom.ZULU,"2026-11-01 06:30:00Z – 2026-11-01 07:30:00Z (end excluded)");
+  assert.match(custom.LOCAL,/01:30:00L \(UTC-5\).*01:30:00L \(UTC-6\).*America\/Chicago/);
+  const rolling = Object.fromEntries(lookupPrintTimes("KMEM","720",{startMs:asOf-720*3600000,endMs:asOf+1},asOf));
+  assert.equal(rolling.ZULU,"2026-10-03 07:32:34Z – 2026-11-02 07:32:34Z");
+  assert.match(rolling.LOCAL,/02:32:34L \(UTC-5\).*01:32:34L \(UTC-6\)/);
+  assert.equal(lookupPrintTimes("KMEM","24",null,asOf)[0][1],"2026-11-01 07:32:34Z – 2026-11-02 07:32:34Z");
+  assert.equal(lookupPrintTimes("ZZZZ","recent",null,asOf)[1][1],"Station local time unavailable");
+});
+
+test("paper copy retains observed groups, trend distinction, forecast periods and undecoded fields in plain text",()=>{
+  const fixture={station:"KMEM",timestamp:"2026-12-06T07:54:00Z"};
+  const obs=lookupPrintDecode({...fixture,product:"SPECI",raw:"SPECI KMEM 060754Z 17010G28KT 2SM R36L/6000VP6000FT +TSRA BR BKN012 TEMPO 1SM FG RMK AO2 XYZ $"});
+  assert.equal(JSON.stringify(obs).match(/maintenance indicator/gi)?.length,1);
+  assert.match(obs[0][1],/gusting 28 kt.*Runway 36L.*heavy rain.*Mist/i);
+  assert(obs.some(([head,value])=>head.includes("not observed")&&value.includes("TEMPO")));
+  assert(obs.some(([head,value])=>head==="Undecoded"&&value.includes("XYZ")));
+  const taf=lookupPrintDecode({...fixture,product:"TAF",raw:"TAF KMEM 060754Z 0608/0712 17010KT P6SM FEW250 WS020/19045KT PROB30 TEMPO 0610/0614 1SM +TSRA BKN008CB"});
+  assert.match(taf[0][1],/Low-level wind shear/);
+  assert.equal(taf[1][0],"PROB30 TEMPO");
+  assert.match(taf[1][1],/UTC .*Station Local .*heavy rain/i);
+  assert.doesNotMatch(JSON.stringify([obs,taf]),/\p{Extended_Pictographic}/u);
+  assert.deepEqual(lookupPrintDecode({...fixture,product:"ATIS",raw:"MEM ATIS INFO T 0754Z."}),[]);
 });
 
 test("print layout is black-and-white lookup-only output", () => {

@@ -1343,6 +1343,18 @@ body.getac-preset .mil-notam-active .mil-notam-crawl{
         <label><input type="checkbox" role="switch" data-aviation-report="METAR" checked>METAR</label>
         <label><input type="checkbox" role="switch" data-aviation-report="TAF" checked>TAF</label>
       </div>
+      <div id="aviationSigControls" class="aviation-lookup-filters aviation-sig-controls" role="group" aria-label="Significant weather">
+        <label><input type="checkbox" role="switch" id="aviationSigToggle">SIG WX</label>
+        <button type="button" id="aviationSigOptions" aria-haspopup="dialog" aria-controls="aviationSigMenu" hidden>All</button>
+      </div>
+      <dialog id="aviationSigMenu" aria-labelledby="aviationSigTitle">
+        <strong id="aviationSigTitle">SIG WX</strong>
+        <div id="aviationSigChoices"></div>
+        <div class="aviation-sig-actions">
+          <button type="button" id="aviationSigReset">Reset</button>
+          <button type="button" id="aviationSigDone">Done</button>
+        </div>
+      </dialog>
       <div id="aviationWeatherLookupStatus" class="aviation-lookup-status" role="status" aria-live="polite">
         <strong>READY</strong>
       </div>

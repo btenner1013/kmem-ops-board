@@ -344,6 +344,7 @@ async function loadLookupController({ doc, lookupAviationWeather: lookup, render
   };
 
   let source = lookupJs
+    .replace('"./aviation-sigwx.js"', JSON.stringify(new URL("../aviation-sigwx.js",import.meta.url).href))
     .replace('"./aviation-weather-history.js"', JSON.stringify(new URL("../aviation-weather-history.js",import.meta.url).href))
     .replace(
       /import \{[\s\S]*?\} from "\.\/aviation-weather-lookup-core\.js";/,

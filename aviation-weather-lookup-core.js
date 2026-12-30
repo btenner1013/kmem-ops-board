@@ -343,7 +343,7 @@ function decodeRvrToken(tokenValue) {
   return `Runway ${match[1]}: ${render(match[2])}${match[3] ? ` varying to ${render(match[3])}` : ""}`;
 }
 
-function decodeConditionTokens(tokens, { taf = false } = {}) {
+export function decodeConditionTokens(tokens, { taf = false } = {}) {
   const decoded = { winds: [], ...(taf ? { windShear: [], layers: [] } : { recentWeather: [] }),
     visibility: [], rvr: [], weatherGroups: [], sky: [], pressure: [], flags: [], undecoded: [] };
   for (let index = 0; index < tokens.length; index += 1) {
@@ -857,18 +857,21 @@ export function decodeTafReport(value, options = {}) {
   };
 
   const finishCurrent = () => {
-    const conditions = decodeConditionTokens(current.tokens, { taf: true });
-    const labels = tafPeriodLabels(current.start, current.end, station);
-    blocks.push({
+    // Archive filtering needs period boundaries and codes only. Skip the
+    // per-card decode and local time formatting until the user asks for them.
+    const period = {
       type: current.type,
       sourceToken: current.sourceToken,
       startUtc: current.start ? current.start.toISOString() : "",
       endUtc: current.end ? current.end.toISOString() : "",
-      utcLabel: labels.utc,
-      localLabel: labels.local,
-      conditions,
-      undecoded: conditions.undecoded,
-    });
+    };
+    if (options.periodsOnly) {
+      blocks.push({ ...period, tokens: current.tokens });
+      return;
+    }
+    const conditions = decodeConditionTokens(current.tokens, { taf: true });
+    const labels = tafPeriodLabels(current.start, current.end, station);
+    blocks.push({ ...period, utcLabel: labels.utc, localLabel: labels.local, conditions, undecoded: conditions.undecoded });
   };
 
   const trimLastPrevailingBlockAt = (nextStart) => {
@@ -879,8 +882,9 @@ export function decodeTafReport(value, options = {}) {
       const blockStart = asDate(block.startUtc);
       const blockEnd = asDate(block.endUtc);
       if (!blockStart || nextStart <= blockStart || (blockEnd && nextStart >= blockEnd)) return;
-      const labels = tafPeriodLabels(blockStart, nextStart, station);
       block.endUtc = nextStart.toISOString();
+      if (options.periodsOnly) return;
+      const labels = tafPeriodLabels(blockStart, nextStart, station);
       block.utcLabel = labels.utc;
       block.localLabel = labels.local;
       return;
@@ -948,6 +952,9 @@ export function decodeTafReport(value, options = {}) {
   }
   finishCurrent();
 
+  if (options.periodsOnly) return { blocks, validity: validity && {
+    startUtc:validity.start.toISOString(), endUtc:validity.end.toISOString(),
+  } };
   const validityLabels = validity ? tafPeriodLabels(validity.start, validity.end, station) : { utc: header[4], local: "LOCAL TIME UNAVAILABLE" };
   const reportLines = [
     { label: "Issued", value: issueTime ? formatUtcDateTime(issueTime) : header[3] || "ISSUE TIME UNAVAILABLE" },
