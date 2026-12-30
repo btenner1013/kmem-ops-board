@@ -20,6 +20,7 @@ OPENING = 12
 OPENING_BYTES = 1299853
 LIMIT = OPENING + 12
 SECONDS = 7.0
+MAX_EXPIRY_SECONDS = 5.0
 START = datetime(2026, 12, 30, 20, 25, tzinfo=timezone.utc).timestamp()
 END = datetime(2026, 12, 30, 23, 40, tzinfo=timezone.utc).timestamp()
 SWITCH = "radar_qualification.json"
@@ -116,9 +117,17 @@ def candidate(co, owner, started, parsed, deadline, persistent=False):
     if persistent:
         if not prior or not any(lifecycle.anchor(a,prior[0]) for a in assets):
             return None
+        expiry_start = time.monotonic()
         retired=lifecycle.expire_one(co,owner,assets,prior,deadline)
         if retired is not None:
-            LOG.info("Radar temporary transfer expired id=%d",retired)
+            # Charge only confirmed expiry work separately. Its four Git
+            # checks and three API operations must not consume the normal
+            # transfer window. No sleeping, retry, or lease extension.
+            elapsed = time.monotonic() - expiry_start
+            if time.monotonic() >= deadline:
+                return None
+            deadline += min(elapsed, MAX_EXPIRY_SECONDS)
+            LOG.info("Radar temporary transfer expired id=%d seconds=%.3f",retired,elapsed)
             assets=[a for a in assets if a["id"]!=retired]
             before=inventory(assets)
     if (not before or len(assets) >= LIMIT
@@ -132,12 +141,17 @@ def candidate(co, owner, started, parsed, deadline, persistent=False):
     fresh = transport._assets(directory, deadline)
     after = inventory(fresh)
     if (not after or len(after) != len(before)+1 or not before < after
-            or not enabled(scratch) or time.monotonic() >= deadline):
+            or not enabled(scratch)):
+        LOG.info("Radar upload inventory not confirmed")
         return None
     new, = [a for a in fresh if a["name"] == name]
     if (not transport.verified_asset(new) or new["size"] != len(body)
             or persistent and not lifecycle.uploaded(new,owner.lease_sha,parsed["firstSeenUtc"])
             or any(a["id"] == new["id"] for a in assets)):
+        LOG.info("Radar upload identity not confirmed")
+        return None
+    if time.monotonic() >= deadline:
+        LOG.info("Radar transfer deadline before readback")
         return None
     current = dict(parsed, assetId=new["id"])
     linked = {"schemaVersion": 1, "current": current, "previous": prior[0] if prior else None}
@@ -145,8 +159,10 @@ def candidate(co, owner, started, parsed, deadline, persistent=False):
     with tempfile.TemporaryDirectory(dir=directory, prefix="radar-readback-") as tmp:
         from pathlib import Path
         cache = Path(tmp)
-        if (fetch.hydrate(raw, cache, deadline=deadline) != "READY"
+        status = fetch.hydrate(raw, cache, deadline=deadline)
+        if (status != "READY"
                 or local.cache_entry(cache, "current") != (current, body)):
+            LOG.info("Radar readback not confirmed status=%s remaining=%.3f",status,deadline-time.monotonic())
             if (cache/"retry-after").is_file():
                 retry=int(local.read(cache/"retry-after",24))
                 if retry>pause:

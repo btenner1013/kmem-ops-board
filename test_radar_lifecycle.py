@@ -113,8 +113,54 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.stage(),self.link)
         self.assertEqual(self.expired,[api.PREFIX+"/assets/150"])
         self.assertEqual(len(self.staged),1)
-        self.assertEqual({c.args[-1] for c in self.sub.call_args_list+[self.body.call_args]},
-                         {self.assets.call_args.args[-1]})
+        self.assertEqual(self.body.call_args.args[-1], self.assets.call_args.args[-1])
+        self.assertLessEqual(self.body.call_args.args[-1],self.assets.call_args_list[0].args[-1]+5)
+
+    def timed_rotation(self,maintenance,transfer,*,rotate=True):
+        # Reproduce the 23:36 split (upload present, manifest unchanged) with
+        # synthetic durations. No real sleep or service access.
+        start=self.co.cycle_started_monotonic
+        original=self.initial+self.temp
+        final=self.initial+(self.temp[1:] if rotate else self.temp)+[self.created]
+        if not rotate:
+            self.expiry.write_bytes(b'{"enabled":false}')
+        with patch.object(time,"monotonic",return_value=start) as timer:
+            def inventory(_folder,deadline):
+                if self.assets.call_count==1:
+                    timer.return_value+=0.5
+                    return original
+                timer.return_value+=transfer-1
+                return final
+            def process(args,cwd,deadline):
+                if "DELETE" in args:
+                    timer.return_value+=maintenance
+                return self.fake_process(args,cwd,deadline)
+            def readback(record,deadline):
+                timer.return_value+=0.5
+                return dual.VALID
+            self.assets.side_effect=inventory
+            self.sub.side_effect=process
+            self.body.side_effect=readback
+            result=self.stage()
+            self.assertEqual(len(self.staged),1)
+            self.assertEqual(len(self.expired),int(rotate))
+            self.assertEqual(self.assets.call_count,2)
+            self.assertAlmostEqual(self.assets.call_args.args[-1]-start,
+                                   7+min(maintenance,5) if rotate else 7)
+            return result
+
+    def test_rotation_leaves_normal_transfer_budget(self):
+        self.assertEqual(self.timed_rotation(3.0,5.0),self.link)
+        self.body.assert_called_once()
+        self.assertEqual(int(self.hold.read_bytes()),int(self.now.timestamp())+61)
+
+    def test_expiry_credit_is_capped(self):
+        self.assertIsNone(self.timed_rotation(5.6,6.7))
+        self.assertEqual((self.home/d.NAME).read_bytes(),self.saved)
+
+    def test_no_extra_time_when_no_cleanup(self):
+        self.assertIsNone(self.timed_rotation(0,7.3,rotate=False))
+        self.assertEqual((self.home/d.NAME).read_bytes(),self.saved)
 
     def test_expiry_does_not_disable_tracked_recovery(self):
         self.expiry.write_bytes(b'{"enabled":false}')
