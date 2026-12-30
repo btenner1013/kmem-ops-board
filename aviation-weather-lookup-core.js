@@ -1147,7 +1147,7 @@ export function parseAtisInfoResponse(payload, requestedStation, now = new Date(
     const headerTime = String(entry?.time || raw.match(/\b(\d{4})Z\b/)?.[1] || "");
     const timestamp = resolveAtisTime(headerTime, entry?.updatedAt, now);
     const ageMinutes = timestamp ? (asDate(now).getTime() - timestamp.getTime()) / 60000 : Number.POSITIVE_INFINITY;
-    if (!timestamp || ageMinutes < -15 || ageMinutes > ATIS_CURRENT_LIMIT_MINUTES) continue;
+    if (!timestamp || ageMinutes < -15 || ageMinutes >= ATIS_CURRENT_LIMIT_MINUTES) continue;
     if (!/^[A-Z]$/.test(letter) || raw.length < 30 || !/\b(?:ATIS|INFO(?:RMATION)?)\b/i.test(raw)) continue;
     reports.push({
       product: "ATIS",
@@ -1615,7 +1615,7 @@ async function fetchKmemAtis({ station, now, fetchImpl, baseUrl, signal }) {
   const isCurrent = (
     data?.atisSourceIsCurrent === true &&
     ageMinutes < ATIS_CURRENT_LIMIT_MINUTES &&
-    (status === "OK" || status === "USED_LAST_GOOD")
+    status === "OK" && data.lastKnownGoodUsed?.atis !== true
   );
   const lastReported = !isCurrent;
   const ageDetail = roundedAgeMinutes < 120

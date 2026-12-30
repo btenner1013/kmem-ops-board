@@ -1181,5 +1181,24 @@ class AtisRecheckTests(unittest.TestCase):
         self.assertNotIn("visibilityLastKnown", recovered)
 
 
+class OperationalAgeTests(unittest.TestCase):
+    def test_original_time_controls_authority_even_with_a_new_letter(self):
+        from datetime import timedelta
+        observed = datetime(2026, 12, 30, 10, 54, tzinfo=timezone.utc)
+        for minute in (59, 60, 61, 89, 90, 91):
+            for letter in ("G", "H"):
+                report = atis(letter, "1054Z")
+                now = observed + timedelta(minutes=minute, seconds=59)
+                age = u.source_age_minutes(observed, now, completed=True)
+                self.assertEqual(age, minute)
+                status = u.freshness_status("OK", age, 60, 90)
+                ops = u.parse_atis_operations(report, status)
+                self.assertEqual(ops["sourceIsCurrent"], minute < 60)
+                self.assertEqual(ops["reportedLetter"], letter)
+        retained = u.parse_atis_operations(atis("H", "1054Z"), "USED_LAST_GOOD")
+        self.assertFalse(retained["sourceIsCurrent"])
+        self.assertEqual(retained["reportedLetter"], "H")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

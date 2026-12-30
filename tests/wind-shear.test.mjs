@@ -46,6 +46,22 @@ test('reject inconsistent timestamp, ATIS identity, and future snapshots',()=>{
   assert.equal(advanceWindShear(null,active,active.ms-6*60000),null);
 });
 
+test('an equal-time broadcast revision changes the advisory without resetting the age',()=>{
+  const issued=(letter,minute,note)=>readWindShearAtis({...sample({letter,note}),allFeedsUpdatedZ:'2026-11-29 22:'+minute+'Z'});
+  const initial=issued('G','00','');
+  const added=issued('H','05','WIND SHEAR ADVISORIES IN EFFECT.');
+  const corrected=issued('H','06','');
+  assert.equal(advanceWindShear(initial,added,now),added);
+  assert.equal(advanceWindShear(added,initial,now),added);
+  assert.equal(advanceWindShear(added,corrected,now),corrected);
+  assert.equal(advanceWindShear(corrected,added,now),corrected);
+  for(const mins of [59,60,61,89,90,91]){
+    const at=added.ms+mins*60000;
+    assert.equal(presentWindShear(added,added,at).stale,mins>=60);
+    assert.equal(advanceWindShear(added,corrected,at),mins<60?corrected:added);
+  }
+});
+
 test('explicit microburst, including a joint advisory, takes priority over ordinary shear',()=>{
   for(const note of ['MICROBURST ADZYS IN EFCT.', 'LOW LEVEL MICROBURST ADVISORIES ARE IN EFFECT.', 'WIND SHEAR/MICROBURST ADVISORIES IN EFFECT.', 'WIND SHEAR ADZYS IN EFCT. MICROBURST ADZYS IN EFCT.']){
     const r=readWindShearAtis(sample({note}));

@@ -817,7 +817,7 @@ def fetch_current_atis(
         current_reports = []
         for report in reports:
             observed = resolve_atis_observed_datetime(report, now_z, known_observed_times)
-            age = source_age_minutes(observed, now_z)
+            age = source_age_minutes(observed, now_z, completed=True)
             if age is not None and -10 <= age < ATIS_WARN_AGE_MINUTES:
                 current_reports.append(report)
         selected = choose_latest_atis_report(
@@ -1923,7 +1923,7 @@ def zulu_iso(dt):
         return ""
 
 
-def source_age_minutes(observed_dt, now_z=None):
+def source_age_minutes(observed_dt, now_z=None, *, completed=False):
     """Return source age in whole minutes, or None when the source time is unknown."""
     if not observed_dt:
         return None
@@ -1933,7 +1933,7 @@ def source_age_minutes(observed_dt, now_z=None):
         # A small negative age can happen around source clock skew; clamp it.
         if age < 0 and age > -10:
             age = 0
-        return int(round(age))
+        return int(age // 1) if completed else int(round(age))
     except Exception:
         return None
 
@@ -2759,7 +2759,7 @@ def parse_atis_operations(atis_text, atis_fetch_status="OK"):
     reported_flow = determine_flow(reported_arr_runways, reported_dep_runways)
 
     status = (atis_fetch_status or "FAILED").upper()
-    source_is_current = status in {"OK", "USED_LAST_GOOD"}
+    source_is_current = status == "OK"
     stale_closed_display = "ATIS STALE" if is_good_atis(atis_text) else "--"
 
     return {
@@ -6905,7 +6905,8 @@ def build_weather_json():
         now_z,
         known_atis_observed_times,
     )
-    atis_age_minutes = source_age_minutes(atis_observed_dt, now_z)
+    # ATIS authority uses completed minutes. A display-rounded 59:59 is still under 60.
+    atis_age_minutes = source_age_minutes(atis_observed_dt, now_z, completed=True)
     original_atis_fetch_status = atis_fetch_status
     atis_fetch_status = freshness_status(
         atis_fetch_status, atis_age_minutes, ATIS_WARN_AGE_MINUTES, ATIS_STALE_AGE_MINUTES,

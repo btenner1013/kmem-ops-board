@@ -728,6 +728,27 @@ test("KMEM retained lookup fails closed on inconsistent report identity or sourc
   assert.equal(staleFlag.reports[0].isCurrent, false);
 });
 
+test("Hotel and equal-time revisions retain their weather age at every operational boundary", async () => {
+  const original = Date.parse("2026-12-30T10:54:00Z");
+  for (const age of [59, 59.99, 60, 61, 89, 90, 91]) {
+    const now = new Date(original + age * 60000);
+    for (const letter of ["G", "H"]) {
+      const raw = `MEM ATIS INFO ${letter} 1054Z. 07004KT 10SM SCT250 02/M01 A3025. ADVS YOU HAVE INFO ${letter}.`;
+      const data = { atisText: raw, atisLetter: letter, atisReportedLetter: letter, atisSourceIsCurrent: true,
+        atisObservedZ: new Date(original).toISOString(), atisFetchStatus: "OK", allFeedsUpdatedZ: now.toISOString() };
+      const lookup = () => lookupAviationWeather({ product: "ATIS", now, fetchImpl: async () => jsonResponse(data) });
+      const result = await lookup();
+      assert.equal(result.reports[0].isCurrent, age < 60);
+      assert.equal(result.reports[0].timestamp, data.atisObservedZ);
+      assert.equal(result.reports[0].letter, letter);
+      data.atisFetchStatus = "USED_LAST_GOOD";
+      assert.equal((await lookup()).lastReported, true);
+      assert.equal(parseAtisInfoResponse({airport:"KATL", datis:raw.replace("MEM","ATL"), code:letter,
+        time:"1054", updatedAt:now.toISOString()}, "KATL", now).length, Number(age < 60));
+    }
+  }
+});
+
 test("non-KMEM current ATIS preserves same-time arrival and departure products", async () => {
   const response = await lookupAviationWeather({
     station: "KATL",

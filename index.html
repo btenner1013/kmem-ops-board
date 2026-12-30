@@ -2299,7 +2299,7 @@ function readWindShearAtis(data) {
   const identity=String(data?.atisReportIdentity??"").trim().toUpperCase();
   if((reported&&reported!==letter)||(identity&&identity!==letter+":"+header[2]+"Z"))return null;
   const status=String(data?.atisFetchStatus??"").toUpperCase();
-  const current=data?.atisSourceIsCurrent===true&&(status==="OK"||status==="USED_LAST_GOOD");
+  const current=data?.atisSourceIsCurrent===true&&(status==="OK"&&data?.lastKnownGoodUsed?.atis!==true);
   // Short codes count only as part of an explicit advisory or runway alert.
   const windCode=String.raw`(?:WIND[- ]?SHEAR|LLWS|L\s*/\s*L\s*WS|WSA|W\s*/\s*S|WS)`;
   const microCode=String.raw`(?:MICRO[- ]?(?:BURSTS?|BRSTS?|BSTS?|B)|MBST|MBA|M\s*/\s*B|MB)`;
@@ -2327,7 +2327,10 @@ function readWindShearAtis(data) {
   const signoff=text.match(/\b(?:ADVS|ADVISE)(?:\s+(?:ON\s+)?INITIAL\s+CONTACT)?\s(?:THAT\s+)?YOU\s+HAVE\s+INFO(?:RMATION)?\s+([A-Z])(?:[.\s]|$)/);
   // An incomplete negative must not clear a prior positive.
   if(!active&&!microburst&&!((signoff?.[1]===letter)||/\bNO\s+(?:LOW[- ]LEVEL\s+)?(?:WIND[- ]?SHEAR|MICRO[- ]?BURSTS?)\s+ADVISOR(?:Y|IES)\s+IN\s+EFFECT\b/.test(text)))return null;
-  return {ms,letter,active,microburst,alertOnly,current};
+  const generated=Date.parse(String(data.allFeedsUpdatedZ||data.lastUpdatedZ||"").replace(" ","T"));
+  const exact=Date.parse(String(data.workflowMetadata?.lastWorkflowTimestampZ||"").replace(" ","T"));
+  const publishedMs=Math.floor(exact/60000)===Math.floor(generated/60000)?exact:generated;
+  return {ms,letter,active,microburst,alertOnly,current,...(Number.isFinite(publishedMs)?{publishedMs}:{})};
 }
 
 function advanceWindShear(previous, candidate, nowMs) {
@@ -2335,7 +2338,13 @@ function advanceWindShear(previous, candidate, nowMs) {
   const fresh=candidate.current&&nowMs-candidate.ms<60*60000;
   if(!previous)return candidate.active||candidate.microburst||fresh?candidate:null;
   if(candidate.ms<previous.ms)return previous;
-  if(candidate.ms===previous.ms&&(candidate.letter!==previous.letter||candidate.active!==previous.active||!!candidate.microburst!==!!previous.microburst||!!candidate.alertOnly!==!!previous.alertOnly))return previous;
+  if(candidate.ms===previous.ms){
+    const advance=(candidate.letter.charCodeAt(0)-previous.letter.charCodeAt(0)+26)%26;
+    const ordered=Number.isFinite(candidate.publishedMs)&&Number.isFinite(previous.publishedMs);
+    if(advance>13||(ordered&&candidate.publishedMs<previous.publishedMs))return previous;
+    const changed=candidate.active!==previous.active||!!candidate.microburst!==!!previous.microburst||!!candidate.alertOnly!==!!previous.alertOnly;
+    if(!advance&&changed&&!(ordered&&candidate.publishedMs>previous.publishedMs))return previous;
+  }
   if(!fresh)return previous;
   return candidate;
 }
@@ -2522,7 +2531,7 @@ function atisDisplayState(data){
     data?.atisSourceIsCurrent===true&&
     Boolean(currentPhonetic)&&
     ageMinutes<60&&
-    (status==="OK"||status==="USED_LAST_GOOD")
+    (status==="OK"&&data?.lastKnownGoodUsed?.atis!==true)
   );
   const display=sourceIsCurrent?currentPhonetic:retainedPhonetic;
   if(!display){
