@@ -53,15 +53,29 @@ def anchor(a,record):
             and a["name"] == "radar-"+record["sha256"]+".gif")
 
 
-def owned(a):
+def _identity(a):
     value = a.get("label") or ""
     return (isinstance(value,str) and re.fullmatch(LABEL+"[a-f0-9]{40}",value)
             and api.verified_asset(a) and a.get("uploader",{}).get("login")==OWNER
             and a.get("url")==f"https://api.github.com/{api.PREFIX}/assets/{a['id']}"
             and a.get("browser_download_url")==
                 f"https://github.com/{api.REPOSITORY}/releases/download/{api.TAG}/{a['name']}"
-            and FROM <= timestamp(a["created_at"]) <= timestamp(a["updated_at"]) <= time.time()+2
+            and FROM <= timestamp(a["created_at"]) <= timestamp(a["updated_at"])
             and timestamp(a["updated_at"])-timestamp(a["created_at"]) <= 120)
+
+
+def owned(a):
+    # Expiry continues to use the original strict clock check plus MIN_AGE.
+    return _identity(a) and timestamp(a["updated_at"]) <= time.time()+2
+
+
+def uploaded(a,lease_sha,first_seen):
+    # The GitHub server and the already clock-checked owner are different
+    # clocks. Bound admission by the updater's existing maximum skew. Never
+    # copy either server timestamp into the weather or radar receipt.
+    return (_identity(a) and a["label"]==label(lease_sha)
+            and timestamp(first_seen)-30 <= timestamp(a["created_at"])
+            and timestamp(a["updated_at"]) <= time.time()+30)
 
 
 def victim(assets,prior):

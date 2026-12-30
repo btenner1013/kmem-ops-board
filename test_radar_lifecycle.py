@@ -177,6 +177,24 @@ class Cases(unittest.TestCase):
         self.commit_switch=d.PERMIT
         self.refusal()
 
+    def test_server_time_ahead_of_publisher_is_not_an_expiry_authorization(self):
+        # 21:57:27Z GitHub time vs a 21:57:08Z publisher completion.
+        ahead=iso(self.now+timedelta(seconds=19))
+        self.created.update(created_at=ahead,updated_at=ahead)
+        self.assertFalse(life.owned(self.created))
+        self.assertEqual(self.stage(),self.link)
+        self.assertEqual(self.link['current']['firstSeenUtc'],iso(self.now))
+
+    def test_upload_time_boundaries(self):
+        import kmem_updater
+        self.assertEqual(kmem_updater.HOST_CLOCK_MAX_SKEW_SECONDS,30)
+        for seconds in (-31,-30,0,19,30,31):
+            with self.subTest(seconds=seconds):
+                stamp=iso(self.now+timedelta(seconds=seconds))
+                item=dict(self.created,created_at=stamp,updated_at=stamp)
+                self.assertEqual(life.uploaded(item,self.sha,iso(self.now)),abs(seconds)<=30)
+                self.assertFalse(life.uploaded(item,'d'*40,iso(self.now)))
+
     def test_missing_disposable_label_rejects_readback(self):
         self.created["label"]=None
         self.assertIsNone(self.stage())

@@ -131,6 +131,10 @@ class Retirement(unittest.TestCase):
         self.now+=timedelta(minutes=7)
         self.assertFalse(self.ok())
 
+    def test_confirmed_git_copy_is_not_proof_of_release_delivery(self):
+        self.source["radarReceipt"]["deliveredBy"]="git"
+        self.assertFalse(self.ok())
+
     def test_original_scan_expired_before_published(self):
         self.source["radarReceipt"]["observedUtc"]="2026-12-30T20:02:00Z"
         self.assertFalse(self.ok())

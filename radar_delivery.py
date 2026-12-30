@@ -136,7 +136,7 @@ def candidate(co, owner, started, parsed, deadline, persistent=False):
         return None
     new, = [a for a in fresh if a["name"] == name]
     if (not transport.verified_asset(new) or new["size"] != len(body)
-            or persistent and (not lifecycle.owned(new) or new["label"]!=lifecycle.label(owner.lease_sha))
+            or persistent and not lifecycle.uploaded(new,owner.lease_sha,parsed["firstSeenUtc"])
             or any(a["id"] == new["id"] for a in assets)):
         return None
     current = dict(parsed, assetId=new["id"])

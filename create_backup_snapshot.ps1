@@ -368,7 +368,14 @@ try {
     Expand-Archive -LiteralPath $archivePath -DestinationPath $stagingPath -Force
 
     # Resolve only bytes named by this exact archive before checking required files.
-    if ((Test-Path -LiteralPath (Join-Path $stagingPath "radar_manifest.json") -PathType Leaf) -and
+    $radarSwitch = Join-Path $stagingPath "radar_retirement.json"
+    if ((Test-Path -LiteralPath $radarSwitch -PathType Leaf) -and
+        ((Get-Content -LiteralPath $radarSwitch -Raw).Trim() -cne '{"enabled":false,"mode":"pages-v1"}')) {
+        & py -3 -I -B (Join-Path $PSScriptRoot "radar_loopback.py") --stage $stagingPath $sourcePath $sourceSha
+        if ($LASTEXITCODE -ne 0) {
+            throw "Verified radar unavailable for the pinned archive. Existing backup retained."
+        }
+    } elseif ((Test-Path -LiteralPath (Join-Path $stagingPath "radar_manifest.json") -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $stagingPath "radar.gif") -PathType Leaf)) {
         & py -3 -E -s -B (Join-Path $PSScriptRoot "radar_local.py") --portable $stagingPath
         if ($LASTEXITCODE -ne 0) {
@@ -407,6 +414,7 @@ try {
         "run_kmem_update_hidden.ps1",
         "run_kmem_daemon.bat",
         "run_kmem_server.bat",
+        "radar_loopback.py",
         "launch_kmem_display.bat",
         "install_display_tasks.ps1",
         "install_updater_task.ps1",

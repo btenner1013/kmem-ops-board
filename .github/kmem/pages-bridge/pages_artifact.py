@@ -18,8 +18,13 @@ class Accepted:
     record:Asset
     scan:str
     body:bytes
+    from_git:bool=False
     def pin(self):
-        return receipt(asdict(self.record),self.body,dict(sha256=self.record.sha256,observedUtc=self.scan))
+        pin=receipt(asdict(self.record),self.body,dict(sha256=self.record.sha256,observedUtc=self.scan))
+        # The launcher can show the exact same pixels. A Git fallback cannot
+        # prove release delivery to the next lease owner.
+        if self.from_git:pin['deliveredBy']='git'
+        return pin
 
 @dataclass(frozen=True)
 class Tracked:
@@ -36,9 +41,12 @@ class Output:
     reason:str
     def public(self):
         payload=dict(self.source.files)
-        require(set(payload)==PUBLIC_PATHS and digest(payload['index.html'])==ORIGINAL,'catalog drift')
+        require(set(payload)==PUBLIC_PATHS,'catalog drift')
+        # Ordinary code releases may update the Board outside the verified
+        # insertion points. build() requires each matched section exactly once.
+        reference=digest(payload['index.html'])==ORIGINAL
         payload['index.html']=build(payload['index.html'],same_path=True)
-        require(digest(payload['index.html'])==PATCHED,'unreviewed viewer')
+        if reference:require(digest(payload['index.html'])==PATCHED,'unexpected viewer patch')
         host=parse(payload[HOST])
         require('radarReceipt' not in host,'unexpected existing delivery record')
         if self.selected:

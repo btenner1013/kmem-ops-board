@@ -103,22 +103,32 @@ def package(pub,at,release,reader,*,retire=False):
             (advanced and len(active)==2 and active[1]==prior[0] and
              active[0].seen>=instant(parse(source.files[HOST])["runStartedUtc"]))))
     aligned=chain and active[0].checked(tracked)
-    frozen=retire and tracked==old and not aligned
+    frozen=retire and tracked==old and not aligned and not (good(scan) and active and instant(scan)>active[0].seen)
     blocked=False
     def get(rec):
         nonlocal blocked
-        if blocked or not qualifies(release,rec) or (at-rec.seen).total_seconds()>LIFE:
+        if blocked:return None
+        if not qualifies(release,rec):
+            print("Radar release metadata missing or mismatched",rec.assetId)
+            return None
+        if (at-rec.seen).total_seconds()>LIFE:
+            print("Radar receipt expired",rec.assetId)
             return None
         try:body=reader(rec)
-        except (ValueError,TimeoutError,OSError,subprocess.SubprocessError):
+        except (ValueError,TimeoutError,OSError,subprocess.SubprocessError) as exc:
+            print("Radar delivery interrupted",rec.assetId,type(exc).__name__)
             blocked=True
             return None
         if isinstance(body,bytes) and body.startswith(b"HOLD "):
+            print("Radar delivery throttled",rec.assetId)
             blocked=True
             return None
-        if not rec.checked(body):return None
+        if not rec.checked(body):
+            print("Radar asset missing or invalid",rec.assetId)
+            return None
         label=scan_from_pixels(body)
         if good(label) and instant(label)<=rec.seen:return Accepted(rec,label,body)
+        print("Invalid or expired radar scan",rec.assetId)
         return None
     if chain and ((aligned and good(scan)) or frozen):
         current=get(active[0])
@@ -126,7 +136,7 @@ def package(pub,at,release,reader,*,retire=False):
                         (current.scan==oldscan and current.body==old)):
             return result(current,"verified release")
         if aligned and good(scan) and instant(scan)<=active[0].seen and (not oldscan or scan>oldscan or tracked==old):
-            return result(Accepted(active[0],scan,tracked),"verified Git rollback")
+            return result(Accepted(active[0],scan,tracked,from_git=True),"verified Git rollback")
         if frozen and len(active)==2:
             previous=get(active[1])
             if previous and (not oldscan or previous.scan>oldscan or previous.body==old):
@@ -136,7 +146,7 @@ def package(pub,at,release,reader,*,retire=False):
     if good(scan) and (not oldscan or scan>oldscan or tracked==old) and not frozen:
         return result(Tracked(scan,tracked),"tracked scan")
     if good(oldscan) and prior and prior[0].checked(old) and instant(oldscan)<=prior[0].seen:
-        return result(Accepted(prior[0],oldscan,old),"prior original receipt")
+        return result(Accepted(prior[0],oldscan,old,from_git=True),"prior original receipt")
     return result(None,"weather only")
 
 def same_or_lease(sha,tip):
