@@ -15,9 +15,35 @@ import radar_shadow as transport
 
 LOG = logging.getLogger("kmem-updater.radar")
 NAME = "radar_manifest.json"
-LIMIT = 12  # Eight retained receipts plus at most four additional dual publications.
+OPENING = 12
+OPENING_BYTES = 1299853
+LIMIT = OPENING + 12
 SECONDS = 7.0
-START = datetime(2026, 12, 30, 19, 15, tzinfo=timezone.utc).timestamp()
+START = datetime(2026, 12, 30, 20, 25, tzinfo=timezone.utc).timestamp()
+END = datetime(2026, 12, 30, 23, 40, tzinfo=timezone.utc).timestamp()
+SWITCH = "radar_qualification.json"
+PERMIT = b'{"enabled":true,"window":"20261230T2340Z"}'
+HOLD = "radar-qualification-20261230T2340Z.hold"
+
+
+def permitted(scratch):
+    # A separate immutable lease checkout carries the normal synchronized switch.
+    # Missing, damaged, disabled or superseded settings default to legacy-only.
+    return (START <= time.time() < END
+            and local.read(scratch.path / SWITCH, 128).strip() == PERMIT)
+
+
+def inventory(assets):
+    if (not isinstance(assets, list) or not OPENING <= len(assets) <= LIMIT
+            or not all(transport.verified_asset(a) for a in assets)
+            or len({a["name"] for a in assets}) != len(assets)
+            or len({a["id"] for a in assets}) != len(assets)):
+        return None
+    total = sum(a["size"] for a in assets)
+    if (not OPENING_BYTES <= total <= transport.MAX_TOTAL
+            or len(assets) == OPENING and total != OPENING_BYTES):
+        return None
+    return {(a["id"], a["name"], a["size"]) for a in assets}
 
 
 def receipt(output):
@@ -36,6 +62,7 @@ def candidate(co, owner, started, parsed, deadline):
     scratch = owner.scratch
     now = co.now_fn()
     if (not parsed or co.repo.expected_remote != "github.com/" + transport.REPOSITORY
+            or co.role not in ("PRIMARY", "BACKUP") or not permitted(scratch)
             or co.publish_reason not in ("SCHEDULED", "HEARTBEAT_FAILOVER")
             or co.last_generated_notam_status not in ("OK", "", None)
             or owner.lease.get("owner") != co.role or owner.lease.get("state") != "ACTIVE"
@@ -59,23 +86,31 @@ def candidate(co, owner, started, parsed, deadline):
     if any(r["sha256"] == parsed["sha256"] or r["firstSeenUtc"] >= parsed["firstSeenUtc"] for r in prior):
         return None
     directory = co.runtime_root
-    stop = directory / (transport.TAG + ".dual-stopped")
-    if (not transport.GH.is_file() or stop.exists() or (directory / (transport.TAG + ".stopped")).exists()
+    hold = directory / HOLD
+    local.safe_path(hold)
+    if (not transport.GH.is_file() or (directory / (transport.TAG + ".dual-stopped")).exists()
+            or (directory / (transport.TAG + ".stopped")).exists()
+            or (hold.exists() and int(local.read(hold, 24)) > time.time())
             or deadline - time.monotonic() < 1):
         return None
-    # Persistent before network I/O. Never retry a throttled, failed or
-    # ambiguous transfer for the remainder of this finite qualification.
-    stop.touch(exist_ok=False)
+    # Fail closed before network I/O. The CLI need not reveal Retry-After.
+    # Any failure, throttle, ambiguous upload or crash stops this qualification.
+    local.atomic(hold, str(int(END)).encode())
     assets = transport._assets(directory, deadline)
-    if (not isinstance(assets, list) or len(assets) >= LIMIT
+    before = inventory(assets)
+    if (not before or len(assets) >= LIMIT
             or sum(a["size"] for a in assets) + len(body) > transport.MAX_TOTAL
-            or any(a["name"] == name for a in assets)):
+            or not permitted(scratch) or deadline - time.monotonic() < 1):
+        return None
+    if any(a["name"] == name for a in assets):
+        # Never assign a new firstSeenUtc to a previous or orphaned digest.
+        local.atomic(hold, str(int(time.time()) + 61).encode())
         return None
     transport._upload(body, name, directory, deadline)
     fresh = transport._assets(directory, deadline)
-    if (not isinstance(fresh, list) or len(fresh) != len(assets)+1
-            or sum(a["size"] for a in fresh) > transport.MAX_TOTAL
-            or not {(a["name"], a["id"]) for a in assets} <= {(a["name"], a["id"]) for a in fresh}):
+    after = inventory(fresh)
+    if (not after or len(after) != len(before)+1 or not before < after
+            or not permitted(scratch) or time.monotonic() >= deadline):
         return None
     new, = [a for a in fresh if a["name"] == name]
     if (not transport.verified_asset(new) or new["size"] != len(body)
@@ -90,9 +125,9 @@ def candidate(co, owner, started, parsed, deadline):
         if (fetch.hydrate(raw, cache, deadline=deadline) != "READY"
                 or local.cache_entry(cache, "current") != (current, body)):
             return None
-    if time.monotonic() >= deadline or time.time() >= fetch.EXPIRE:
+    if time.monotonic() >= deadline or not permitted(scratch):
         return None
-    stop.unlink()
+    local.atomic(hold, str(int(time.time()) + 61).encode())
     return linked
 
 
@@ -100,10 +135,10 @@ def stage(co, owner, started, parsed):
     """Return a candidate only. Normal final remote/lease checks decide publication."""
     began = time.monotonic()
     now = time.time()
-    if not START <= now < fetch.EXPIRE:
+    if not START <= now < END:
         return None
     try:
-        result = candidate(co, owner, started, parsed, began + min(SECONDS, fetch.EXPIRE - now))
+        result = candidate(co, owner, started, parsed, began + min(SECONDS, END - now))
         LOG.info("Radar dual result=%s seconds=%.3f", "VERIFIED" if result else "SKIP", time.monotonic()-began)
         return result
     except Exception:

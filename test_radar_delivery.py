@@ -25,11 +25,19 @@ def meta(d):
                 size=d["bytes"], digest="sha256:"+d["sha256"])
 
 
+def opening(old):
+    sample = [meta(old)]
+    for i in range(driver.OPENING-1):
+        size = 95000 if i < driver.OPENING-2 else driver.OPENING_BYTES-sum(a["size"] for a in sample)
+        sample.append(meta(dict(assetId=50+i, sha256=f"{i:064x}", bytes=size)))
+    return sample
+
+
 class DualTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.cache = self.home / "empty"
-        self.start = datetime(2026, 12, 30, 19, 25, 40, tzinfo=timezone.utc)
+        self.start = datetime(2026, 12, 30, 20, 25, 40, tzinfo=timezone.utc)
         self.now = self.start + timedelta(seconds=23)
         self.clock = self.enterContext(patch.object(time, "time", return_value=self.now.timestamp()))
         self.data = desc(VALID, self.now, 14)
@@ -39,7 +47,7 @@ class DualTests(unittest.TestCase):
         self.line = "KMEM-RADAR-v1 {firstSeenUtc} {bytes} {sha256}".format(**self.data)
         self.body = self.enterContext(patch.object(fetch, "read_asset", return_value=VALID))
         self.sha = "a"*40
-        self.lease = dict(owner="PRIMARY", state="ACTIVE", expiresUtc="2026-12-30T19:45:40Z")
+        self.lease = dict(owner="PRIMARY", state="ACTIVE", expiresUtc="2026-12-30T20:45:40Z")
         self.owner = NS(scratch=NS(path=self.home, sha=lambda r:self.sha,
                                   read_json=lambda *a:self.lease), lease=self.lease, lease_sha=self.sha)
         self.co = NS(role="PRIMARY", runtime_root=self.home, now_fn=lambda:self.now,
@@ -47,10 +55,13 @@ class DualTests(unittest.TestCase):
                      repo=NS(sha=lambda ref:self.sha, expected_remote=local.REMOTE),
                      last_generated_notam_status="OK")
         (self.home/local.GIF).write_bytes(VALID)
+        self.switch = self.home/driver.SWITCH
+        self.switch.write_bytes(driver.PERMIT)
         (self.home/local.MANIFEST).write_text(json.dumps(dict(schemaVersion=1, current=self.old, previous=None)))
         self.enterContext(patch.object(api, "GH", self.home/local.GIF))
-        self.assets = self.enterContext(patch.object(api, "_assets", side_effect=[[meta(self.old)],
-                                                                                 [meta(self.old),meta(self.data)]]))
+        self.initial = opening(self.old)
+        self.assets = self.enterContext(patch.object(api, "_assets", side_effect=[self.initial,
+                                                                                self.initial+[meta(self.data)]]))
         self.upload = self.enterContext(patch.object(api, "_upload"))
 
     def stage(self):
@@ -126,14 +137,14 @@ class DualTests(unittest.TestCase):
         self.assertEqual(self.stage(),self.link)
 
     def test_interrupted_or_partial_upload_never_becomes_current(self):
-        self.assets.side_effect=[[],[]]
+        self.assets.side_effect=[self.initial,self.initial]
         self.assertIsNone(self.stage())
         self.assertIsNone(self.stage())
         self.upload.assert_called_once()
         self.body.assert_not_called()
 
     def test_existing_orphan_cannot_win(self):
-        self.assets.side_effect=[[meta(self.data)]]
+        self.assets.side_effect=[self.initial+[meta(self.data)]]
         self.assertIsNone(self.stage())
         self.upload.assert_not_called()
 
@@ -144,6 +155,8 @@ class DualTests(unittest.TestCase):
         self.body.assert_called_once()
 
     def test_expiry_handoff_and_late_run(self):
+        self.clock.return_value=driver.END
+        self.assertIsNone(self.stage())
         self.clock.return_value=fetch.EXPIRE
         self.assertIsNone(self.stage())
         self.clock.return_value=self.now.timestamp()
@@ -156,10 +169,66 @@ class DualTests(unittest.TestCase):
 
     def test_deadline_and_budget(self):
         self.assertGreater(fetch.cooldown("120",1000),1119)
-        self.assertGreater(fetch.cooldown("Wed, 30 Dec 2026 19:39:00 GMT",self.now.timestamp()),self.now.timestamp()+700)
+        self.assertGreater(fetch.cooldown("Wed, 30 Dec 2026 20:39:00 GMT",self.now.timestamp()),self.now.timestamp()+700)
         self.assets.side_effect=[[meta(self.old)]*driver.LIMIT]
         self.assertIsNone(self.stage())
         self.upload.assert_not_called()
+
+    def test_missing_or_revoked_switch_and_previous_pilot_stops(self):
+        self.switch.unlink()
+        self.assertIsNone(self.stage())
+        for raw in (b'{}',b'{"enabled":false}',driver.PERMIT+b'junk'):
+            self.switch.write_bytes(raw)
+            self.assertIsNone(self.stage())
+        self.switch.write_bytes(driver.PERMIT)
+        for name in (api.TAG+".dual-stopped",api.TAG+".stopped",driver.HOLD):
+            path=self.home/name
+            path.write_bytes(b'invalid')
+            self.assertIsNone(self.stage())
+            path.unlink()
+        self.assets.assert_not_called()
+
+    def test_ambiguous_transfer_never_retries_in_the_window(self):
+        self.upload.side_effect=TimeoutError()
+        self.assertIsNone(self.stage())
+        self.clock.return_value=driver.END-2
+        self.assertIsNone(self.stage())
+        self.upload.assert_called_once()
+        self.assertEqual(int((self.home/driver.HOLD).read_bytes()),int(driver.END))
+
+    def test_success_cooldown_and_single_aggregate_deadline(self):
+        self.assertEqual(self.stage(),self.link)
+        self.assertIsNone(self.stage())
+        self.upload.assert_called_once()
+        deadline=self.upload.call_args.args[-1]
+        self.assertEqual(self.body.call_args.args[-1],deadline)
+        self.assertTrue(all(call.args[-1]==deadline for call in self.assets.call_args_list))
+        self.assertGreater(int((self.home/driver.HOLD).read_bytes()),time.time()+59)
+
+    def test_24_receipts_max_and_total_budget(self):
+        self.assertEqual(driver.LIMIT,24)
+        self.assertEqual(api.MAX_TOTAL,16*1024*1024)
+        full=self.initial+[meta(dict(assetId=100+i,sha256=f"{i+50:064x}",bytes=1000)) for i in range(12)]
+        self.assertIsNotNone(driver.inventory(full))
+        self.assets.side_effect=[full]
+        self.assertIsNone(self.stage())
+        self.upload.assert_not_called()
+        self.assertIsNone(driver.inventory(full+[meta(self.data)]))
+        self.assertIsNone(driver.inventory(self.initial[:-1]))
+        self.assertIsNone(driver.inventory([dict(a,size=api.MAX_BYTES) for a in full]))
+
+    def test_disable_between_metadata_and_upload(self):
+        def disable(*args):
+            self.switch.write_bytes(b'{"enabled":false}')
+            return self.initial
+        self.assets.side_effect=disable
+        self.assertIsNone(self.stage())
+        self.upload.assert_not_called()
+
+    def test_existing_inventory_cannot_be_replaced_or_truncated(self):
+        self.assets.side_effect=[self.initial,self.initial[1:]+[meta(self.data),dict(self.initial[0],id=900)]]
+        self.assertIsNone(self.stage())
+        self.body.assert_not_called()
 
     def cold(self, bodies, raw=None):
         site=self.home/"archive"
