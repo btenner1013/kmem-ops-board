@@ -166,11 +166,18 @@ def tracked_seed(root, cache, record, tracked):
     return "SEEDED"
 
 
-def fill(raw, cache, deadline):
+def fill(raw, cache, deadline, *, cold=False):
     if time.monotonic() < deadline:
         try:
             from radar_fetch import hydrate
-            hydrate(raw, cache, deadline=deadline)
+            status = hydrate(raw, cache, deadline=deadline)
+            # A first-time viewer can have neither the current nor last-good
+            # file. Only try an explicitly pinned predecessor on a definite
+            # miss or corruption, within the same total time budget.
+            if cold and status in ("MISSING", "INVALID") and deadline - time.monotonic() > 0.25:
+                records = descriptors(raw)
+                if len(records) == 2 and 0 <= age_seconds(records[1]) <= 900:
+                    hydrate(raw, cache, deadline=deadline, previous=True)
         except Exception:
             LOG.warning("Radar retrieval unavailable; checking local fallback")
 
@@ -227,10 +234,11 @@ def materialize(root, cache, *, expected=None, portable=False, startup=False):
     if existing and records[0]["firstSeenUtc"] <= existing["firstSeenUtc"]:
         return "RETAINED"
     if not any(entry == records[0] for entry, _ in entries):
-        fill(raw, cache, time.monotonic() + (5.0 if portable or startup else 3.0))
+        fill(raw, cache, time.monotonic() + (5.0 if portable or startup else 3.0),
+             cold=before is None and not any(item in records for item, _ in entries))
         entries = [cache_entry(cache, slot) for slot in SLOTS]
     for record in records:
-        if startup and not 0 <= age_seconds(record) <= 900:
+        if (startup or (before is None and not portable)) and not 0 <= age_seconds(record) <= 900:
             return "STALE"
         if existing and record["firstSeenUtc"] <= existing["firstSeenUtc"]:
             return "RETAINED"

@@ -54,6 +54,8 @@ def public_bytes(digest, size):
         with exc:
             if exc.code in (403, 429, 503) or exc.headers.get("Retry-After"):
                 return b"HOLD " + str(cooldown(exc.headers.get("Retry-After"), time.time())).encode()
+            if exc.code in (404, 410):
+                return b"MISSING"
             raise
 
 
@@ -86,11 +88,14 @@ def validate_records(raw):
     return local.descriptors(raw)
 
 
-def hydrate(raw, cache, *, deadline):
-    """One bounded read for a fresh current digest. Never re-date an older image."""
+def hydrate(raw, cache, *, deadline, previous=False):
+    """Read one verified record without changing its original age or slot."""
     import radar_local as local
     try:
-        rec = validate_records(raw)[0]
+        records = validate_records(raw)
+        if previous and len(records) != 2:
+            return "MISSING"
+        rec = records[1 if previous else 0]
         now = time.time()
         age = now - datetime.strptime(rec["firstSeenUtc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         if not 0 <= age <= FRESH_SECONDS:
@@ -114,15 +119,19 @@ def hydrate(raw, cache, *, deadline):
             cache.mkdir(exist_ok=True, parents=True)
             local.atomic(hold, data[5:])
             return "COOLDOWN"
-        if time.monotonic() >= deadline or not local.matches(rec, data):
+        if time.monotonic() >= deadline:
+            return "UNAVAILABLE"
+        if data == b"MISSING":
+            return "MISSING"
+        if not local.matches(rec, data):
             return "INVALID"
         validate_radar_gif(data)
         if not 0 <= time.time() - (now - age) <= FRESH_SECONDS:
             return "STALE"
         # The caller owns the local lock or a private empty cache, and rechecks
         # the pinned publication before replacing any visible file.
-        local.store(cache, "current", rec, data)
-        return "READY"
+        local.store(cache, "previous" if previous else "current", rec, data)
+        return "FALLBACK" if previous else "READY"
     except (OSError, TimeoutError, subprocess.SubprocessError):
         return "UNAVAILABLE"
     except Exception:

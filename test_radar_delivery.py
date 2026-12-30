@@ -160,3 +160,43 @@ class DualTests(unittest.TestCase):
         self.assets.side_effect=[[meta(self.old)]*driver.LIMIT]
         self.assertIsNone(self.stage())
         self.upload.assert_not_called()
+
+    def cold(self, bodies, raw=None):
+        site=self.home/"archive"
+        site.mkdir()
+        (site/local.MANIFEST).write_bytes(raw or self.raw)
+        self.body.side_effect=bodies
+        result=local.materialize(site,self.cache,portable=True,startup=True)
+        return result, (site/local.GIF).read_bytes() if (site/local.GIF).is_file() else None
+
+    def test_cold_missing_current_downloads_verified_previous_only(self):
+        self.assertEqual(self.cold([b"MISSING",OLDER]),("FALLBACK",OLDER))
+        self.assertEqual(self.body.call_count,2)
+        self.assertEqual(self.body.call_args_list[0].args[1],self.body.call_args_list[1].args[1])
+        self.assertEqual(local.cache_entry(self.cache,"previous"),(self.old,OLDER))
+        self.assertFalse((self.cache/"current").exists())
+        self.body.side_effect=[VALID]
+        self.assertEqual(self.resolve(),"READY")
+        self.assertEqual(local.cache_entry(self.cache,"current"),(self.data,VALID))
+
+    def test_cold_truncated_current_uses_prior_with_real_age(self):
+        self.assertEqual(self.cold([VALID[:-1],OLDER]),("FALLBACK",OLDER))
+        self.assertEqual(local.cache_entry(self.cache,"previous")[0]["firstSeenUtc"],self.old["firstSeenUtc"])
+
+    def test_cold_bad_current_and_mismatched_previous_fail_closed(self):
+        self.assertEqual(self.cold([b"MISSING",VALID]),("MISSING",None))
+        self.assertEqual(self.body.call_count,2)
+
+    def test_cold_throttled_does_not_query_previous(self):
+        self.assertEqual(self.cold([b"HOLD 1893999900",OLDER]),("MISSING",None))
+        self.assertEqual(self.body.call_count,1)
+
+    def test_cold_expired_previous_is_not_retrieved(self):
+        self.clock.return_value+=301
+        self.assertEqual(self.cold([b"MISSING",OLDER]),("STALE",None))
+        self.assertEqual(self.body.call_count,1)
+
+    def test_cold_missing_current_with_no_previous(self):
+        self.assertEqual(self.cold([b"MISSING"],json.dumps(dict(self.link,previous=None)).encode()),
+                         ("MISSING",None))
+        self.assertEqual(self.body.call_count,1)
