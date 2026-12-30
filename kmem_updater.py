@@ -869,6 +869,79 @@ def _log_generator_output(result: subprocess.CompletedProcess, environment: dict
                 LOGGER.log(level, "GENERATOR %s %s", stream_name, line[:4000])
 
 
+def _metar_commit_record(stdout: str, env: dict[str, str]) -> str:
+    """Synthesize one optional public trailer. Never copy arbitrary output to Git."""
+    if not stdout or len(stdout) > 131072:
+        return ""
+    lines = [s for s in _redact_sensitive_output(stdout, env).splitlines()
+             if s.startswith(("METAR first ", "METAR recheck AWC ", "METAR recheck skipped:"))]
+    if len(lines) != 3 or any(len(s) > 320 for s in lines):
+        return ""
+
+    def compact(value):
+        return value.strftime("%Y%m%dT%H%M%SZ")
+
+    def retry(value):
+        if value is None:
+            return "-"
+        value = value[1:-1].strip()
+        if re.fullmatch("[0-9]{1,9}", value):
+            return str(int(value))
+        if re.fullmatch(r"[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9:]{8} GMT", value):
+            try:
+                return compact(parsedate_to_datetime(value))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return "?"
+
+    record = ["KMEM-METAR-v1:"]
+    prior_end = None
+    backoff = False
+    stamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+    stages = ("first AWC", "first NWS_NOAA", "recheck AWC")
+    for key, stage, line in zip("ANR", stages, lines):
+        if key == "R":
+            if backoff:
+                if line != "METAR recheck skipped: no eligible first AWC request or provider backoff in effect.":
+                    return ""
+                record.append("R=BACKOFF")
+                break
+            skip = re.fullmatch(rf"METAR recheck skipped: first candidate current \(({stamp})\)\.", line)
+            if skip and parse_utc(skip[1]):
+                record.append("R=CURRENT")
+                break
+        match = re.fullmatch(
+            rf"METAR {stage} start=({stamp}) end=({stamp}) outcome=([A-Za-z_]{{1,48}})"
+            rf"(?: observed=({stamp}))?(?: http=([1-5][0-9]{{2}})(?: retry_after=('[^']*'|\"[^\"]*\"))?)?", line)
+        if not match:
+            return ""
+        start, end, outcome, observed, status, after = match.groups()
+        start, end = parse_utc(start), parse_utc(end)
+        if not start or not end or end < start or (prior_end and start < prior_end):
+            return ""
+        prior_end = end
+        valid = {"UNCHANGED", "ACCEPTED"} if key == "R" else {"VALID"}
+        if status:
+            if outcome != "HTTPError" or observed:
+                return ""
+            if key == "A":
+                backoff = after is not None or status not in {"408", "500", "502", "503", "504"}
+            result = "HTTP"
+        elif observed:
+            if outcome not in valid or not parse_utc(observed):
+                return ""
+            result = outcome
+        elif outcome in {"VALID", "ACCEPTED", "UNCHANGED", "HTTPError"}:
+            return ""
+        else:
+            result = {"NO_VALID_REPORT": "NO_VALID_REPORT", "TimeoutError": "TIMEOUT",
+                      "timeout": "TIMEOUT"}.get(outcome, "ERROR")
+        obs = compact(parse_utc(observed)) if observed else "-"
+        record.append(f"{key}={compact(start)},{compact(end)},{result},{obs},{status or '-'},{retry(after)}")
+    trailer = " ".join(record)
+    return trailer if len(trailer) <= 300 else ""
+
+
 NMS_PROBE_RESULT_MARKER = "__KMEM_NMS_PROBE_RESULT_3F7A1C2E__:"
 
 
@@ -1787,6 +1860,10 @@ class UpdaterCoordinator:
             self.role, format_utc(metadata_timestamp),
             format_utc(metar) if metar else "UNKNOWN", format_utc(atis) if atis else "UNKNOWN",
         )
+        try:
+            self._metar_record = _metar_commit_record(result.stdout, generator_env)
+        except Exception:
+            self._metar_record = ""  # Optional diagnostics must never block a weather update.
         return True, ""
 
     def _status_payload(
@@ -2005,6 +2082,7 @@ class UpdaterCoordinator:
             if not lease_is_active(ownership.lease, self.now_fn()):
                 raise GitSafetyError("LEASE_EXPIRED", "Lease expired before generation.")
             trace.checkpoint("GENERATION")
+            self._metar_record = ""  # Regeneration after a remote move has its own evidence.
             generation_ok, error_code = self._run_generator(scratch)
             trace.checkpoint("REMOTE_CHECK")
             changed = scratch.status_paths()
@@ -2110,9 +2188,12 @@ class UpdaterCoordinator:
                 )
 
             paths = [path for path in GENERATED_FILES if path in changed]
+            extra = ""
+            if generation_ok and WEATHER_FILE in paths and self._metar_record:
+                extra = ("\n" if trace.previous else "\n\n") + self._metar_record
             final_sha = scratch.commit(
                 paths,
-                f"KMEM weather update {format_utc(now)} [{self.role}]{trace.previous}",
+                f"KMEM weather update {format_utc(now)} [{self.role}]{trace.previous}{extra}",
             )
             if not final_sha:
                 scratch.close()
