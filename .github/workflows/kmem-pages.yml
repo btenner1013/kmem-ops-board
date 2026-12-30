@@ -1,0 +1,67 @@
+name: KMEM Pages
+on:
+  push:
+    branches: [main]
+    paths-ignore: [updater_lease.json]
+permissions: {}
+concurrency:
+  group: kmem-pages-main
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'btenner1013/kmem-ops-board' && github.event.repository.visibility == 'public' && !github.event.forced && !github.event.deleted && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      ready: ${{ steps.site.outputs.ready }}
+      expiry: ${{ steps.site.outputs.expiry }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/kmem/pages-bridge/ordinary.py
+      - if: steps.site.outputs.ready == 'yes'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: ${{ runner.temp }}/kmem-public
+          retention-days: 1
+  publish:
+    needs: package
+    if: needs.package.outputs.ready == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPIRES: ${{ needs.package.outputs.expiry }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type,.public]|@tsv')" = $'workflow\ttrue'
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          if [[ "$EXPIRES" != 0 && $((EXPIRES-$(date -u +%s))) -lt 30 ]]; then exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/commits/main" | jq -e --arg sha "$GITHUB_SHA" '
+            .sha == $sha or ((.parents | length) == 1 and .parents[0].sha == $sha
+            and (.files | length) == 1 and .files[0].filename == "updater_lease.json"
+            and .files[0].status == "modified")' >/dev/null; then
+            echo 'ready=yes' >> "$GITHUB_OUTPUT"
+          fi
+      - id: publish
+        if: steps.guard.outputs.ready == 'yes'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        with:
+          timeout: 180000
