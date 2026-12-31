@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 import tempfile
 import time
@@ -38,7 +39,7 @@ class Inventory(unittest.TestCase):
                      feed_takeover_active=False, last_generated_notam_status="OK",
                      cycle_started_monotonic=time.monotonic(), now_fn=lambda:datetime.now(timezone.utc))
         self.status = dict(activeRole="PRIMARY", updateStatus="OK", publishReason="SCHEDULED",
-                           publishBaseSha=review.BASE, heartbeatUtc="2026-12-31T01:16:10Z")
+                           publishBaseSha=review.BASE, heartbeatUtc="2026-12-31T02:36:10Z")
         self.log.write_text(markers())
 
     def sample(self, days=15):
@@ -119,7 +120,7 @@ class Inventory(unittest.TestCase):
         local.assert_not_called()
 
     def test_receipt_is_numeric_only_and_bound_to_next_publication(self):
-        line = f"2026-12-31T01:16:19Z INFO KMEM-CACHE-v1 {self.sha} N=0 B=0\n"
+        line = f"2026-12-31T02:36:19Z INFO KMEM-CACHE-v2 {self.sha} N=0 B=0\n"
         self.status["publishBaseSha"]="b"*40
         with patch.object(review,"local_root",return_value=self.root):
             for payload in (line*2, line.replace("B=0","B=100"), line.replace("B=0","B=0 private"),
@@ -129,10 +130,48 @@ class Inventory(unittest.TestCase):
                     self.assertFalse(review.receipt(self.co,self.owner,self.status))
                 except ValueError:
                     pass
-            self.log.write_text(markers()+line)
-            self.assertEqual(review.receipt(self.co,self.owner,self.status),"KMEM-CACHE-v1: N=0 B=0")
-            self.status["heartbeatUtc"]="2026-12-31T01:30:00Z"
+            self.log.write_text(markers()+"2026-12-31T02:36:19Z INFO KMEM-LOCAL-SIZE free=123456789\n"+line)
+            self.assertEqual(review.receipt(self.co,self.owner,self.status),"KMEM-CACHE-v2: N=0 B=0")
+            self.status["heartbeatUtc"]="2026-12-31T02:50:00Z"
             self.assertFalse(review.receipt(self.co,self.owner,self.status))
+
+    def test_only_known_untracked_old_noncurrent_bytecode(self):
+        folder = self.root / "__pycache__"
+        folder.mkdir()
+        old = "cpython-311" if sys.implementation.cache_tag!="cpython-311" else "cpython-310"
+        for name in ("updater_git","host_health_history","unknown","atis_history"):
+            (self.root / (name+".py")).touch()
+            (folder / (name+"."+old+".pyc")).write_bytes(b"candidate")
+            (folder / (name+"."+sys.implementation.cache_tag+".pyc")).touch()
+        tracked = {"updater_git.py","host_health_history.py","unknown.py",
+                   "__pycache__/host_health_history."+old+".pyc"}
+        for age, expected in ((13,"N=0 B=0"),(15,"N=1 B=9")):
+            self.assertEqual(review.inventory(self.root,time.time()+age*86400,self.root,tracked),expected)
+
+    def test_git_alternates_refuse_before_any_command(self):
+        info = self.root / ".git" / "objects" / "info"
+        info.mkdir(parents=True)
+        (info / "alternates").touch()
+        with patch.object(review.subprocess,"run") as cmd, self.assertRaises(ValueError):
+            review.footprint(self.root,self.sha)
+        cmd.assert_not_called()
+
+    def test_loose_pack_indexes_free_are_distinct_and_local(self):
+        objects = self.root / ".git" / "objects"
+        (objects / "ab").mkdir(parents=True)
+        (objects / "pack").mkdir()
+        (objects / "ab" / ("0"*38)).write_bytes(b"abc")
+        for ext,size in [("pack",42),("idx",7),("rev",4),("tmp",13)]:
+            (objects / "pack" / ("pack-"+"1"*40+"."+ext)).write_bytes(b"x"*size)
+        tree = b"100644 blob a 9\tindex.html\000100644 blob b 17\tkmem_updater.py\000"
+        with patch.object(review.subprocess,"run",return_value=NS(stdout=tree)) as cmd:
+            files,counts=review.footprint(self.root,self.sha)
+        self.assertEqual(files,{"index.html","kmem_updater.py"})
+        self.assertEqual(counts[:4],(26,3,42,11))
+        self.assertGreater(counts[-1],0)
+        self.assertEqual(cmd.call_args.kwargs["env"]["GIT_ALLOW_PROTOCOL"],"")
+        self.assertIn("--no-lazy-fetch",cmd.call_args.args[0])
+        self.assertNotIn("GH_TOKEN",cmd.call_args.kwargs["env"])
 
 
 @unittest.skipUnless(os.name == "nt", "Windows updater")
@@ -155,42 +194,45 @@ class Publication(GitFixture):
         log=self.root/"logs"/"updater.log"
         log.write_text(markers())
         handler=logging.FileHandler(log)
-        handler.setFormatter(logging.Formatter("2026-12-31T01:16:19Z %(levelname)s %(message)s"))
+        handler.setFormatter(logging.Formatter("2026-12-31T02:36:19Z %(levelname)s %(message)s"))
         self.addCleanup(handler.close)
         updater.LOGGER.addHandler(handler)
         self.addCleanup(updater.LOGGER.removeHandler,handler)
         self.addCleanup(updater.LOGGER.setLevel, updater.LOGGER.level)
         updater.LOGGER.setLevel(logging.INFO)
         repo=updater.GitRepository(self.primary,fetch_attempts=1)
-        now=datetime(2026,12,31,1,16,tzinfo=timezone.utc)
+        now=datetime(2026,12,31,2,36,tzinfo=timezone.utc)
         def deploy(minute):
             path=self.writer/"update_weather_local.py"
-            text=path.read_text().replace("2026-08-28","2026-12-31").replace("04:00",f"01:{minute}")
+            text=path.read_text().replace("2026-08-28","2026-12-31").replace("04:00",f"02:{minute}")
             path.write_text(text)
-        deploy("16")
+        deploy("36")
         run_git(self.writer,"add","update_weather_local.py")
         (self.writer/"primary_cache_review.py").write_bytes(Path(review.__file__).read_bytes())
-        run_git(self.writer,"add","primary_cache_review.py")
+        (self.writer/"kmem_updater.py").write_text("# local fixture only\n")
+        run_git(self.writer,"add","primary_cache_review.py","kmem_updater.py")
         self.push_writer_change("host_status.json",json.dumps(dict(activeRole="PRIMARY",updateStatus="OK",
             publishReason="SCHEDULED",publishBaseSha=review.BASE)))
         def cycle():
             return updater.UpdaterCoordinator(repo,"PRIMARY",self.runtime,now_fn=lambda:now).run_once()
         self.assertEqual(cycle(),updater.RESTART_AFTER_SYNC_EXIT)
         self.assertTrue((self.primary/"primary_cache_review.py").exists())
-        def probe(root,stamp):
+        def probe(root,stamp,*args):
             self.assertEqual(repo.read_json("HEAD","updater_lease.json")["state"],"RELEASED")
             self.assertEqual(repo.sha("HEAD"),repo.sha("origin/main"))
-            return review_inventory(root,stamp)
+            return review_inventory(root,stamp,*args)
         review_inventory=review.inventory
         with patch.object(review,"inventory",side_effect=probe) as scan:
             self.assertEqual(cycle(),0)
             scan.assert_called_once()
-            self.assertIn("KMEM-CACHE-v1",log.read_text())
+            self.assertIn("KMEM-CACHE-v2",log.read_text())
+            self.assertIn("KMEM-LOCAL-SIZE tracked=",log.read_text())
             self.assertNotIn("KMEM-CACHE",run_git(self.primary,"log","-1","--format=%B").stdout)
             self.assertEqual(cycle(),0)
             self.assertEqual(scan.call_count,1)
         commits=run_git(self.primary,"log","-4","--format=%B").stdout
-        self.assertEqual(commits.count("KMEM-CACHE-v1: N=0 B=0"),1)
+        self.assertEqual(commits.count("KMEM-CACHE-v2: N=0 B=0"),1)
+        self.assertNotRegex(commits,r"free=|loose=|packed=|tracked=|KMEM-LOCAL-SIZE")
         self.assertEqual(commits.count("KMEM weather update"),2)
         self.assertEqual(commits.count("KMEM updater lease"),2)
         self.assertNotIn("KMEM-CACHE",(self.primary/"weather.json").read_text())

@@ -2253,7 +2253,7 @@ class UpdaterCoordinator:
                 extra = ("\n" if trace.previous else "\n\n") + self._metar_record
             review = (self.role == "PRIMARY" and generation_ok and attempt == 1
                       and not handoff_offer and WEATHER_FILE in paths
-                      and "2026-12-31T01:10:00Z" <= format_utc(now) < "2026-12-31T01:45:00Z")
+                      and "2026-12-31T02:30:00Z" <= format_utc(now) < "2026-12-31T03:05:00Z")
             if review:
                 try:
                     from primary_cache_review import receipt
