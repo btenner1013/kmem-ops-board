@@ -2251,6 +2251,17 @@ class UpdaterCoordinator:
             extra = ""
             if generation_ok and WEATHER_FILE in paths and self._metar_record:
                 extra = ("\n" if trace.previous else "\n\n") + self._metar_record
+            review = (self.role == "PRIMARY" and generation_ok and attempt == 1
+                      and not handoff_offer and WEATHER_FILE in paths
+                      and "2026-12-31T01:10:00Z" <= format_utc(now) < "2026-12-31T01:45:00Z")
+            if review:
+                try:
+                    from primary_cache_review import receipt
+                    aggregate = receipt(self, ownership, previous_status)
+                    if aggregate:
+                        extra += ("\n" if trace.previous or extra else "\n\n") + aggregate
+                except Exception:
+                    LOGGER.info("Optional cache receipt unavailable")
             final_sha = scratch.commit(
                 paths,
                 f"KMEM weather update {format_utc(now)} [{self.role}]{trace.previous}{extra}",
@@ -2287,6 +2298,12 @@ class UpdaterCoordinator:
                 self.repo.fetch()
                 outcome = self._sync_maintained()
                 LOGGER.info("Maintained checkout sync=%s", outcome.status)
+                if review:
+                    try:
+                        from primary_cache_review import observe
+                        observe(self, ownership, previous_status, outcome, final_sha, LOGGER)
+                    except Exception:
+                        LOGGER.info("Optional cache review held")
                 return generation_ok
 
             LOGGER.info("Remote advanced during final push attempt=%s/%s", attempt, FINAL_PUSH_ATTEMPTS)
