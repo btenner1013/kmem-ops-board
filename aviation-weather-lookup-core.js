@@ -19,7 +19,9 @@ export const LOOKUP_RANGES = Object.freeze([
 ]);
 
 const IEM_METAR_URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py";
-const IEM_API_URL = "https://mesonet.agron.iastate.edu";
+export const IEM_CGI = "https://mesonet.agron.iastate.edu";
+const IEM_API = "https://iem.weather.im";
+export const IEM_TAF_INDEX = IEM_API + "/api/1/nws/taf_overview.json";
 const ATIS_INFO_URL = "https://atis.info/api";
 const ATIS_CURRENT_LIMIT_MINUTES = 60;
 const NWS_METAR_MAX_AGE_MINUTES = 90;
@@ -1416,15 +1418,52 @@ async function fetchMetarCandidates({ station, hours, now, fetchImpl, baseUrl, s
   return { reports, failures };
 }
 
+// Only the API moved. Build the detail URL ourselves and require the index
+// to reference exactly this product. Never follow a feed-supplied redirect.
+export function iemTafDetailUrl({ product_id: id, text_href: href }) {
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,96}$/.test(id)) throw new Error("Invalid TAF identifier.");
+  const path = "/api/1/nwstext/" + id;
+  if (href !== path && href !== IEM_API + path && href !== IEM_CGI + path)
+    throw new Error("Invalid TAF reference.");
+  return IEM_API + path;
+}
+
+// Treat API and legacy CGI as one provider for Retry-After, across all
+// archive searches and the short-range/current TAF detail batches.
+const archiveCooldown = new Map();
+export function iemArchiveLimited() {
+  return archiveCooldown.get(IEM_CGI) > Date.now();
+}
+
+export async function archiveResponse(url, {fetchImpl, signal}, accept) {
+  const key = String(url), origin = new URL(key).origin;
+  const provider = origin === IEM_API ? IEM_CGI : origin;
+  if (archiveCooldown.get(provider) > Date.now()) throw new Error("Source rate limited. Try again later.");
+  const response = await fetchImpl(key, {
+    signal, cache:"no-store", redirect:"error", credentials:"omit",
+    ...(accept ? {headers:{Accept:accept}} : {}),
+  });
+  if (response.redirected || (response.url && response.url !== key)) throw new Error("Unexpected archive redirect.");
+  const retry = response.headers?.get?.("retry-after");
+  if (response.status === 429 || (!response.ok && retry)) {
+    const until = retry && /^\d+$/.test(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry);
+    archiveCooldown.set(provider, Math.max(archiveCooldown.get(provider)||0, Date.now()+60000, until || 0));
+    throw new Error("Source rate limited. Try again later.");
+  }
+  if (!response.ok) throw new Error("Archive unavailable (HTTP " + response.status + ").");
+  return response;
+}
+
 async function fetchTafCandidates({ station, hours, now, fetchImpl, signal }) {
   const nowDate = asDate(now);
   const queryHours = hours === null ? 48 : 96;
-  const indexUrl = new URL("/api/1/nws/taf_overview.json", IEM_API_URL);
+  const indexUrl = new URL(IEM_TAF_INDEX);
   indexUrl.searchParams.set("station", station);
   indexUrl.searchParams.set("sts", new Date(nowDate.getTime() - queryHours * 60 * 60 * 1000).toISOString());
   indexUrl.searchParams.set("ets", new Date(nowDate.getTime() + 60 * 1000).toISOString());
-  const index = await fetchJson(fetchImpl, indexUrl, signal);
-  const entries = Array.isArray(index?.data) ? index.data : [];
+  const index = await (await archiveResponse(indexUrl, {fetchImpl, signal}, "application/json")).json();
+  if (!Array.isArray(index?.data) || index.data.length > 4000) throw new Error("Unexpected TAF index.");
+  const entries = index.data;
   const seenProducts = new Set();
   const candidates = entries
     .filter((item) => normalizeIcao(item?.station) === station)
@@ -1446,7 +1485,7 @@ async function fetchTafCandidates({ station, hours, now, fetchImpl, signal }) {
   const reports = [];
   let failures = 0;
   let attempted = 0;
-  while (attempted < selected.length && !signal?.aborted) {
+  while (attempted < selected.length && !signal?.aborted && !iemArchiveLimited()) {
     // For a current lookup, finish all ties (including COR/AMD) at the newest
     // usable issue time without requesting older products. History still
     // loads every selected issuance in batches of at most six.
@@ -1456,8 +1495,8 @@ async function fetchTafCandidates({ station, hours, now, fetchImpl, signal }) {
       && (hours !== null || selected[end].parsedTime.getTime() === issued)) end += 1;
     const batch = selected.slice(attempted, end);
     const batchResults = await Promise.allSettled(batch.map(async (item) => {
-      const detailUrl = new URL(String(item.text_href || ""), IEM_API_URL).toString();
-      const detail = await fetchText(fetchImpl, detailUrl, signal);
+      const detailUrl = iemTafDetailUrl(item);
+      const detail = await (await archiveResponse(detailUrl, {fetchImpl, signal}, "text/plain")).text();
       return parseNwsTafProduct(detail, item, station);
     }));
     attempted = end;
@@ -1467,7 +1506,8 @@ async function fetchTafCandidates({ station, hours, now, fetchImpl, signal }) {
     }
     if (hours === null && reports.length && selected[end]?.parsedTime.getTime() !== issued) break;
   }
-  if (!reports.length && failures === attempted) throw new Error("All TAF detail requests failed");
+  if (iemArchiveLimited()) failures += selected.length - attempted;
+  if (!reports.length && failures >= attempted) throw new Error("All TAF detail requests failed");
   return { reports, failures, historyAvailable: candidates.length > 0 };
 }
 

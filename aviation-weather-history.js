@@ -3,13 +3,12 @@
 import {
   buildIemMetarUrl, filterAndSortReports, parseAtisHistoryPayload, parseIemMetarCsv,
   parseNwsTafProduct, resolveStationTimeZone,
+  archiveResponse, iemArchiveLimited, iemTafDetailUrl, IEM_CGI, IEM_TAF_INDEX,
 } from "./aviation-weather-lookup-core.js";
 import { meteogramCalendarDayRange, meteogramCustomRange } from "./weather-meteogram-print.js";
 
 const HOUR = 3600000, DAY = 24 * HOUR;
-const IEM = "https://mesonet.agron.iastate.edu";
 const cache = new Map();
-const cooldown = new Map();
 const clock = ms => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + "Z";
 const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
 
@@ -53,19 +52,11 @@ export function historyBounds(station, range, now, selection = {}) {
 // Small session cache. Failed, aborted and quota responses are never cached.
 // Bound decoded memory independently of compression and the report count.
 async function read(url, {fetchImpl, signal}) {
-  const key = String(url), origin = new URL(key).origin;
+  const key = String(url);
   const saved = cache.get(key);
   if (signal?.aborted) throw new Error("Search cancelled.");
   if (saved?.until > Date.now() && saved.fetchImpl === fetchImpl) return saved.text;
-  if (cooldown.get(origin) > Date.now()) throw new Error("Source rate limited. Try again later.");
-  const response = await fetchImpl(key, { signal, cache:"no-store", redirect:"error" });
-  const retry = response.headers?.get?.("retry-after");
-  if (response.status === 429 || (!response.ok && retry)) {
-    const until = retry && /^\d+$/.test(retry) ? Date.now()+Number(retry)*1000 : Date.parse(retry);
-    cooldown.set(origin, Math.max(cooldown.get(origin)||0, Date.now()+60000, until || 0));
-    throw new Error("Source rate limited. Try again later.");
-  }
-  if (!response.ok) throw new Error("Archive unavailable (HTTP " + response.status + ").");
+  const response = await archiveResponse(key, {fetchImpl, signal});
   const text = response.text ? await response.text() : JSON.stringify(await response.json());
   if (text.length > 4000000 || !text.trim() || /^<(!doctype|html)/i.test(text.trim()))
     throw new Error("Unexpected archive response.");
@@ -125,7 +116,7 @@ function unindexedIssue(stamp, window) {
 async function tafHistory(args, window, notes) {
   const {station, signal} = args;
   const [sts,ets] = queryBounds(window);
-  const index = new URL("/api/1/nws/taf_overview.json",IEM);
+  const index = new URL(IEM_TAF_INDEX);
   index.search = new URLSearchParams({station,sts,ets});
   const data = JSON.parse(await read(index,args)).data;
   if (!Array.isArray(data) || data.length>4000) throw new Error("Unexpected TAF index.");
@@ -147,7 +138,7 @@ async function tafHistory(args, window, notes) {
   const products = new Set([...ids.keys()].map(k=>k.split(" ").at(-1)));
   const matched = new Set();
   for (const pil of [...products].slice(0,2)) {
-    const url = new URL("/cgi-bin/afos/retrieve.py",IEM);
+    const url = new URL("/cgi-bin/afos/retrieve.py",IEM_CGI);
     url.search = new URLSearchParams({pil,sdate:sts,edate:ets,fmt:"text",order:"desc",limit:"1000"});
     try {
       const text = await read(url,args);
@@ -171,25 +162,24 @@ async function tafHistory(args, window, notes) {
         if (report) {reports.push(report);matched.add(row.product_id);}
       }
     } catch (error) {
-      if (signal?.aborted || cooldown.get(IEM)>Date.now()) {notes.push(error.message);break;}
+      if (signal?.aborted || iemArchiveLimited()) {notes.push(error.message);break;}
     }
   }
   const missing = [...new Map(rows.filter(r=>!matched.has(r.product_id)).map(r=>[r.product_id||r.text_href,r])).values()];
   // Bound fallback work even on malformed or incomplete bulk responses.
   // A user can narrow the date window to inspect a particular missing day.
   let unresolved = missing.length;
-  for(let i=0;i<Math.min(12,missing.length)&&!signal?.aborted&&!(cooldown.get(IEM)>Date.now());i+=3){
+  for(let i=0;i<Math.min(12,missing.length)&&!signal?.aborted&&!iemArchiveLimited();i+=3){
     await Promise.all(missing.slice(i,i+3).map(async r=>{
       try {
-        const detail = new URL(r.text_href,IEM);
-        if(detail.origin!==IEM || !/^\/api\/1\/nwstext\/[A-Z0-9_-]+$/i.test(detail.pathname))return;
+        const detail = iemTafDetailUrl(r);
         const report = parseNwsTafProduct(await read(detail,args),{...r,issuanceTime:r.utc_issued},station);
         if(report){reports.push(report);unresolved--;}
       } catch { /* Remaining omissions are reported below. */ }
     }));
   }
   if (unresolved) notes.push(unresolved+" TAF details unavailable. Narrow the dates to retry.");
-  if (cooldown.get(IEM)>Date.now() && !notes.some(n=>n.includes("rate limited"))) notes.push("Source rate limited. Try again later.");
+  if (iemArchiveLimited() && !notes.some(n=>n.includes("rate limited"))) notes.push("Source rate limited. Try again later.");
   return reports;
 }
 

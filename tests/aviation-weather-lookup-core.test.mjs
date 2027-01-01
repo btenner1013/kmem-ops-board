@@ -59,7 +59,7 @@ const ktcmTaf = {
   raw: "TAF KTCM 212110Z 2121/2303 19006KT 9999 SCT015 BKN200 QNH2973INS TEMPO 2121/2124 BKN015 BECMG 2209/2210 14005KT 3200 BR FEW220 QNH3003INS BECMG 2212/2213 18005KT 1600 BR SCT005 SCT200 QNH3015INS BECMG 2216/2217 20006KT 9999 NSW FEW200 QNH3017INS BECMG 2219/2220 20005KT 9999 FEW140 BKN200 QNH3022INS TX06/2122Z TNM06/2213Z",
 };
 const ktcmEntry = (id, issued = ktcmTaf.issueTime) => ({
-  station: "KTCM", product_id: id, utc_issued: issued, text_href: `/detail/${id}`,
+  station: "KTCM", product_id: id, utc_issued: issued, text_href: `/api/1/nwstext/${id}`,
 });
 const atisHistory = {
   schemaVersion: 1,
@@ -1439,7 +1439,7 @@ test("KTCM current TAF paints the first source once, then ranks both even if the
     const early = previews.slice();
     release();
     const response = await lookup;
-    assert.deepEqual(paths, ["/detail/newest"]);
+    assert.deepEqual(paths, ["/api/1/nwstext/newest"]);
     assert.equal(early.length, 1);
     assert.equal(early[0].timestamp, first === "snapshot" ? "2026-12-21T21:10:00.000Z" : "2026-12-21T22:15:00.000Z");
     assert.equal(previews.length, 1);
@@ -1466,7 +1466,7 @@ test("KTCM recent TAF compares every same-time correction in bounded batches and
       peak = Math.max(peak, ++inFlight);
       await new Promise((resolve) => setImmediate(resolve));
       inFlight -= 1;
-      const variant = pathname === "/detail/6" ? "TAF COR" : "TAF AMD";
+      const variant = pathname === "/api/1/nwstext/6" ? "TAF COR" : "TAF AMD";
       return textResponse(ktcmTaf.raw.replace("TAF", variant));
     },
     onCurrentTaf: (report) => previews.push(report.variant),
@@ -1488,7 +1488,7 @@ test("expired or mismatched KTCM sources cannot preview or prevent the next vali
         ktcmEntry("expired", "2026-12-21T21:30:00Z"), ktcmEntry("current"),
       ] });
       paths.push(pathname);
-      return textResponse(pathname === "/detail/expired"
+      return textResponse(pathname === "/api/1/nwstext/expired"
         ? "TAF KTCM 212130Z 2121/2123 19006KT 9999 SCT015="
         : ktcmTaf.raw);
     },
@@ -1497,7 +1497,7 @@ test("expired or mismatched KTCM sources cannot preview or prevent the next vali
     ]),
     onCurrentTaf: (report) => previews.push(report.raw),
   });
-  assert.deepEqual(paths, ["/detail/expired", "/detail/current"]);
+  assert.deepEqual(paths, ["/api/1/nwstext/expired", "/api/1/nwstext/current"]);
   assert.deepEqual(previews, [ktcmTaf.raw]);
   assert.equal(response.reports[0].raw, ktcmTaf.raw);
 });
@@ -1523,7 +1523,7 @@ test("KTCM abort stops further IEM batches and suppresses late current TAF previ
     currentTafProvider: async () => { await waiting; return currentTafSnapshot([ktcmTaf]); },
     onCurrentTaf: (report) => previews.push(report),
   });
-  assert.deepEqual(paths, ["/detail/first"]);
+  assert.deepEqual(paths, ["/api/1/nwstext/first"]);
   assert.deepEqual(previews, []);
 });
 
@@ -1536,7 +1536,7 @@ test("historical KTCM TAFs still load older details without a current-report pre
       if (pathname.endsWith("taf_overview.json")) return jsonResponse({ data: [
         ktcmEntry("first"), ktcmEntry("older", "2026-12-21T15:00:00Z"),
       ] });
-      return textResponse(pathname === "/detail/older"
+      return textResponse(pathname === "/api/1/nwstext/older"
         ? "TAF KTCM 211500Z 2115/2118 19006KT 9999 SCT015="
         : ktcmTaf.raw);
     },

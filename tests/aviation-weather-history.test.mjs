@@ -122,7 +122,7 @@ test("partial detail recovery is capped at twelve with three concurrent reads an
   const index=Array.from({length:34},(_,i)=>entry(String(301100+i)));
   index[0].text_href="https://example.invalid/wrong";
   const response=await lookup("TAF",async url=>{
-    assert.equal(new URL(url).hostname,"mesonet.agron.iastate.edu");
+    assert.equal(new URL(url).hostname,url.includes("retrieve")?"mesonet.agron.iastate.edu":"iem.weather.im");
     if(url.includes("overview"))return Response.json({data:index});
     if(url.includes("retrieve"))return new Response("",{status:503});
     calls++;active++;peak=Math.max(active,peak);
@@ -133,11 +133,97 @@ test("partial detail recovery is capped at twelve with three concurrent reads an
   assert.ok(response.reports.length>0&&response.partialFailures>0);
   assert.match(response.detail,/unavailable/);
 });
+const api="https://iem.weather.im", cgi="https://mesonet.agron.iastate.edu";
+const overview=api+"/api/1/nws/taf_overview.json";
+test("TAF history goes directly to the moved overview and preserves both ends of the archive",async()=>{
+  const old=entry("011120"), recent=entry("301120");
+  const calls=[];
+  const response=await lookup("TAF",async (url,opts)=>{
+    calls.push([new URL(url),opts]);
+    if(url.startsWith(overview+"?"))return Response.json({data:[old,recent]});
+    if(url.startsWith(cgi+"/cgi-bin/afos/retrieve.py?"))
+      return new Response(bulletin("011120").replace("3012/3118","0112/0218")+bulletin("301120"));
+    throw Error("Unexpected request");
+  });
+  assert.deepEqual(response.reports.map(r=>r.timestamp),["2026-12-30T11:20:00.000Z","2026-12-01T11:20:00.000Z"]);
+  assert.equal(calls.length,2);
+  assert.deepEqual(Object.fromEntries(calls[0][0].searchParams),
+    {station:"KMEM",sts:"2026-11-30T13:00:00Z",ets:"2026-12-30T13:01:00Z"});
+  assert.ok(calls.every(([,opts])=>opts.redirect==="error"&&opts.credentials==="omit"));
+});
+
+test("canonical detail reads are pinned to the API for rolling, short and current TAFs",async()=>{
+  for(const range of ["720","96","recent"])for(const prefix of ["",api,cgi]){
+    const row=entry("301120"), calls=[];
+    const response=await lookup("TAF",async (url,opts)=>{
+      calls.push([url,opts.redirect,opts.credentials]);
+      if(url.startsWith(overview+"?"))return Response.json({data:[{...row,text_href:prefix+row.text_href}]});
+      if(url.includes("retrieve"))return new Response("",{status:503});
+      return new Response(bulletin("301120"));
+    },{range});
+    assert.deepEqual(response.reports.map(r=>r.timestamp),["2026-12-30T11:20:00.000Z"]);
+    assert.equal(calls.length,range==="720"?3:2);
+    assert.deepEqual(calls.at(-1),[api+row.text_href,"error","omit"]);
+  }
+});
+
+test("TAF lookups reject cross-origin, ambiguous and mismatched links before fetching",async()=>{
+  const row=entry("301120"), path=row.text_href;
+  const rejected=["https://iem.weather.im.evil.example"+path,"//iem.weather.im"+path,
+    "http://iem.weather.im"+path,"https://user@iem.weather.im"+path,api+":444"+path,
+    api+"/other/.."+path,api+path+"?x",path+"#",path+"%0a",path+"-CCA","/api/1/nwstext/../../other"];
+  for(const range of ["720","96"])for(const text_href of rejected){
+    const calls=[];
+    const response=await lookup("TAF",async url=>{
+      calls.push(url.split("?")[0]);
+      if(url.startsWith(overview+"?"))return Response.json({data:[{...row,text_href}]});
+      return new Response("",{status:503});
+    },{range});
+    assert.deepEqual(calls,range==="720"?[overview,cgi+"/cgi-bin/afos/retrieve.py"]:[overview]);
+    assert.equal(response.reports.length,0);
+    assert.ok(response.state==="error"||response.partialFailures>0);
+  }
+});
+
+test("unexpected redirects and overlarge indexes stop without retries or fabricated history",async()=>{
+  for(const range of ["720","24"])for(const problem of [
+    Response.redirect("https://example.invalid/other",301),
+    {ok:true,redirected:true},{ok:true,url:"https://example.invalid/other"},
+    Response.json({data:Array(4001).fill(entry("301120"))}),
+  ]){
+    let calls=0;
+    const response=await lookup("TAF",async()=>{calls++;return problem;},{range});
+    assert.equal(calls,1);
+    assert.equal(response.state,"error");
+    assert.equal(response.reports.length,0);
+  }
+});
+
+test("CGI Retry-After suppresses API detail fallback and short-range lookups for the full wait",async t=>{
+  const start=Date.parse("2020-01-01T00:00:00Z");
+  let elapsed=0,calls=0;
+  t.mock.method(Date,"now",()=>start+elapsed);
+  const fetchImpl=async url=>{
+    calls++;
+    return url.startsWith(overview+"?")?Response.json({data:[entry("301120")]}):
+      new Response("",{status:503,headers:{"Retry-After":"180"}});
+  };
+  const response=await lookup("TAF",fetchImpl);
+  assert.equal(calls,2);
+  assert.match(response.detail,/rate limited/i);
+  elapsed=179999;
+  assert.equal((await lookup("TAF",fetchImpl,{range:"96"})).state,"error");
+  assert.equal(calls,2);
+  elapsed=180000;
+  await lookup("TAF",async()=>{calls++;return Response.json({data:[]});},{range:"96"});
+  assert.equal(calls,3);
+});
 test("failed or quota-limited history requests never become an empty forecast or cause more calls",async()=>{
   assert.equal((await lookup("METAR",async()=>new Response("Failed",{status:503}))).state,"error");
   let calls=0;
   const fail=async()=>{calls++;return new Response("slow down",{status:429,headers:{"Retry-After":"180"}});};
   assert.equal((await lookup("TAF",fail)).state,"error");
+  assert.equal((await lookup("TAF",fail,{range:"24"})).state,"error");
   assert.equal((await lookup("METAR",fail)).state,"error");
   assert.equal(calls,1);
 });
