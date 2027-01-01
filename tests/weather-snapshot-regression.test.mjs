@@ -88,6 +88,41 @@ test("a missing observation cannot be inferred from forecast, remarks, or the UN
   }
 });
 
+test("01 Jan Kilo keeps its 0854Z ceiling over the 0754Z METAR in either delivery order", () => {
+  const now = Date.parse("2027-01-01T09:04:00Z");
+  const kilo = {
+    ...quebec, allFeedsUpdatedZ: "2027-01-01 08:55Z",
+    metar: "METAR KMEM 010754Z 17004KT 10SM OVC045 08/M03 A3017",
+    metarObservedZ: "2027-01-01T07:54:00Z", metarFetchStatus: "WARN_SOURCE", metarAgeMinutes: 62,
+    atisText: "MEM ATIS INFO K 0854Z. 18004KT 10SM FEW050 BKN250 08/M02 A3016",
+    atisObservedZ: "2027-01-01T08:54:00Z", atisReportIdentity: "K:0854Z", atisAgeMinutes: 1,
+    atisLetter: "K", atisReportedLetter: "K", obsFieldSources: { ...quebec.obsFieldSources, ceiling: "ATIS" },
+    metarCeilingFt: 4500, atisCeilingFt: 25000, ceilingFt: 25000, ceilingDisplay: "25000 FT",
+    ceilingTrend: "↑", ceilingTrendText: "RISING", trendReferenceTimestampZ: "2027-01-01T06:05:49Z",
+    windDisplay: "18004KT", windSpeedKt: 4, windGustKt: null, windDirDeg: 180,
+    tempDpDisplay: "08/M02", tempC: 8, dewpointC: -2, altimeter: "30.16", altimeterRaw: 30.16,
+    taf: "TAF KMEM 010852Z 0109/0212 17006KT P6SM OVC040",
+  };
+  const prior = {
+    ...kilo, allFeedsUpdatedZ: "2027-01-01 08:45Z", atisObservedZ: kilo.metarObservedZ,
+    atisText: "MEM ATIS INFO J 0754Z. 17004KT 10SM OVC045 08/M03 A3017", atisReportIdentity: "J:0754Z",
+    atisLetter: "J", atisReportedLetter: "J", atisCeilingFt: 4500, ceilingFt: 4500, ceilingDisplay: "4500 FT",
+  };
+  for (const rows of [[prior, kilo], [kilo, prior]]) {
+    const data = rows.reduce((current, row) => selectWeatherSnapshot(current, row, now), null);
+    assert.equal(data, kilo);
+    assert.equal(board.selectedCeilingFeet(data, board.parseCeilingFeet(data.metar)), 25000);
+    assert.equal(board.determineFlightCategoryFromData(data, data.metar), "VFR");
+    assert.match(footer(data, "2027-01-01T09:04:00Z"), />METAR WARN 70M</);
+  }
+  const caughtUp = { ...kilo, allFeedsUpdatedZ: "2027-01-01 09:05Z", metarObservedZ: kilo.atisObservedZ,
+    metar: "METAR KMEM 010854Z 18004KT 10SM FEW050 BKN250 08/M02 A3016", metarCeilingFt: 25000,
+    metarFetchStatus: "OK" };
+  for (const [a, b] of [[kilo, caughtUp], [caughtUp, kilo]]) {
+    assert.equal(selectWeatherSnapshot(a, b, Date.parse("2027-01-01T09:07:00Z")), caughtUp);
+  }
+});
+
 test("Dec 26 Golf retains a confirmed SCT250 ceiling independently of feed age",()=>{
   const golf={...quebec,allFeedsUpdatedZ:"2026-12-26 08:52Z",
     metar:"METAR KMEM 260754Z 17007KT 10SM SCT250 03/M03 A3031 RMK AO2 SLP267 T00331033 $",

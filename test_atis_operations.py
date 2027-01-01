@@ -288,6 +288,63 @@ class CurrentVisibilitySelectionTests(unittest.TestCase):
         self.assertEqual(u.previous_visibility_record({"visibilityLastKnown": retained}, now), retained)
 
 
+class CeilingSelectionTests(unittest.TestCase):
+    older = datetime(2027, 1, 1, 7, 54, tzinfo=timezone.utc)
+    current = datetime(2027, 1, 1, 8, 54, tzinfo=timezone.utc)
+
+    def check_sky(self, metar, atis, expected, *, mtime=older, atime=current, mstatus="OK", astatus="OK"):
+        mstamp = (mtime or self.older).strftime("%d%H%MZ")
+        astamp = (atime or self.current).strftime("%H%MZ")
+        result = u.parse_best_observation_values(
+            f"METAR KMEM {mstamp} 18004KT 10SM {metar} 08/M02 A3016 RMK AO2 OVC001",
+            f"MEM ATIS INFO K {astamp}. 18004KT 10SM {atis} 08/M02 A3016. RMK BKN001. ADVS YOU HAVE INFO K.",
+            astatus, metar_fetch_status=mstatus, metar_observed=mtime, atis_observed=atime,
+        )
+        self.assertEqual((result["obsFieldSources"]["ceiling"], result["ceilingFt"], result["ceilingDisplay"]), expected)
+
+    def test_complete_sky_wins_by_observation_across_midnight_in_both_directions(self):
+        old = datetime(2026, 12, 31, 23, 54, tzinfo=timezone.utc)
+        new = datetime(2027, 1, 1, 0, 4, tzinfo=timezone.utc)
+        for sky, feet in (("FEW050 BKN250", 25000), ("BKN015CB OVC025", 1500), ("VV000", 0), ("SCT250", None)):
+            label = "UNL" if feet is None else f"{feet} FT"
+            with self.subTest(sky=sky):
+                self.check_sky("OVC045", sky, ("ATIS", feet, label), mtime=old, atime=new)
+                self.check_sky(sky, "OVC045", ("METAR", feet, label), mtime=new, atime=old)
+
+    def test_simultaneous_conflict_uses_lower_even_within_500_ft(self):
+        for other in ("BKN011", "FEW050", "CLR"):
+            self.check_sky("OVC009", other, ("METAR", 900, "900 FT"), mtime=self.current)
+            self.check_sky(other, "OVC009", ("ATIS", 900, "900 FT"), mtime=self.current)
+        self.check_sky("BKN250", "FEW050 BKN250", ("ATIS", 25000, "25000 FT"), mtime=self.current)
+
+    def test_inconclusive_sky_does_not_replace_an_earlier_valid_layer_or_mean_unlimited(self):
+        for sky in ("", "FEW050 VV///", "BKN/// OVC250", "SCT/// BKN250", "CLR OVC250",
+                    "BKN250///", "TEMPO BKN005", "RMK BKN005"):
+            with self.subTest(sky=sky):
+                self.check_sky("OVC045", sky, ("METAR", 4500, "4500 FT"), mstatus="WARN_SOURCE")
+                self.check_sky(sky, "OVC045", ("ATIS", 4500, "4500 FT"), mtime=self.current, atime=self.older)
+                self.check_sky(sky, sky, ("NONE", None, "--"))
+
+    def test_freshness_and_undated_inputs_do_not_restore_old_authority(self):
+        for status in ("WARN_SOURCE", "STALE_SOURCE", "FAILED_NO_LAST_GOOD", "SOURCE_TIME_UNKNOWN"):
+            self.check_sky("OVC045", "BKN002", ("METAR", 4500, "4500 FT"), astatus=status)
+        self.check_sky("OVC045", "BKN002", ("METAR", 4500, "4500 FT"), atime=None)
+        self.check_sky("OVC002", "BKN250", ("ATIS", 25000, "25000 FT"), mtime=None)
+        self.check_sky("OVC002", "BKN250", ("ATIS", 25000, "25000 FT"), mstatus="STALE_LAST_GOOD")
+        self.check_sky("OVC002", "", ("NONE", None, "--"), mstatus="FAILED_NO_LAST_GOOD")
+
+    def test_recovery_uses_latest_metar_row_in_either_input_order(self):
+        old = "METAR KMEM 010754Z 17004KT 10SM OVC045 08/M03 A3017"
+        new = "METAR KMEM 010854Z 18004KT 10SM FEW050 BKN250 08/M02 A3016"
+        for rows in ((old, new), (new, old)):
+            selected = u.choose_latest_metar_report("\n".join(rows), self.current)
+            self.assertEqual(selected, new)
+            result = u.parse_best_observation_values(
+                selected, "", "FAILED_NO_LAST_GOOD", metar_observed=self.current,
+            )
+            self.assertEqual((result["obsFieldSources"]["ceiling"], result["ceilingFt"]), ("METAR", 25000))
+
+
 class AtisOperationsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 8, 21, 10, 18, tzinfo=timezone.utc)
@@ -1108,6 +1165,36 @@ class AtisRecheckTests(unittest.TestCase):
             "aviationweather.gov", "tgftp.nws.noaa.gov", *self.PROVIDERS,
             "atis.info", "atisrelay.com", "aviationweather.gov",
         ])
+
+    def test_kilo_selects_newer_numeric_ceiling_while_metar_recheck_is_behind(self):
+        # 025bf7e (08:55:53Z generation, served at 09:04Z). No live requests.
+        class KiloTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2027, 1, 1, 8, 55, 53, tzinfo=timezone.utc)
+
+        old = "METAR KMEM 010754Z 17004KT 10SM OVC045 08/M03 A3017 RMK AO2 SLP216 T00831028 $"
+        kilo = ("MEM ATIS INFO K 0854Z. 18004KT 10SM FEW050 BKN250 08/M02 A3016 "
+                "(THREE ZERO ONE SIX) RMK AO2 SLP213 T00781017 50001. SIMUL VISUAL APCHS IN USE RY 18L, 18R. "
+                "ADVS YOU HAVE INFO K")
+        with mock.patch.object(self, "CycleTime", KiloTime):
+            result, _ = self.generate_weather(
+                {"metar": old, "metarObservedZ": "2027-01-01T07:54:00Z", "ceilingFt": 4500,
+                 "taf": "TAF KMEM 010852Z 0109/0212 17006KT P6SM OVC040",
+                 "atisText": "MEM ATIS INFO J 0754Z. 17004KT 10SM OVC045 08/M03 A3017. ADVS YOU HAVE INFO J",
+                 "atisObservedZ": "2027-01-01T07:54:00Z", "atisReportIdentity": "J:0754Z", "atisLetter": "J"},
+                [old, old, kilo, "", kilo, old], elapsed=30,
+                trend_history=[{"timestampZ": "2027-01-01T06:05:49Z", "ceilingFt": None}],
+            )
+        self.assertEqual(result["metarFetchStatus"], "WARN_SOURCE")
+        self.assertEqual(result["metarObservedZ"], "2027-01-01T07:54:00Z")
+        self.assertEqual(result["atisObservedZ"], "2027-01-01T08:54:00Z")
+        self.assertEqual((result["metarCeilingFt"], result["atisCeilingFt"]), (4500, 25000))
+        self.assertEqual((result["obsSource"], result["obsFieldSources"]["ceiling"]), ("ATIS", "ATIS"))
+        self.assertEqual((result["ceilingFt"], result["ceilingDisplay"], result["ceilingTrendText"]),
+                         (25000, "25000 FT", "RISING"))
+        self.assertEqual((result["windDisplay"], result["visibilityDisplay"], result["tempDpDisplay"]),
+                         ("18004KT", "10 SM", "08/M02"))
 
     def test_full_generator_publishes_papa_unlimited_while_the_metar_recheck_is_behind(self):
         class IncidentTime(datetime):

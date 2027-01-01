@@ -3271,9 +3271,8 @@ def parse_best_observation_values(
       - Visibility: compare valid current prevailing values and prefer the lower
         value, or ATIS for a tie. If neither is current, use the latest valid
         retained or degraded reading with its original source and time.
-      - Ceiling: use the lower value; if within 500 FT, ATIS wins. A current ATIS
-        that explicitly reports no ceiling supersedes a degraded METAR ceiling
-        unless the METAR observation is newer.
+      - Ceiling: newest complete observed sky first, including explicit no ceiling.
+        For simultaneous observations keep the lower ceiling, then prefer ATIS.
       - Temp/dewpoint: prefer ATIS when valid; METAR is backup.
 
     The selected values feed both the display and the trend history, so trends follow
@@ -3285,7 +3284,7 @@ def parse_best_observation_values(
     metar_altimeter = parse_altimeter(metar)
     metar_visibility_sm = parse_visibility_sm(metar_visibility_text)
     metar_visibility_display = parse_metar_visibility_display(metar_visibility_text)
-    metar_ceiling_ft = parse_ceiling_ft(metar)
+    metar_sky, metar_ceiling_ft = observed_sky(metar_visibility_text)
     metar_wind = parse_wind(metar)
     metar_temp_c, metar_dewpoint_c = parse_temp_dewpoint(metar)
 
@@ -3299,7 +3298,7 @@ def parse_best_observation_values(
     atis_altimeter = parse_atis_altimeter(atis_obs_text) if atis_available else None
     atis_visibility_sm = parse_atis_visibility_sm(atis_obs_text)
     atis_visibility_display = parse_atis_visibility_display(atis_obs_text)
-    atis_ceiling_ft = parse_ceiling_ft(atis_obs_text) if atis_available else None
+    atis_sky, atis_ceiling_ft = observed_sky(atis_obs_text if atis_available else "")
     atis_wind = parse_atis_wind(atis_obs_text) if atis_available else None
     atis_temp_c, atis_dewpoint_c = parse_atis_temp_dewpoint(atis_obs_text) if atis_available else (None, None)
 
@@ -3357,31 +3356,28 @@ def parse_best_observation_values(
         field_sources["visibility"] = "METAR" if metar_value is not None else "NONE"
         return metar_value
 
-    def choose_ceiling(atis_value, metar_value):
-        metar_is_newer = metar_observed is not None and atis_observed is not None and metar_observed > atis_observed
-        if (
-            atis_value is None and atis_available and atis_fetch_status == "OK"
-            and metar_fetch_status != "OK" and not metar_is_newer and atis_reports_no_ceiling(atis_obs_text)
-        ):
-            field_sources["ceiling"] = "ATIS"
-            return None
-
-        if atis_value is not None and metar_value is not None:
-            if abs(int(atis_value) - int(metar_value)) <= 500:
-                field_sources["ceiling"] = "ATIS"
-                return atis_value
-            if int(atis_value) < int(metar_value):
-                field_sources["ceiling"] = "ATIS"
-                return atis_value
-            field_sources["ceiling"] = "METAR"
-            return metar_value
-
-        if atis_value is not None:
-            field_sources["ceiling"] = "ATIS"
-            return atis_value
-
-        field_sources["ceiling"] = "METAR" if metar_value is not None else "NONE"
-        return metar_value
+    def choose_ceiling():
+        # The generator supplies the original UTC times, including for cached
+        # reports. Do not let a report with unknown time outrank a dated one.
+        dated = atis_observed is not None or metar_observed is not None
+        use_atis = (atis_sky and (atis_ceiling_ft is not None or atis_fetch_status == "OK")
+                    and (not dated or atis_observed is not None))
+        use_metar = metar_sky and (not dated or metar_observed is not None)
+        if use_atis and use_metar:
+            if atis_observed != metar_observed:
+                use_atis = atis_observed > metar_observed
+            elif not dated and atis_ceiling_ft is None and metar_fetch_status != "OK":
+                # Legacy undated callers can still confirm clear sky from current ATIS.
+                use_atis = True
+            else:
+                use_atis = metar_ceiling_ft is None or (
+                    atis_ceiling_ft is not None and atis_ceiling_ft <= metar_ceiling_ft
+                )
+        if use_atis:
+            return "ATIS", atis_ceiling_ft
+        if use_metar:
+            return "METAR", metar_ceiling_ft
+        return "NONE", None
 
     def choose_wind(atis_value, metar_value):
         if valid_wind(atis_value) and valid_wind(metar_value):
@@ -3449,7 +3445,7 @@ def parse_best_observation_values(
 
     altimeter = choose_altimeter(atis_altimeter, metar_altimeter)
     visibility_sm = choose_visibility(atis_visibility_sm, metar_visibility_sm)
-    ceiling_ft = choose_ceiling(atis_ceiling_ft, metar_ceiling_ft)
+    field_sources["ceiling"], ceiling_ft = choose_ceiling()
 
     visibility_source = field_sources.get("visibility")
     if visibility_source == "ATIS":
@@ -3472,6 +3468,7 @@ def parse_best_observation_values(
         "visibilitySm": visibility_sm,
         "visibilityDisplay": visibility_display,
         "ceilingFt": ceiling_ft,
+        "ceilingDisplay": format_ceiling(ceiling_ft) if field_sources["ceiling"] != "NONE" else "--",
         "windData": wind_data,
         "tempC": temp_c,
         "dewpointC": dewpoint_c,
@@ -3506,26 +3503,27 @@ def parse_ceiling_ft(metar):
     return min(ceilings)
 
 
-def atis_reports_no_ceiling(observation):
-    # Keep only the observation weather group. Relay notices, runway text and
-    # appended METARs cannot establish unlimited ceiling.
+def observed_sky(observation):
+    """Return (complete, lowest feet). Only (True, None) means no ceiling."""
     weather = re.split(
         r"\b(?:A\d{4}|ALTIMETER|RMKS?|REMARKS?|NOTAMS?|NOTICE|TEXT FOR ATIS|SEND KMEM"
-        r"|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b", observation, maxsplit=1,
+        r"|TEMPO|BECMG|METAR|SPECI|ADVISE|ADVS|ILS|VISUAL APPROACH|RUNWAY|RWY|RY)\b",
+        re.sub(r"^(?:METAR|SPECI)\s+", "", observation.strip().upper()), maxsplit=1,
     )[0]
-    clear_text = r"\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b"
-    sky = re.sub(clear_text, "", weather)
-    sky = re.sub(r"\b(FEW|SCT)\s+(\d{3}(?:CB|TCU)?)(?![\w/])", r"\1\2", sky)
-    if re.search(
-        r"\b(?:BKN|OVC|VV)[A-Z0-9/]*\b|\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b", sky,
-    ):
-        return False
-    sky_tokens = re.split(r"[\s.,;=]+", sky)
-    known = re.compile(r"(?:(?:FEW|SCT)\d{3}(?:CB|TCU)?|CLR|SKC|NSC|NCD|CAVOK)")
-    if any(re.match(r"^(?:FEW|SCT|CLR|SKC|NSC|NCD|CAVOK)|^/{3,}$", token) and not known.fullmatch(token)
-           for token in sky_tokens):
-        return False
-    return bool(re.search(clear_text, weather) or any(known.fullmatch(token) for token in sky_tokens))
+    sky = re.sub(r"\b(?:SKY CLEAR|CEILING (?:IS )?UNLIMITED)\b", "CLR", weather)
+    sky = re.sub(r"\b(FEW|SCT|BKN|OVC|VV)\s+(\d{3}(?:CB|TCU)?)(?![\w/])", r"\1\2", sky)
+    if re.search(r"\b(?:BROKEN|OVERCAST|VERTICAL VISIBILITY|CEILING|OBSCUR[A-Z]*)\b", sky):
+        return False, None
+    tokens = [t for t in re.split(r"[\s.,;=]+", sky)
+              if re.match(r"^(?:FEW|SCT|BKN|OVC|VV|CLR|SKC|NSC|NCD|CAVOK)|^/{3,}$", t)]
+    clear = {"CLR", "SKC", "NSC", "NCD", "CAVOK"}
+    if not tokens or any(t not in clear and not re.fullmatch(r"(?:FEW|SCT|BKN|OVC|VV)\d{3}(?:CB|TCU)?", t)
+                         for t in tokens):
+        return False, None
+    feet = parse_ceiling_ft(" ".join(tokens))
+    if feet is not None and clear.intersection(tokens):
+        return False, None
+    return True, feet
 
 
 def format_altimeter(value):
@@ -7105,7 +7103,7 @@ def build_weather_json():
         "altimeterTrendText": trend_text(altimeter_trend),
 
         "ceilingFt": ceiling_ft,
-        "ceilingDisplay": format_ceiling(ceiling_ft),
+        "ceilingDisplay": best_obs["ceilingDisplay"],
         "ceilingTrend": ceiling_trend,
         "ceilingTrendText": trend_text(ceiling_trend),
 
