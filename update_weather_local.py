@@ -4471,7 +4471,25 @@ def current_wx_forecast_timing(selected, forecast, now_z):
     return ""
 
 
-def detect_weather_alerts(metar, taf, atis_text="", *, now_z=None):
+FOG_MIST_CODES = {"FG", "FZFG", "BR"}
+
+
+def observed_fog_mist(text, *, atis=False):
+    """Only explicit present weather can supersede the other report's fog or mist."""
+    body = metar_visibility_scan_text(text).upper()
+    if atis:
+        body = re.split(r"\b(?:ILS|VISUAL|NOTICE|[AQ]\d{4})\b", body, maxsplit=1)[0]
+        body = re.sub(r"\b(?:NO|NEGATIVE|POSSIBLE|PSBL)\s+(?:FREEZING\s+)?(?:FOG|MIST|FG|FZFG|BR)\b", "", body)
+        body = re.sub(r"\bFREEZING FOG\b", "FZFG", body)
+        body = re.sub(r"\bFOG\b", "FG", body)
+        body = re.sub(r"\bMIST\b", "BR", body)
+    return FOG_MIST_CODES.intersection(normalize_weather_token(t) for t in body.split())
+
+
+def detect_weather_alerts(
+    metar, taf, atis_text="", *, now_z=None,
+    metar_observed=None, atis_observed=None, metar_fetch_status=None, atis_fetch_status=None,
+):
     now_z = now_z or datetime.now(timezone.utc)
     checks = [
         {"code": "+TSRA", "label": "HEAVY THUNDERSTORM RAIN", "emoji": "⛈️", "category": "thunder"},
@@ -4523,6 +4541,21 @@ def detect_weather_alerts(metar, taf, atis_text="", *, now_z=None):
     current_seen = set()
     taf_seen_by_group = set()
     atis_scan_text = atis_weather_alert_scan_text(atis_text)
+    # The generator passes validated UTC observations and the same statuses as
+    # numeric weather. Resolve just this conflicting field before severity sorting.
+    # Missing evidence cannot cancel a report. Equal live times keep the usual rank.
+    fog_mist = {
+        "METAR": observed_fog_mist(metar),
+        "ATIS": observed_fog_mist(atis_scan_text, atis=True),
+    }
+    if (metar_observed and atis_observed and all(fog_mist.values())
+            and fog_mist["METAR"] != fog_mist["ATIS"]):
+        metar_live = metar_fetch_status == "OK" and metar_observed <= now_z and bool(normalize_metar_report(metar))
+        atis_live = atis_fetch_status == "OK" and atis_observed <= now_z and is_good_atis(atis_text)
+        if atis_live and (not metar_live or atis_observed > metar_observed):
+            fog_mist["METAR"] = set()
+        elif metar_live and (not atis_live or metar_observed > atis_observed):
+            fog_mist["ATIS"] = set()
 
     def add_current_alert(check, source):
         code = check["code"]
@@ -4568,9 +4601,12 @@ def detect_weather_alerts(metar, taf, atis_text="", *, now_z=None):
             key = (source, code)
             if key in current_seen:
                 continue
-            present = weather_code_present(source_text, code)
-            if source == "ATIS":
-                present = present or atis_plain_weather_present(source_text, code)
+            if code in FOG_MIST_CODES:
+                present = code in fog_mist[source]
+            else:
+                present = weather_code_present(source_text, code)
+                if source == "ATIS":
+                    present = present or atis_plain_weather_present(source_text, code)
 
             if present:
                 current_seen.add(key)
@@ -6963,7 +6999,11 @@ def build_weather_json():
     trend_reference_timestamp = trend_reference_sample.get("timestampZ") if trend_reference_sample else "LAST_GOOD_FALLBACK"
     trend_reference_source = "3HR_HISTORY" if trend_reference_sample else "LAST_GOOD_FALLBACK"
 
-    wx_alerts = detect_weather_alerts(metar, taf, current_atis_text)
+    wx_alerts = detect_weather_alerts(
+        metar, taf, current_atis_text,
+        metar_observed=metar_observed_dt, atis_observed=atis_observed_dt,
+        metar_fetch_status=metar_fetch_status, atis_fetch_status=atis_fetch_status,
+    )
     wx_summary = summarize_weather_alerts(wx_alerts)
     lightning_summary = build_lightning_summary(metar, taf, current_atis_text)
 

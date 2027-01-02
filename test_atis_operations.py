@@ -1118,6 +1118,44 @@ class AtisRecheckTests(unittest.TestCase):
             u.build_weather_json()
         return writer.call_args.args[1], wait
 
+    def test_jan2_fog_to_mist_at_first_charlie_publication(self):
+        # Weather portions from 89dae610, c84ddaa9 and e35b0e4e. The TEMPO
+        # fog is forecast only. The first Charlie issue still has Bravo's METAR.
+        old = "METAR KMEM 021354Z 00000KT 1/2SM R36L/6000FT FG OVC004 13/13 A3011 RMK AO2 DZE19 SLP195 P0000 T01330133 $"
+        new = "METAR KMEM 021454Z 00000KT 3/4SM R36L/6000FT BR VV003 14/14 A3012 RMK AO2 SLP200 6001 T01440144 53010 $"
+        bravo = "MEM ATIS INFO B 1354Z. 00000KT 1/2SM R36L/6000VP6000FT FG OVC004 13/13 A3011 (THREE ZERO ONE ONE) RMK AO2 DZE19 SLP195 P0000 T01330133."
+        charlie = "MEM ATIS INFO C 1454Z. 00000KT 3/4SM R36L/6000VP6000FT BR VV003 14/14 A3012 (THREE ZERO ONE TWO) RMK AO2 SLP200 60001 T01440144 53010."
+        taf = "TAF KMEM 021446Z 0215/0318 06003KT 2SM BR VCSH OVC004 TEMPO 0215/0217 10005KT 1/2SM -DZ FG OVC002"
+        prev = {"metar": old, "metarObservedZ": "2027-01-02T13:54:00Z", "atisText": bravo,
+                "atisObservedZ": "2027-01-02T13:54:00Z", "atisReportIdentity": "B:1354Z", "taf": ""}
+        for hour, minute, metar, broadcast, expected, status, sources in (
+            (14, 45, old, bravo, "FG", "OK", ["ATIS", "METAR"]),
+            (14, 55, old, charlie, "BR", "WARN_SOURCE", ["ATIS"]),
+            (15, 5, new, charlie, "BR", "OK", ["ATIS", "METAR"]),
+        ):
+            class CycleTime(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return cls(2027, 1, 2, hour, minute, tzinfo=timezone.utc)
+
+            with self.subTest(hour=hour, minute=minute), mock.patch.object(self, "CycleTime", CycleTime):
+                prev["taf"] = taf if minute != 45 else ""
+                prev, _ = self.generate_weather(
+                    prev, [metar, metar, broadcast, "", broadcast, metar], elapsed=30,
+                )
+                alert = prev["wxPrimaryAlert"]
+                self.assertEqual((alert["code"], alert["sources"]), (expected, sources))
+                self.assertEqual(prev["metar"], metar)
+                self.assertEqual(prev["metarFetchStatus"], status)
+                if minute == 55:
+                    self.assertEqual(prev["metarObservedZ"], "2027-01-02T13:54:00Z")
+                    self.assertEqual(prev["atisObservedZ"], "2027-01-02T14:54:00Z")
+                    self.assertEqual((prev["visibilitySm"], prev["ceilingFt"]), (0.75, 300))
+                    self.assertEqual(prev["wxAlertLogText"], "BR ATIS")
+                    self.assertEqual(prev["wxAlertTone"], "blue")
+                    self.assertFalse(prev["wxAlertPulse"])
+                    self.assertEqual(prev["taf"], taf)
+
     def test_mike_publishes_steady_wind_with_older_gust_preserved_only_in_the_raw_speci(self):
         class MikeTime(datetime):
             @classmethod

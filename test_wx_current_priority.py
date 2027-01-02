@@ -28,6 +28,71 @@ class FrozenDatetime(datetime):
         return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
 
 
+class CurrentFogMistTests(unittest.TestCase):
+    """Keep distinct observed hazards and resolve just the conflicting field."""
+    def select(self, m, a, *, metar_status="OK", atis_status="OK", **times):
+        metar = "SPECI KMEM 021429Z 00000KT 1/2SM " + m + " OVC004 13/13 A3011"
+        atis = "MEM ATIS INFO C 1454Z. 00000KT 3/4SM " + a + " VV003 14/14 A3012."
+        now = datetime(2027, 1, 2, 15, 4, tzinfo=timezone.utc)
+        meta = dict(metar_observed=now.replace(hour=14, minute=29), atis_observed=now.replace(hour=14, minute=54))
+        meta.update(times)
+        if meta["metar_observed"]:
+            metar = metar.replace("021429Z", meta["metar_observed"].strftime("%d%H%MZ"))
+        if meta["atis_observed"]:
+            atis = atis.replace("1454Z", meta["atis_observed"].strftime("%H%MZ"))
+        return updater.detect_weather_alerts(metar, "", atis, now_z=now,
+            metar_fetch_status=metar_status, atis_fetch_status=atis_status, **meta)[0]
+
+    def test_later_current_report_wins_in_either_direction(self):
+        for old,new,expected in (("FG","BR","BR"), ("BR","FG","FG"), ("FZFG","BR","BR"), ("BR","FZFG","FZFG")):
+            with self.subTest(old=old, new=new):
+                a = self.select(old,new)
+                self.assertEqual((a["code"], a["sources"]), (expected, ["ATIS"]))
+                m = self.select(new,old, metar_observed=datetime(2027,1,2,15,2,tzinfo=timezone.utc))
+                self.assertEqual((m["code"], m["sources"]), (expected, ["METAR"]))
+
+    def test_equal_time_keeps_hazard_ranking_and_matching_sources(self):
+        same = datetime(2027,1,2,14,54,tzinfo=timezone.utc)
+        self.assertEqual(self.select("FG","BR",metar_observed=same)["text"], "FOG METAR")
+        self.assertEqual(self.select("BR","FG",metar_observed=same)["text"], "FOG ATIS")
+        self.assertEqual(self.select("BR","BR",metar_observed=same)["sources"], ["ATIS","METAR"])
+
+    def test_different_times_but_matching_mist_keep_both_sources(self):
+        # 5f740e2a, 27be68a8 and f92f8501 report mist on both feeds.
+        for metar, atis in (("-DZ BR","-DZ BR"),("BR","-DZ BR")):
+            alert = self.select(metar, atis)
+            self.assertEqual((alert["code"],alert["sources"]), ("BR",["ATIS","METAR"]))
+
+    def test_ambiguous_or_missing_weather_never_clears_fog(self):
+        for missing in ("", "////", "NO MIST", "MISTAKE", "RMK BR", "NOTICE TO AIRMEN. BR", "BR ADVS YOU HAVE INFO Z"):
+            with self.subTest(report=missing):
+                self.assertEqual(self.select("FG", missing)["text"], "FOG METAR")
+        self.assertEqual(self.select("FG","BR",atis_observed=None)["text"], "FOG METAR")
+        future = datetime(2027,1,2,15,8,tzinfo=timezone.utc)
+        self.assertEqual(self.select("FG","BR",atis_observed=future)["text"], "FOG METAR")
+
+    def test_retained_or_degraded_candidate_cannot_displace_an_explicit_live_report(self):
+        for status in ("USED_LAST_GOOD","WARN_SOURCE","STALE_SOURCE","FAILED_NO_LAST_GOOD"):
+            with self.subTest(status=status):
+                self.assertEqual(self.select("FG","BR",atis_status=status)["text"], "FOG METAR")
+                self.assertEqual(self.select("FG","BR",metar_status=status)["text"], "BR ATIS")
+                self.assertEqual(self.select("FG","",metar_status=status)["text"], "FOG METAR")
+
+    def test_plain_reports_and_unrelated_hazards(self):
+        self.assertEqual(self.select("FG","MIST")["text"],"BR ATIS")
+        self.assertEqual(self.select("BR","FREEZING FOG")["code"],"FZFG")
+        for code in ("TSRA","+RA","VA","SQ","LLWS"):
+            with self.subTest(code=code):
+                alert = self.select(code+" FG","BR")
+                self.assertEqual((alert["code"],alert["sources"]),(code,["METAR"]))
+
+    def test_drizzle_and_mist_survive_as_candidates_from_the_same_report(self):
+        with mock.patch.object(updater,"select_current_alert",wraps=updater.select_current_alert) as rank:
+            self.select("FG","-DZ BR")
+        self.assertEqual({(a["code"],tuple(a["sources"])) for a in rank.call_args.args[0]},
+                         {("-DZ",("ATIS",)), ("BR",("ATIS",))})
+
+
 class CurrentWeatherPriorityTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.object(updater, "datetime", FrozenDatetime)
