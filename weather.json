@@ -1,5 +1,5 @@
 {
-  "metar": "SPECI KMEM 021104Z 00000KT 9SM OVC009 14/12 A3008 RMK AO2 T01440117 $",
+  "metar": "METAR KMEM 021154Z 20003KT 5SM BR OVC007 15/14 A3010 RMK AO2 SLP190 T01500139 10156 20117 58005 $",
   "taf": "TAF KMEM 021120Z 0212/0318 17002KT 5SM BR VCSH OVC009 \n  TEMPO 0212/0216 09006KT 3SM BR OVC003 \n  FM021600 10005KT 6SM BR OVC015 \n  FM021800 10007KT P6SM OVC030 \n  FM030700 11007KT P6SM OVC010 \n  PROB30 0307/0312 5SM -SHRA \n  FM031200 12005KT 6SM BR VCSH OVC005",
   "atisText": "MEM ATIS INFO U 1154Z. 20003KT 5SM BR OVC007 15/14 A3010 (THREE ZERO ONE ZERO) RMK AO2 SLP190 T01500139 10156 20117 53005. ILS APCH IN USE RY 18L, 18R. SIMUL DEPS IN USE RY 18R 18C 18L. NOTICE TO AIRMEN. RY 36C ALS OTS, RY 18L, 27 PAPI OTS. RWY 18R ALIGNMENT INDICATOR LIGHTS OTS. BIRD ACTIVITY RPTD IN THE VC OF THE ARPT. READBACK ALL RWY HOLD SHORT INSTRUCTIONS. CONSOLIDATED WAKE TURBULENCE . STANDARDS IN EFFECT. 222' CRANE IS DOWN. AT GATES 18, 20, 22, 23, 40 CTC GC FOR PUSHBACK. ALL PASSENGER AIRCRAFT REQUIRING DEICE CONTACT OPERATIONS ON 131.9 30 MINUTES PRIOR TO PUSH BACK. ...ADVS YOU HAVE INFO U",
   "atisLetter": "U",
@@ -8,35 +8,29 @@
   "metarFetchStatus": "OK",
   "tafFetchStatus": "OK",
   "atisFetchStatus": "OK",
-  "metarObservedZ": "2027-01-02T11:04:00Z",
-  "metarAgeMinutes": 52,
+  "metarObservedZ": "2027-01-02T11:54:00Z",
+  "metarAgeMinutes": 12,
   "metarSelectedSource": "AWC",
   "metarOriginalSource": "AWC",
   "metarSelectionReason": "LIVE",
   "metarSourcePolicy": "NEWEST_OBSERVATION_TIME",
   "metarLiveCandidateCount": 2,
   "atisObservedZ": "2027-01-02T11:54:00Z",
-  "atisAgeMinutes": 1,
+  "atisAgeMinutes": 11,
   "atisReportIdentity": "U:1154Z",
-  "atisSelectedSource": "ATIS_INFO_API",
+  "atisSelectedSource": "ATIS_INFO_API+ATIS_RELAY",
   "atisSourcePolicy": "NEWEST_HEADER_TIME",
   "atisSourcesChecked": [
     "ATIS_INFO_API",
     "ATIS_RELAY"
   ],
-  "atisLiveCandidateCount": 2,
+  "atisLiveCandidateCount": 1,
   "atisLiveCandidates": [
     {
       "identity": "U:1154Z",
       "observedZ": "2027-01-02T11:54:00Z",
       "sources": [
-        "ATIS_INFO_API"
-      ]
-    },
-    {
-      "identity": "T:1104Z",
-      "observedZ": "2027-01-02T11:04:00Z",
-      "sources": [
+        "ATIS_INFO_API",
         "ATIS_RELAY"
       ]
     }
@@ -56,7 +50,7 @@
   },
   "trendLookbackHours": 3,
   "trendReferenceSource": "3HR_HISTORY",
-  "trendReferenceTimestampZ": "2027-01-02T09:05:46Z",
+  "trendReferenceTimestampZ": "2027-01-02T09:15:46Z",
   "trendSampleCount": 22,
   "obsSource": "ATIS",
   "obsFieldSources": {
@@ -66,10 +60,10 @@
     "visibility": "ATIS",
     "ceiling": "ATIS"
   },
-  "metarAltimeterRaw": 30.08,
-  "metarVisibilitySm": 9.0,
-  "metarVisibilityDisplay": "9 SM",
-  "metarCeilingFt": 900,
+  "metarAltimeterRaw": 30.1,
+  "metarVisibilitySm": 5.0,
+  "metarVisibilityDisplay": "5 SM",
+  "metarCeilingFt": 700,
   "atisAltimeterRaw": 30.1,
   "atisVisibilitySm": 5.0,
   "atisVisibilityDisplay": "5 SM",
@@ -129,11 +123,12 @@
   "wxAlerts": [
     {
       "code": "BR",
-      "label": "MIST",
+      "label": "MIST / MIST",
       "emoji": "\ud83c\udf2b\ufe0f",
       "category": "mist",
       "sources": [
-        "ATIS"
+        "ATIS",
+        "METAR"
       ],
       "severity": "info",
       "displayTone": "blue",
@@ -153,11 +148,12 @@
   "wxAlertVisible": true,
   "wxPrimaryAlert": {
     "code": "BR",
-    "label": "MIST",
+    "label": "MIST / MIST",
     "emoji": "\ud83c\udf2b\ufe0f",
     "category": "mist",
     "sources": [
-      "ATIS"
+      "ATIS",
+      "METAR"
     ],
     "severity": "info",
     "displayTone": "blue",
@@ -178,22 +174,22 @@
   "tafTrend": "WX ALERT | \ud83c\udf2b\ufe0f BR ATIS",
   "bwc": "LOW",
   "bwcSource": "AHAS",
-  "bwcUpdatedZ": "2027-01-02 11:54:00.000",
+  "bwcUpdatedZ": "2027-01-02 12:06:00.000",
   "bwcNexrad": "LOW",
   "bwcSoarRisk": "LOW",
   "bwcBamRisk": "LOW",
   "bwcAhasRisk": "LOW",
   "bwcBasedOn": "NEXRAD",
   "bwcHeight100FtAgl": "0",
-  "bwcUrl": "https://www.usahas.com/print.aspx?month=1&day=2&hour=11&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
-  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=1&iDay=2&iHour=11",
+  "bwcUrl": "https://www.usahas.com/print.aspx?month=1&day=2&hour=12&type=ICAO&NAME=MEMPHIS%20INTL&Button=default",
+  "bwcRiskUrl": "https://www.usahas.com/webservices/Fluffy_AHAS2025.asmx/GetAHASRisk?Type=ICAO&Area=%27MEMPHIS%20INTL%27&iMonth=1&iDay=2&iHour=12",
   "bwcFetchStatus": "PARSED_DIRECT_XML",
   "bwcTransportSecurity": "CA_VERIFIED_TLS",
   "bwcRetrievalRoute": "WWW_GET",
   "bwcRetrievalTransport": "PYTHON_URLLIB",
   "bwcLiveValidated": true,
   "bwcLatestAttemptStatus": "PARSED_DIRECT_XML",
-  "bwcLatestAttemptZ": "2027-01-02T11:56:46Z",
+  "bwcLatestAttemptZ": "2027-01-02T12:05:55Z",
   "bwcLatestAttemptError": "NONE",
   "bwcLatestAttemptPrimaryError": "NONE",
   "bwcLatestAttemptTransportSecurity": "CA_VERIFIED_TLS",
@@ -204,7 +200,7 @@
   "milNotamCount": 2,
   "milNotamStatus": "2 ACTIVE",
   "milNotamSource": "FAA_NMS_STAGING",
-  "milNotamUpdatedZ": "2027-01-02 11:56:49Z",
+  "milNotamUpdatedZ": "2027-01-02 12:05:58Z",
   "milNotamScrollText": "M0042/26 MIL RAMP OPR HR MON-FRI 1500-0500Z++. CLSD ALTN MON AND FED HOL. IFR SUP AND GIANT REPORT CHG REQUESTS SUBMITTED.  |  M0048/26 MIL RAMP 164AW MEMPHIS AIR NATIONAL GUARD DSN LINES INOP. PLEASE UTILIZE COMMAND POST COMM 901-291-7148 FOR OFFICIAL BUSINESS ONLY UFN. ALL OTHER D...",
   "milNotams": [
     {
@@ -241,7 +237,7 @@
   "milNotamAttemptReason": "NOT_USED",
   "milNotamAcquisition": "GENERATION",
   "milNotamFailureCategory": "NONE",
-  "milNotamAttemptZ": "2027-01-02 11:56:49Z",
+  "milNotamAttemptZ": "2027-01-02 12:05:58Z",
   "ficonNotams": [],
   "ficonNotamCount": 0,
   "runwayClosureNotams": [],
@@ -276,13 +272,13 @@
     }
   ],
   "taxiRestrictionNotamCount": 1,
-  "allFeedsUpdatedZ": "2027-01-02 11:55Z",
+  "allFeedsUpdatedZ": "2027-01-02 12:05Z",
   "workflowMetadata": {
     "lastWorkflowEvent": "local_windows_task",
     "lastWorkflowActor": "KMEM_PRIMARY_UPDATER",
     "lastWorkflowName": "KMEM Lease-Aware Updater",
     "lastWorkflowRunNumber": "LOCAL",
     "lastWorkflowRunId": "LOCAL",
-    "lastWorkflowTimestampZ": "2027-01-02 11:55:46Z"
+    "lastWorkflowTimestampZ": "2027-01-02 12:05:46Z"
   }
 }
